@@ -1,0 +1,974 @@
+import sharp, { type OverlayOptions } from "sharp";
+import { PALETTES, type Palette } from "../style";
+import type { EnvironmentKey, FilmScene, WeatherKey } from "../types";
+import { makeRng } from "./random";
+
+
+export interface PaintSize {
+  width: number;
+  height: number;
+}
+
+const VIEW_W = 1280;
+const f = (v: number) => Number(v.toFixed(2));
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+
+/** Darkens or lightens a hex color by a factor. */
+function shade(hex: string, k: number): string {
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return hex;
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  // Both darken and lighten by scaling the channels, so colors stay saturated instead of turning grey.
+  const fv = (v: number) => Math.max(0, Math.min(255, Math.round(v * k)));
+  return `#${[fv(r), fv(g), fv(b)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function mix(a: string, b: string, k: number): string {
+  if (!/^#[0-9a-f]{6}$/i.test(a) || !/^#[0-9a-f]{6}$/i.test(b)) return a;
+  const ch = (hex: string, i: number) => parseInt(hex.slice(i, i + 2), 16);
+  const out = [1, 3, 5].map((i) => Math.round(ch(a, i) * (1 - k) + ch(b, i) * k));
+  return `#${out.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
+interface Ctx {
+  W: number;
+  H: number;
+  horizon: number;
+  p: Palette;
+  rng: () => number;
+}
+
+function cloud(cx: number, cy: number, s: number, color: string, opacity: number): string {
+  const blobs: Array<[number, number, number, number]> = [
+    [-1.1, 0.15, 0.8, 0.3],
+    [-0.45, -0.08, 1.05, 0.42],
+    [0.25, -0.18, 0.95, 0.4],
+    [0.95, 0.05, 0.85, 0.32],
+    [0, 0.16, 1.6, 0.3],
+  ];
+  return `<g fill="${color}" opacity="${f(opacity)}">${blobs
+    .map(([dx, dy, rx, ry]) => `<ellipse cx="${f(cx + dx * s)}" cy="${f(cy + dy * s)}" rx="${f(rx * s)}" ry="${f(ry * s)}"/>`)
+    .join("")}</g>`;
+}
+
+function stars(c: Ctx, maxY: number, count: number): string {
+  const parts: string[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const big = c.rng() > 0.9;
+    parts.push(
+      `<circle cx="${f(c.rng() * c.W)}" cy="${f(c.rng() * maxY)}" r="${f(big ? 2 + c.rng() * 1.3 : 0.6 + c.rng() * 1.1)}" fill="${c.p.highlight}" fill-opacity="${f(0.25 + c.rng() * 0.65)}"/>`,
+    );
+  }
+  return parts.join("");
+}
+
+function sunOrMoon(c: Ctx, cx: number, cy: number, r: number, moon: boolean): string {
+  const p = c.p;
+  return (
+    `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r * 3.4)}" fill="url(#halo)"/>` +
+    `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r)}" fill="${moon ? p.glow : shade(p.glow, 1.08)}"/>` +
+    (moon
+      ? `<circle cx="${f(cx - r * 0.3)}" cy="${f(cy - r * 0.2)}" r="${f(r * 0.2)}" fill="${p.shadow}" fill-opacity=".08"/>` +
+        `<circle cx="${f(cx + r * 0.33)}" cy="${f(cy + r * 0.22)}" r="${f(r * 0.27)}" fill="${p.shadow}" fill-opacity=".07"/>` +
+        `<circle cx="${f(cx - r * 0.02)}" cy="${f(cy + r * 0.4)}" r="${f(r * 0.13)}" fill="${p.shadow}" fill-opacity=".07"/>`
+      : `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r * 1.25)}" fill="${p.glow}" fill-opacity=".2"/>`)
+  );
+}
+
+function ridge(c: Ctx, baseY: number, height: number, color: string, peaks: number): string {
+  const W = c.W;
+  const pts: Array<[number, number]> = [[0, baseY]];
+  const step = W / peaks;
+  for (let i = 0; i < peaks; i += 1) {
+    const px = i * step + step * (0.35 + c.rng() * 0.3);
+    const py = baseY - height * (0.5 + c.rng() * 0.5);
+    pts.push([px, py]);
+    pts.push([px + step * (0.32 + c.rng() * 0.2), baseY - height * (0.12 + c.rng() * 0.24)]);
+  }
+  pts.push([W, baseY], [W, c.H], [0, c.H]);
+  return `<polygon points="${pts.map(([x, y]) => `${f(x)},${f(y)}`).join(" ")}" fill="${color}"/>`;
+}
+
+function mountains(c: Ctx, baseY: number, height: number, body: string, cap: string | null, peaks: number): string {
+  const W = c.W;
+  const shapes: string[] = [];
+  const caps: string[] = [];
+  for (let i = 0; i < peaks; i += 1) {
+    const x0 = (i / peaks) * W - W / peaks * 0.25;
+    const x1 = x0 + (W / peaks) * 1.5;
+    const px = (x0 + x1) / 2 + (c.rng() - 0.5) * W * 0.04;
+    const py = baseY - height * (0.62 + c.rng() * 0.38);
+    shapes.push(`M ${f(x0)} ${f(baseY)} L ${f(px)} ${f(py)} L ${f(x1)} ${f(baseY)} Z`);
+    if (cap) {
+      const t = 0.24 + c.rng() * 0.1;
+      const lx = px + (x0 - px) * t;
+      const rx = px + (x1 - px) * t;
+      const sy = py + (baseY - py) * t;
+      const lz = sy + (baseY - py) * 0.08;
+      const rz = sy + (baseY - py) * 0.05;
+      const my = sy + (baseY - py) * 0.02;
+      caps.push(`M ${f(px)} ${f(py)} L ${f(rx)} ${f(sy)} L ${f(px + (rx - px) * 0.45)} ${f(rz + 4)} L ${f(px + (rx - px) * 0.15)} ${f(my + 8)} L ${f(px - (px - lx) * 0.3)} ${f(lz)} L ${f(lx)} ${f(sy)} Z`);
+    }
+  }
+  return (
+    `<path d="${shapes.join(" ")}" fill="${body}"/>` +
+    (cap ? `<path d="${caps.join(" ")}" fill="${cap}" fill-opacity=".88"/>` : "")
+  );
+}
+
+function skyline(
+  c: Ctx,
+  baseY: number,
+  minH: number,
+  maxH: number,
+  body: string,
+  windowColor: string,
+  count: number,
+  litChance: number,
+): string {
+  const parts: string[] = [];
+  const W = c.W;
+  let x = -W * 0.03;
+  const bw = (W * 1.06) / count;
+  for (let i = 0; i < count; i += 1) {
+    const w = bw * (0.72 + c.rng() * 0.4);
+    const h = minH + c.rng() * (maxH - minH);
+    const top = baseY - h;
+    const tone = shade(body, 0.9 + c.rng() * 0.22);
+    const roofRoll = c.rng();
+    parts.push(`<rect x="${f(x)}" y="${f(top)}" width="${f(w)}" height="${f(h + 4)}" fill="${tone}"/>`);
+    if (roofRoll > 0.72) {
+      parts.push(`<polygon points="${f(x)},${f(top)} ${f(x + w / 2)},${f(top - Math.min(46, h * 0.2))} ${f(x + w)},${f(top)}" fill="${shade(tone, 0.88)}"/>`);
+    } else if (roofRoll > 0.48) {
+      parts.push(`<rect x="${f(x + w * 0.16)}" y="${f(top - Math.min(26, h * 0.12))}" width="${f(w * 0.4)}" height="${f(Math.min(26, h * 0.12))}" fill="${shade(tone, 1.08)}"/>`);
+    }
+    if (roofRoll > 0.8) {
+      parts.push(`<line x1="${f(x + w * 0.5)}" y1="${f(top)}" x2="${f(x + w * 0.5)}" y2="${f(top - 34)}" stroke="${shade(tone, 0.9)}" stroke-width="2"/><circle cx="${f(x + w * 0.5)}" cy="${f(top - 35)}" r="2.4" fill="${windowColor}" fill-opacity=".7"/>`);
+    }
+    const cols = Math.max(1, Math.floor(w / 22));
+    const rows = Math.max(2, Math.floor(h / 26));
+    const cw = w / (cols + 1);
+    const rh = h / (rows + 1);
+    for (let r = 0; r < rows; r += 1) {
+      for (let col = 0; col < cols; col += 1) {
+        const lit = c.rng() < litChance;
+        if (!lit && c.rng() > 0.45) continue;
+        parts.push(
+          `<rect x="${f(x + cw * (col + 0.5))}" y="${f(top + rh * (r + 0.55))}" width="${f(cw * 0.48)}" height="${f(rh * 0.42)}" fill="${lit ? windowColor : shade(tone, 0.7)}" fill-opacity="${lit ? f(0.5 + c.rng() * 0.45) : 0.55}"/>`,
+        );
+      }
+    }
+    x += w + bw * (c.rng() * 0.08);
+    if (x > W) break;
+  }
+  return parts.join("");
+}
+
+function leafyTree(c: Ctx, x: number, ground: number, size: number, trunk: string, leafA: string, leafB: string): string {
+  const parts: string[] = [];
+  parts.push(`<path d="M ${f(x - size * 0.07)} ${f(ground)} Q ${f(x - size * 0.02)} ${f(ground - size * 0.35)} ${f(x - size * 0.05)} ${f(ground - size * 0.62)} L ${f(x + size * 0.05)} ${f(ground - size * 0.62)} Q ${f(x + size * 0.03)} ${f(ground - size * 0.3)} ${f(x + size * 0.08)} ${f(ground)} Z" fill="${trunk}"/>`);
+  const cy = ground - size * 0.68;
+  for (let i = 0; i < 10; i += 1) {
+    const a = c.rng() * Math.PI * 2;
+    const rr = size * (0.16 + c.rng() * 0.16);
+    parts.push(
+      `<circle cx="${f(x + Math.cos(a) * size * 0.3)}" cy="${f(cy + Math.sin(a) * size * 0.2)}" r="${f(rr)}" fill="${i % 2 ? leafA : leafB}" fill-opacity="${f(0.82 + c.rng() * 0.18)}"/>`,
+    );
+  }
+  parts.push(`<circle cx="${f(x)}" cy="${f(cy - size * 0.08)}" r="${f(size * 0.27)}" fill="${leafA}" fill-opacity=".92"/>`);
+  return parts.join("");
+}
+
+function pineTree(c: Ctx, x: number, ground: number, size: number, trunk: string, leaf: string, snow: string | null): string {
+  const parts: string[] = [`<rect x="${f(x - size * 0.035)}" y="${f(ground - size * 0.34)}" width="${f(size * 0.07)}" height="${f(size * 0.36)}" fill="${trunk}"/>`];
+  for (let i = 0; i < 4; i += 1) {
+    const t = i / 4;
+    const w = size * (0.36 - t * 0.19);
+    const y0 = ground - size * (0.26 + t * 0.5);
+    const top = y0 - size * 0.32;
+    parts.push(`<polygon points="${f(x)},${f(top)} ${f(x + w)},${f(y0)} ${f(x - w)},${f(y0)}" fill="${shade(leaf, 0.92 + t * 0.18)}"/>`);
+    if (snow) {
+      parts.push(`<polygon points="${f(x)},${f(top)} ${f(x + w * 0.42)},${f(y0 - size * 0.1)} ${f(x + w * 0.12)},${f(y0 - size * 0.14)} ${f(x - w * 0.08)},${f(y0 - size * 0.08)} ${f(x - w * 0.4)},${f(y0 - size * 0.11)}" fill="${snow}" fill-opacity=".88"/>`);
+    }
+  }
+  return parts.join("");
+}
+
+function lamp(c: Ctx, x: number, ground: number, h: number, color: string, glow: string): string {
+  return (
+    `<rect x="${f(x - 3)}" y="${f(ground - h)}" width="6" height="${f(h)}" fill="${shade(color, 0.55)}"/>` +
+
+    `<path d="M ${f(x)} ${f(ground - h)} Q ${f(x)} ${f(ground - h - 22)} ${f(x + 26)} ${f(ground - h - 18)}" fill="none" stroke="${shade(color, 0.55)}" stroke-width="5" stroke-linecap="round"/>` +
+    `<ellipse cx="${f(x + 28)}" cy="${f(ground - h - 15)}" rx="11" ry="6" fill="${glow}"/>` +
+    `<circle cx="${f(x + 28)}" cy="${f(ground - h - 15)}" r="42" fill="url(#lampGlow)"/>`
+  );
+}
+
+function windowRow(x: number, y: number, w: number, h: number, cols: number, rows: number, color: string, lit: number, rng: () => number): string {
+  const parts: string[] = [];
+  const cw = w / cols;
+  const rh = h / rows;
+  for (let r = 0; r < rows; r += 1) {
+    for (let col = 0; col < cols; col += 1) {
+      const on = rng() < lit;
+      parts.push(
+        `<rect x="${f(x + col * cw + cw * 0.16)}" y="${f(y + r * rh + rh * 0.16)}" width="${f(cw * 0.68)}" height="${f(rh * 0.68)}" rx="2" fill="${on ? color : shade(color, 0.35)}" fill-opacity="${on ? f(0.7 + rng() * 0.25) : 0.38}"/>`,
+      );
+    }
+  }
+  return parts.join("");
+}
+
+function ground(c: Ctx, top: string, bottom: string): string {
+  return `<rect x="0" y="${f(c.horizon)}" width="${c.W}" height="${f(c.H - c.horizon)}" fill="url(#ground)"/><rect x="0" y="${f(c.horizon - 2)}" width="${c.W}" height="5" fill="${top}" fill-opacity=".35"/>`;
+}
+
+function puddle(c: Ctx, x: number, y: number, w: number, color: string): string {
+  return `<ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(w)}" ry="${f(w * 0.14)}" fill="${color}" fill-opacity=".28"/><ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(w * 0.7)}" ry="${f(w * 0.07)}" fill="${c.p.highlight}" fill-opacity=".22"/>`;
+}
+
+/* ---------- painted environments ---------- */
+
+function paintStormCity(c: Ctx): string {
+  const { W, H, horizon, p } = c;
+  const parts: string[] = [];
+  parts.push(sunOrMoon(c, W * 0.76, horizon * 0.3, W * 0.05, true));
+  parts.push(skyline(c, horizon, horizon * 0.36, horizon * 0.66, mix(p.skyMid, p.skyBottom, 0.35), p.highlight, 18, 0.32));
+  parts.push(skyline(c, horizon + 12, horizon * 0.22, horizon * 0.52, mix(p.shadow, p.skyBottom, 0.45), p.accent, 11, 0.46));
+  // Lightning forks.
+  for (let b = 0; b < 2; b += 1) {
+    let x = W * (0.16 + b * 0.58 + c.rng() * 0.08);
+    let y = horizon * 0.05;
+    const seg: string[] = [`M ${f(x)} ${f(y)}`];
+    for (let i = 0; i < 6; i += 1) {
+      x += (c.rng() - 0.5) * 70;
+      y += horizon * 0.09;
+      seg.push(`L ${f(x)} ${f(y)}`);
+    }
+    parts.push(`<path d="${seg.join(" ")}" fill="none" stroke="${p.highlight}" stroke-opacity=".22" stroke-width="12" stroke-linejoin="round"/><path d="${seg.join(" ")}" fill="none" stroke="#ffffff" stroke-opacity=".88" stroke-width="3" stroke-linejoin="round"/>`);
+  }
+  parts.push(ground(c, p.skyBottom, p.shadow));
+  // Wet avenue and bridge rail.
+  parts.push(`<polygon points="${f(W * 0.36)},${f(horizon)} ${f(W * 0.64)},${f(horizon)} ${f(W * 0.92)},${f(H)} ${f(W * 0.08)},${f(H)}" fill="${shade(p.skyMid, 1.15)}" fill-opacity=".55"/>`);
+  for (let i = 0; i < 9; i += 1) {
+    const t = (i + 1) / 9;
+    const y = horizon + (H - horizon) * t * t;
+    const half = W * (0.05 + 0.32 * t * t);
+    parts.push(`<line x1="${f(W * 0.5 - half)}" y1="${f(y)}" x2="${f(W * 0.5 + half)}" y2="${f(y)}" stroke="${p.accent}" stroke-opacity=".18" stroke-width="${f(1 + t * 3)}"/>`);
+    if (i % 2 === 0) parts.push(`<line x1="${f(W * 0.5)}" y1="${f(y)}" x2="${f(W * 0.5)}" y2="${f(y + (H - horizon) * 0.06 * t)}" stroke="${p.highlight}" stroke-opacity=".4" stroke-width="${f(2 + t * 4)}"/>`);
+  }
+  for (let i = 0; i < 5; i += 1) {
+    const y = horizon + (H - horizon) * (0.25 + c.rng() * 0.65);
+    parts.push(puddle(c, c.rng() * W, y, W * (0.05 + c.rng() * 0.08), p.accent));
+  }
+  parts.push(lamp(c, W * 0.12, H * 0.94, H * 0.4, p.accent, p.glow));
+  parts.push(lamp(c, W * 0.88, H * 0.94, H * 0.4, p.accent, p.glow));
+  return parts.join("");
+}
+
+function paintNeonStreet(c: Ctx): string {
+  const { W, H, horizon, p } = c;
+  const parts: string[] = [];
+  parts.push(skyline(c, horizon, horizon * 0.34, horizon * 0.62, mix(p.skyTop, p.skyMid, 0.5), p.highlight, 16, 0.3));
+  const shopTop = horizon - H * 0.24;
+  parts.push(`<rect x="0" y="${f(shopTop)}" width="${f(W)}" height="${f(H * 0.24 + 2)}" fill="${mix(p.shadow, p.skyMid, 0.5)}"/>`);
+  const colors = [p.accent, p.highlight, "#ff5c8a", "#5ce1e6", "#ffd36b"];
+  let x = -20;
+  let idx = 0;
+  while (x < W) {
+    const w = 130 + c.rng() * 120;
+    parts.push(`<rect x="${f(x)}" y="${f(shopTop + 8)}" width="${f(w - 8)}" height="${f(H * 0.24 - 8)}" fill="${shade(p.skyMid, 0.62 + c.rng() * 0.2)}"/>`);
+    parts.push(`<rect x="${f(x + 10)}" y="${f(shopTop + H * 0.1)}" width="${f(w - 28)}" height="${f(H * 0.14)}" fill="${colors[idx % colors.length]}" fill-opacity=".22"/>`);
+    parts.push(`<rect x="${f(x + 10)}" y="${f(shopTop + H * 0.1)}" width="${f(w - 28)}" height="${f(H * 0.14)}" fill="none" stroke="${colors[idx % colors.length]}" stroke-width="4" stroke-opacity=".72"/>`);
+    // Neon sign: bright frame and glyph-like bars.
+    const sx = x + w * 0.34;
+    const sy = shopTop - 92;
+    const neon = colors[idx % colors.length];
+    parts.push(`<rect x="${f(sx)}" y="${f(sy)}" width="46" height="120" rx="8" fill="${shade(p.shadow, 1.2)}" stroke="${neon}" stroke-width="4"/><circle cx="${f(sx + 23)}" cy="${f(sy + 120)}" r="68" fill="${neon}" fill-opacity=".1"/>`);
+    for (let g = 0; g < 4; g += 1) {
+      parts.push(`<line x1="${f(sx + 11)}" y1="${f(sy + 18 + g * 25)}" x2="${f(sx + 35)}" y2="${f(sy + 18 + g * 25)}" stroke="${neon}" stroke-width="6" stroke-linecap="round" stroke-opacity=".9"/>`);
+      parts.push(`<line x1="${f(sx + 23)}" y1="${f(sy + 8 + g * 25)}" x2="${f(sx + 23)}" y2="${f(sy + 28 + g * 25)}" stroke="${neon}" stroke-width="4" stroke-linecap="round" stroke-opacity=".6"/>`);
+    }
+    x += w;
+    idx += 1;
+  }
+  parts.push(ground(c, p.skyBottom, p.shadow));
+  parts.push(`<polygon points="${f(W * 0.41)},${f(horizon)} ${f(W * 0.59)},${f(horizon)} ${f(W * 0.95)},${f(H)} ${f(W * 0.05)},${f(H)}" fill="${shade(p.skyMid, 1.05)}" fill-opacity=".5"/>`);
+  for (let i = 0; i < 7; i += 1) {
+    const t = (i + 1) / 7;
+    const y = horizon + (H - horizon) * t * t;
+    const w = W * (0.04 + 0.14 * t * t);
+    for (let k = -2; k <= 2; k += 1) {
+      parts.push(`<polygon points="${f(W * 0.5 + k * w * 2 - w * 0.45)},${f(y)} ${f(W * 0.5 + k * w * 2 + w * 0.45)},${f(y)} ${f(W * 0.5 + k * w * 2 + w * 0.6)},${f(y + (H - horizon) * 0.05 * t)} ${f(W * 0.5 + k * w * 2 - w * 0.6)},${f(y + (H - horizon) * 0.05 * t)}" fill="${p.highlight}" fill-opacity="${f(0.1 + 0.06 * t)}"/>`);
+    }
+  }
+  for (let i = 0; i < 6; i += 1) {
+    parts.push(puddle(c, c.rng() * W, horizon + (H - horizon) * (0.3 + c.rng() * 0.55), W * (0.04 + c.rng() * 0.07), colors[i % colors.length]));
+  }
+  parts.push(lamp(c, W * 0.16, H * 0.94, H * 0.38, p.accent, p.glow));
+  parts.push(lamp(c, W * 0.84, H * 0.94, H * 0.38, p.accent, p.glow));
+  return parts.join("");
+}
+
+function paintSnowVillage(c: Ctx): string {
+  const { W, H, horizon, p } = c;
+  const parts: string[] = [];
+  parts.push(sunOrMoon(c, W * 0.74, horizon * 0.24, W * 0.05, true));
+  parts.push(mountains(c, horizon + 4, horizon * 0.7, mix(p.skyMid, p.skyBottom, 0.4), p.highlight, 5));
+  parts.push(mountains(c, horizon + 10, horizon * 0.36, shade(p.skyMid, 1.25), p.highlight, 7));
+  parts.push(ground(c, p.highlight, p.skyMid));
+  // Frozen pond.
+  parts.push(`<ellipse cx="${f(W * 0.5)}" cy="${f(horizon + (H - horizon) * 0.48)}" rx="${f(W * 0.33)}" ry="${f((H - horizon) * 0.14)}" fill="${p.skyBottom}" fill-opacity=".55"/>`);
+  parts.push(`<ellipse cx="${f(W * 0.5)}" cy="${f(horizon + (H - horizon) * 0.47)}" rx="${f(W * 0.24)}" ry="${f((H - horizon) * 0.06)}" fill="${p.highlight}" fill-opacity=".28"/>`);
+  // Cottages.
+  for (const [cx, s] of [[W * 0.19, 1.05], [W * 0.81, 0.9]] as Array<[number, number]>) {
+    const bw = W * 0.16 * s;
+    const bh = H * 0.2 * s;
+    const bottom = horizon + (H - horizon) * 0.2;
+    parts.push(`<rect x="${f(cx - bw / 2)}" y="${f(bottom - bh)}" width="${f(bw)}" height="${f(bh)}" fill="${shade(p.skyBottom, 0.62)}" stroke="${shade(p.shadow, 1.6)}" stroke-width="3"/>`);
+    parts.push(`<polygon points="${f(cx - bw * 0.62)},${f(bottom - bh)} ${f(cx)},${f(bottom - bh * 1.55)} ${f(cx + bw * 0.62)},${f(bottom - bh)}" fill="${shade(p.skyMid, 0.82)}" stroke="${shade(p.shadow, 1.6)}" stroke-width="3"/>`);
+    parts.push(`<polygon points="${f(cx - bw * 0.5)},${f(bottom - bh - 2)} ${f(cx)},${f(bottom - bh * 1.45)} ${f(cx + bw * 0.5)},${f(bottom - bh - 2)}" fill="${p.highlight}" fill-opacity=".86"/>`);
+    parts.push(`<rect x="${f(cx - bw * 0.22)}" y="${f(bottom - bh * 0.62)}" width="${f(bw * 0.2)}" height="${f(bh * 0.28)}" fill="${p.glow}" fill-opacity=".9"/><rect x="${f(cx + bw * 0.08)}" y="${f(bottom - bh * 0.62)}" width="${f(bw * 0.2)}" height="${f(bh * 0.28)}" fill="${p.glow}" fill-opacity=".75"/>`);
+    parts.push(`<rect x="${f(cx + bw * 0.26)}" y="${f(bottom - bh * 1.5)}" width="${f(bw * 0.1)}" height="${f(bh * 0.42)}" fill="${shade(p.shadow, 1.5)}"/>`);
+    for (let s2 = 0; s2 < 3; s2 += 1) {
+      parts.push(`<circle cx="${f(cx + bw * 0.34 + s2 * 15)}" cy="${f(bottom - bh * 1.68 - s2 * 22)}" r="${f(12 + s2 * 7)}" fill="${p.highlight}" fill-opacity="${f(0.18 - s2 * 0.04)}"/>`);
+    }
+  }
+  for (let i = 0; i < 11; i += 1) {
+    const x = c.rng() * W;
+    const y = horizon + (H - horizon) * (0.06 + c.rng() * 0.16);
+    const s = H * (0.18 + c.rng() * 0.16);
+    parts.push(pineTree(c, x, y, s, shade(p.shadow, 1.5), mix(p.skyMid, "#1d5a58", 0.6), p.highlight));
+  }
+  for (let i = 0; i < 5; i += 1) {
+    parts.push(pineTree(c, W * (0.05 + i * 0.225 + c.rng() * 0.04), H * 0.97, H * (0.38 + c.rng() * 0.1), shade(p.shadow, 1.4), mix(p.skyMid, "#1d5a58", 0.55), p.highlight));
+  }
+  parts.push(`<ellipse cx="${f(W * 0.5)}" cy="${f(H * 0.965)}" rx="${f(W * 0.07)}" ry="${f(H * 0.045)}" fill="${p.highlight}"/><circle cx="${f(W * 0.5)}" cy="${f(H * 0.905)}" r="${f(H * 0.028)}" fill="${p.highlight}"/><path d="M ${f(W * 0.48)} ${f(H * 0.902)} L ${f(W * 0.5)} ${f(H * 0.897)} L ${f(W * 0.52)} ${f(H * 0.902)}" fill="none" stroke="${p.accent}" stroke-width="5"/>`);
+  return parts.join("");
+}
+
+function paintFireValley(c: Ctx): string {
+  const { W, H, horizon, p } = c;
+  const parts: string[] = [];
+  parts.push(skyline(c, horizon, horizon * 0.16, horizon * 0.34, mix(p.skyMid, p.shadow, 0.5), p.glow, 9, 0.2));
+  // Volcano.
+  const vx = W * 0.68;
+  const vTop = horizon * 0.18;
+  parts.push(`<polygon points="${f(vx - W * 0.32)},${f(horizon + 6)} ${f(vx - W * 0.07)},${f(vTop)} ${f(vx + W * 0.07)},${f(vTop + 8)} ${f(vx + W * 0.36)},${f(horizon + 6)}" fill="${shade(p.shadow, 1.6)}"/>`);
+  parts.push(`<ellipse cx="${f(vx)}" cy="${f(vTop + 6)}" rx="${f(W * 0.075)}" ry="${f(H * 0.026)}" fill="${p.glow}"/><ellipse cx="${f(vx)}" cy="${f(vTop)}" rx="${f(W * 0.15)}" ry="${f(H * 0.07)}" fill="url(#halo)" opacity=".9"/>`);
+  for (let i = 0; i < 4; i += 1) {
+    let x = vx + (c.rng() - 0.5) * W * 0.08;
+    let y = vTop + 10;
+    const path = [`M ${f(x)} ${f(y)}`];
+    for (let k = 0; k < 5; k += 1) {
+      x += (x < vx ? -1 : 1) * (20 + c.rng() * 36);
+      y += (horizon - vTop) * 0.15;
+      path.push(`L ${f(x)} ${f(y)}`);
+    }
+    parts.push(`<path d="${path.join(" ")}" fill="none" stroke="${p.accent}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" opacity=".82"/><path d="${path.join(" ")}" fill="none" stroke="${p.glow}" stroke-width="3" stroke-linecap="round" opacity=".9"/>`);
+  }
+  parts.push(ground(c, p.skyBottom, p.shadow));
+  // Lava river winding to the foreground.
+  const lava = `M ${f(W * 0.56)} ${f(horizon)} C ${f(W * 0.38)} ${f(horizon + H * 0.1)} ${f(W * 0.7)} ${f(horizon + H * 0.16)} ${f(W * 0.52)} ${f(horizon + H * 0.25)} S ${f(W * 0.28)} ${f(H * 0.9)} ${f(W * 0.34)} ${f(H)} L ${f(W * 0.66)} ${f(H)} C ${f(W * 0.58)} ${f(H * 0.88)} ${f(W * 0.72)} ${f(H * 0.76)} ${f(W * 0.64)} ${f(horizon + H * 0.25)} S ${f(W * 0.75)} ${f(horizon + H * 0.07)} ${f(W * 0.66)} ${f(horizon)} Z`;
+  parts.push(`<path d="${lava}" fill="${p.accent}" fill-opacity=".85"/><path d="${lava}" fill="none" stroke="${p.glow}" stroke-width="4" stroke-opacity=".75"/>`);
+  // Rock spires.
+  for (let i = 0; i < 6; i += 1) {
+    const x = W * (i < 3 ? 0.05 + i * 0.13 : 0.76 + (i - 3) * 0.1);
+    const base = horizon + (H - horizon) * (0.22 + c.rng() * 0.2);
+    const h = H * (0.16 + c.rng() * 0.18);
+    parts.push(`<polygon points="${f(x - 28)},${f(base)} ${f(x - 8)},${f(base - h)} ${f(x + 14)},${f(base - h * 0.88)} ${f(x + 34)},${f(base)}" fill="${shade(p.shadow, 1.45)}" stroke="${shade(p.shadow, 0.8)}" stroke-width="3"/>`);
+  }
+  // Torii gate on the left.
+  const gx = W * 0.2;
+  const gy = horizon + (H - horizon) * 0.22;
+  parts.push(`<rect x="${f(gx - 78)}" y="${f(gy - H * 0.3)}" width="16" height="${f(H * 0.34)}" fill="${shade(p.accent, 0.62)}"/><rect x="${f(gx + 62)}" y="${f(gy - H * 0.3)}" width="16" height="${f(H * 0.34)}" fill="${shade(p.accent, 0.62)}"/><path d="M ${f(gx - 118)} ${f(gy - H * 0.31)} Q ${f(gx)} ${f(gy - H * 0.35)} ${f(gx + 118)} ${f(gy - H * 0.31)} L ${f(gx + 110)} ${f(gy - H * 0.275)} Q ${f(gx)} ${f(gy - H * 0.305)} ${f(gx - 110)} ${f(gy - H * 0.275)} Z" fill="${p.accent}"/><rect x="${f(gx - 88)}" y="${f(gy - H * 0.24)}" width="176" height="12" fill="${shade(p.accent, 0.72)}"/>`);
+  for (let i = 0; i < 24; i += 1) {
+    parts.push(`<circle cx="${f(c.rng() * W)}" cy="${f(horizon * (0.35 + c.rng() * 0.6))}" r="${f(1 + c.rng() * 2.2)}" fill="${p.glow}" fill-opacity="${f(0.3 + c.rng() * 0.55)}"/>`);
+  }
+  return parts.join("");
+}
+
+function paintSakuraSchool(c: Ctx): string {
+  const { W, H, horizon, p } = c;
+  const parts: string[] = [];
+  parts.push(sunOrMoon(c, W * 0.8, horizon * 0.25, W * 0.045, false));
+  parts.push(ridge(c, horizon + 6, horizon * 0.28, mix(p.skyMid, p.skyBottom, 0.58), 5));
+  parts.push(ground(c, p.skyBottom, p.skyMid));
+  // School building.
+  const bx = W * 0.26;
+  const bw = W * 0.52;
+  const bh = H * 0.36;
+
+  const bottom = horizon + (H - horizon) * 0.16;
+  const wall = shade(p.highlight, 0.86);
+  parts.push(`<rect x="${f(bx)}" y="${f(bottom - bh)}" width="${f(bw)}" height="${f(bh)}" fill="${wall}" stroke="${shade(p.shadow, 1.4)}" stroke-width="4"/>`);
+  parts.push(`<polygon points="${f(bx - 26)},${f(bottom - bh)} ${f(bx + bw * 0.1)},${f(bottom - bh * 1.15)} ${f(bx + bw * 0.9)},${f(bottom - bh * 1.15)} ${f(bx + bw + 26)},${f(bottom - bh)}" fill="${shade(p.skyMid, 0.7)}" stroke="${shade(p.shadow, 1.4)}" stroke-width="4"/>`);
+  parts.push(windowRow(bx + bw * 0.05, bottom - bh * 0.9, bw * 0.9, bh * 0.7, 9, 3, p.skyMid, 0.34, c.rng));
+  // Clock and entrance.
+  parts.push(`<circle cx="${f(bx + bw / 2)}" cy="${f(bottom - bh * 0.96)}" r="${f(H * 0.032)}" fill="${p.highlight}" stroke="${shade(p.shadow, 1.4)}" stroke-width="4"/><line x1="${f(bx + bw / 2)}" y1="${f(bottom - bh * 0.96)}" x2="${f(bx + bw / 2)}" y2="${f(bottom - bh * 0.985)}" stroke="${p.shadow}" stroke-width="3"/><line x1="${f(bx + bw / 2)}" y1="${f(bottom - bh * 0.96)}" x2="${f(bx + bw / 2 + 14)}" y2="${f(bottom - bh * 0.95)}" stroke="${p.shadow}" stroke-width="3"/>`);
+  parts.push(`<rect x="${f(bx + bw * 0.43)}" y="${f(bottom - bh * 0.3)}" width="${f(bw * 0.14)}" height="${f(bh * 0.3)}" fill="${shade(p.skyMid, 0.6)}"/><rect x="${f(bx + bw * 0.43)}" y="${f(bottom - bh * 0.34)}" width="${f(bw * 0.14)}" height="10" fill="${p.accent}"/>`);
+  // Path to the gate.
+  parts.push(`<polygon points="${f(W * 0.47)},${f(bottom)} ${f(W * 0.55)},${f(bottom)} ${f(W * 0.72)},${f(H)} ${f(W * 0.24)},${f(H)}" fill="${shade(p.highlight, 0.72)}" fill-opacity=".86"/>`);
+  for (let i = 0; i < 6; i += 1) {
+    const t = (i + 0.5) / 6;
+    parts.push(`<line x1="${f(W * (0.47 - 0.12 * t))}" y1="${f(bottom + (H - bottom) * t)}" x2="${f(W * (0.56 + 0.12 * t))}" y2="${f(bottom + (H - bottom) * t)}" stroke="${shade(p.shadow, 1.4)}" stroke-opacity=".22" stroke-width="3"/>`);
+  }
+  // Cherry trees on both sides.
+  for (const [tx, s] of [[W * 0.1, 1.1], [W * 0.2, 0.82], [W * 0.9, 1.12], [W * 0.8, 0.86]] as Array<[number, number]>) {
+    parts.push(leafyTree(c, tx, H * (0.9 + s * 0.03), H * 0.5 * s, shade(p.shadow, 1.6), "#ffb3d1", "#ffdbe8"));
+  }
+  // Fence.
+  parts.push(`<line x1="0" y1="${f(H * 0.84)}" x2="${f(W)}" y2="${f(H * 0.84)}" stroke="${shade(p.highlight, 0.72)}" stroke-width="6" opacity=".75"/><line x1="0" y1="${f(H * 0.9)}" x2="${f(W)}" y2="${f(H * 0.9)}" stroke="${shade(p.highlight, 0.72)}" stroke-width="6" opacity=".75"/>`);
+  return parts.join("");
+}
+
+function paintMoonRooftop(c: Ctx): string {
+  const { W, H, horizon, p } = c;
+  const parts: string[] = [];
+  parts.push(sunOrMoon(c, W * 0.74, horizon * 0.32, W * 0.1, true));
+  parts.push(skyline(c, horizon, horizon * 0.12, horizon * 0.46, mix(p.skyMid, p.shadow, 0.45), p.highlight, 20, 0.42));
+  parts.push(skyline(c, horizon + 12, horizon * 0.06, horizon * 0.24, mix(p.skyMid, p.skyBottom, 0.24), p.accent, 14, 0.36));
+  parts.push(ground(c, p.skyBottom, p.shadow));
+  // Rooftop deck and rail.
+  const deck = horizon + (H - horizon) * 0.2;
+  parts.push(`<rect x="0" y="${f(deck)}" width="${f(W)}" height="${f(H - deck)}" fill="${shade(p.skyMid, 0.42)}"/><rect x="0" y="${f(deck)}" width="${f(W)}" height="8" fill="${shade(p.skyMid, 0.8)}"/>`);
+  for (let i = 0; i < 8; i += 1) {
+    const t = (i + 0.6) / 8;
+    parts.push(`<line x1="0" y1="${f(deck + (H - deck) * t * t)}" x2="${f(W)}" y2="${f(deck + (H - deck) * t * t)}" stroke="${p.highlight}" stroke-opacity=".08" stroke-width="3"/>`);
+  }
+  for (let i = 0; i <= 12; i += 1) {
+    const x = W * (i / 12);
+    parts.push(`<line x1="${f(x)}" y1="${f(deck - H * 0.1)}" x2="${f(x)}" y2="${f(deck)}" stroke="${shade(p.highlight, 0.7)}" stroke-width="4" opacity=".7"/>`);
+  }
+  parts.push(`<line x1="0" y1="${f(deck - H * 0.1)}" x2="${f(W)}" y2="${f(deck - H * 0.1)}" stroke="${shade(p.highlight, 0.82)}" stroke-width="7" opacity=".85"/><line x1="0" y1="${f(deck - H * 0.055)}" x2="${f(W)}" y2="${f(deck - H * 0.055)}" stroke="${shade(p.highlight, 0.7)}" stroke-width="3" opacity=".6"/>`);
+  // Water tower.
+  const tx = W * 0.12;
+  const ty = deck - H * 0.34;
+  parts.push(`<line x1="${f(tx - 44)}" y1="${f(deck)}" x2="${f(tx - 30)}" y2="${f(ty + H * 0.12)}" stroke="${shade(p.shadow, 1.8)}" stroke-width="9"/><line x1="${f(tx + 44)}" y1="${f(deck)}" x2="${f(tx + 30)}" y2="${f(ty + H * 0.12)}" stroke="${shade(p.shadow, 1.8)}" stroke-width="9"/><line x1="${f(tx - 38)}" y1="${f(deck - H * 0.08)}" x2="${f(tx + 30)}" y2="${f(ty + H * 0.18)}" stroke="${shade(p.shadow, 1.8)}" stroke-width="5"/>`);
+  parts.push(`<rect x="${f(tx - 52)}" y="${f(ty)}" width="104" height="${f(H * 0.13)}" rx="8" fill="${shade(p.skyMid, 0.62)}" stroke="${shade(p.shadow, 1.5)}" stroke-width="4"/><polygon points="${f(tx - 62)},${f(ty)} ${f(tx)},${f(ty - H * 0.065)} ${f(tx + 62)},${f(ty)}" fill="${shade(p.skyBottom, 0.72)}" stroke="${shade(p.shadow, 1.5)}" stroke-width="4"/><rect x="${f(tx - 52)}" y="${f(ty + H * 0.07)}" width="104" height="6" fill="${shade(p.shadow, 1.8)}"/>`);
+  // AC boxes and antenna on the right.
+  parts.push(`<rect x="${f(W * 0.82)}" y="${f(deck - H * 0.1)}" width="${f(W * 0.09)}" height="${f(H * 0.1)}" fill="${shade(p.skyMid, 0.7)}" stroke="${shade(p.shadow, 1.6)}" stroke-width="4"/><circle cx="${f(W * 0.865)}" cy="${f(deck - H * 0.05)}" r="${f(H * 0.032)}" fill="none" stroke="${shade(p.shadow, 1.6)}" stroke-width="5"/>`);
+  parts.push(`<line x1="${f(W * 0.95)}" y1="${f(deck - H * 0.08)}" x2="${f(W * 0.95)}" y2="${f(deck - H * 0.5)}" stroke="${shade(p.shadow, 1.8)}" stroke-width="5"/><line x1="${f(W * 0.93)}" y1="${f(deck - H * 0.42)}" x2="${f(W * 0.97)}" y2="${f(deck - H * 0.42)}" stroke="${shade(p.shadow, 1.8)}" stroke-width="4"/><line x1="${f(W * 0.935)}" y1="${f(deck - H * 0.36)}" x2="${f(W * 0.965)}" y2="${f(deck - H * 0.36)}" stroke="${shade(p.shadow, 1.8)}" stroke-width="4"/>`);
+  // String lights.
+  parts.push(`<path d="M ${f(W * 0.2)} ${f(deck - H * 0.3)} Q ${f(W * 0.5)} ${f(deck + H * 0.02)} ${f(W * 0.8)} ${f(deck - H * 0.28)}" fill="none" stroke="${shade(p.shadow, 1.8)}" stroke-width="3"/>`);
+  for (let i = 1; i < 12; i += 1) {
+    const t = i / 12;
+    const x = lerp(W * 0.2, W * 0.8, t);
+    const y = lerp(deck - H * 0.3, deck - H * 0.28, t) + Math.sin(Math.PI * t) * H * 0.12;
+    parts.push(`<circle cx="${f(x)}" cy="${f(y + 8)}" r="15" fill="${p.glow}" fill-opacity=".16"/><circle cx="${f(x)}" cy="${f(y + 8)}" r="5" fill="${i % 2 ? p.accent : p.glow}"/>`);
+  }
+  return parts.join("");
+}
+
+function paintSkyHarbor(c: Ctx): string {
+  const { W, H, horizon, p } = c;
+  const parts: string[] = [];
+  parts.push(sunOrMoon(c, W * 0.78, horizon * 0.26, W * 0.055, false));
+  parts.push(ridge(c, horizon - 8, horizon * 0.18, mix(p.skyMid, p.skyBottom, 0.45), 4));
+  // Sea band.
+  parts.push(`<rect x="0" y="${f(horizon - 4)}" width="${f(W)}" height="${f(H * 0.2)}" fill="${mix(p.skyMid, p.skyBottom, 0.4)}"/>`);
+  for (let i = 0; i < 14; i += 1) {
+    const y = horizon + 4 + c.rng() * H * 0.17;
+    const x = c.rng() * W;
+    parts.push(`<path d="M ${f(x)} ${f(y)} q 30 -7 60 0 t 60 0" fill="none" stroke="${p.highlight}" stroke-opacity="${f(0.18 + c.rng() * 0.25)}" stroke-width="3" stroke-linecap="round"/>`);
+  }
+  parts.push(ground(c, p.skyBottom, p.shadow));
+  const deckTop = horizon + (H - horizon) * 0.34;
+  // Runway / pier.
+  parts.push(`<polygon points="${f(W * 0.38)},${f(horizon + H * 0.12)} ${f(W * 0.56)},${f(horizon + H * 0.12)} ${f(W * 0.96)},${f(H)} ${f(W * 0.04)},${f(H)}" fill="${shade(p.skyBottom, 0.52)}" stroke="${p.highlight}" stroke-opacity=".18" stroke-width="3"/>`);
+  for (let i = 0; i < 7; i += 1) {
+    const t = (i + 0.5) / 7;
+    const y = lerp(horizon + H * 0.13, H * 0.98, t * t);
+    const half = W * (0.006 + 0.016 * t);
+    parts.push(`<rect x="${f(W * 0.5 - half)}" y="${f(y)}" width="${f(half * 2)}" height="${f(H * 0.025 * (0.4 + t))}" fill="${p.highlight}" fill-opacity="${f(0.55 + t * 0.3)}"/>`);
+  }
+  // Terminal + control tower.
+  const tx = W * 0.1;
+  const tb = horizon + (H - horizon) * 0.23;
+  parts.push(`<rect x="${f(tx)}" y="${f(tb - H * 0.14)}" width="${f(W * 0.25)}" height="${f(H * 0.14)}" fill="${shade(p.skyMid, 0.72)}" stroke="${shade(p.shadow, 1.5)}" stroke-width="4"/><polygon points="${f(tx - 10)},${f(tb - H * 0.14)} ${f(tx + W * 0.25 + 10)},${f(tb - H * 0.14)} ${f(tx + W * 0.22)},${f(tb - H * 0.19)} ${f(tx + W * 0.02)},${f(tb - H * 0.19)}" fill="${p.skyBottom}"/>`);
+  parts.push(windowRow(tx + 14, tb - H * 0.115, W * 0.22, H * 0.08, 8, 1, p.glow, 0.8, c.rng));
+  const cx = W * 0.78;
+  parts.push(`<rect x="${f(cx - 16)}" y="${f(tb - H * 0.33)}" width="32" height="${f(H * 0.33)}" fill="${shade(p.skyMid, 0.86)}" stroke="${shade(p.shadow, 1.5)}" stroke-width="4"/><rect x="${f(cx - 58)}" y="${f(tb - H * 0.42)}" width="116" height="${f(H * 0.1)}" rx="8" fill="${shade(p.skyBottom, 0.92)}" stroke="${shade(p.shadow, 1.5)}" stroke-width="4"/><rect x="${f(cx - 48)}" y="${f(tb - H * 0.4)}" width="96" height="${f(H * 0.05)}" fill="${p.glow}" fill-opacity=".82"/><line x1="${f(cx)}" y1="${f(tb - H * 0.42)}" x2="${f(cx)}" y2="${f(tb - H * 0.52)}" stroke="${p.highlight}" stroke-width="4"/><circle cx="${f(cx)}" cy="${f(tb - H * 0.525)}" r="6" fill="${p.accent}"/>`);
+  // Plane in the sky.
+  const px = W * 0.36;
+  const py = horizon * 0.36;
+  parts.push(`<g transform="translate(${f(px)} ${f(py)}) rotate(-8)"><ellipse cx="0" cy="0" rx="${f(W * 0.075)}" ry="${f(H * 0.02)}" fill="${p.highlight}" fill-opacity=".9"/><polygon points="-8,-4 24,-46 44,-46 26,-2" fill="${shade(p.highlight, 0.88)}"/><polygon points="-8,4 24,46 44,46 26,2" fill="${shade(p.highlight, 0.8)}"/><polygon points="${f(-W * 0.068)},-2 ${f(-W * 0.09)},${f(-H * 0.055)} ${f(-W * 0.058)},${f(-H * 0.015)}" fill="${p.accent}"/><circle cx="${f(W * 0.035)}" cy="-4" r="5" fill="${p.skyMid}"/></g>`);
+  parts.push(lamp(c, W * 0.07, H * 0.97, H * 0.32, p.accent, p.glow));
+  parts.push(lamp(c, W * 0.93, H * 0.97, H * 0.32, p.accent, p.glow));
+  return parts.join("");
+}
+
+function paintForest(c: Ctx): string {
+  const { W, H, horizon, p } = c;
+  const parts: string[] = [];
+  parts.push(sunOrMoon(c, W * 0.68, horizon * 0.26, W * 0.055, false));
+  // Far trunks.
+  for (let i = 0; i < 12; i += 1) {
+    const x = c.rng() * W;
+    parts.push(`<rect x="${f(x)}" y="${f(horizon * 0.3)}" width="${f(14 + c.rng() * 22)}" height="${f(horizon * 0.9)}" fill="${shade(p.skyMid, 0.68)}" fill-opacity=".7"/>`);
+  }
+  parts.push(ridge(c, horizon + 4, horizon * 0.2, mix(p.skyMid, "#1f5a45", 0.56), 4));
+  parts.push(ground(c, p.skyBottom, p.shadow));
+  // Winding path.
+  parts.push(`<path d="M ${f(W * 0.43)} ${f(horizon + 2)} C ${f(W * 0.36)} ${f(horizon + (H - horizon) * 0.3)} ${f(W * 0.62)} ${f(horizon + (H - horizon) * 0.5)} ${f(W * 0.5)} ${f(H)} L ${f(W * 0.78)} ${f(H)} C ${f(W * 0.68)} ${f(horizon + (H - horizon) * 0.48)} ${f(W * 0.56)} ${f(horizon + (H - horizon) * 0.25)} ${f(W * 0.55)} ${f(horizon + 2)} Z" fill="${shade(p.skyBottom, 1.5)}" fill-opacity=".62"/>`);
+  const trees: Array<[number, number, number]> = [
+    [0.06, 1.15, 0.72], [0.2, 1.02, 0.55], [0.84, 1.1, 0.7], [0.72, 0.92, 0.5], [0.34, 0.9, 0.4], [0.64, 0.88, 0.38],
+  ];
+  for (const [fx, gy, s] of trees) {
+    const x = W * fx;
+    const base = H * gy;
+    const size = H * s;
+    parts.push(`<path d="M ${f(x - size * 0.055)} ${f(base)} Q ${f(x - size * 0.02)} ${f(base - size * 0.4)} ${f(x - size * 0.045)} ${f(base - size)} L ${f(x + size * 0.045)} ${f(base - size)} Q ${f(x + size * 0.03)} ${f(base - size * 0.4)} ${f(x + size * 0.06)} ${f(base)} Z" fill="${shade(p.shadow, 1.65)}"/>`);
+    for (let k = 0; k < 7; k += 1) {
+      parts.push(`<circle cx="${f(x + (c.rng() - 0.5) * size * 0.85)}" cy="${f(base - size * (0.8 + c.rng() * 0.22))}" r="${f(size * (0.18 + c.rng() * 0.14))}" fill="${k % 2 ? mix(p.skyMid, "#2e8b57", 0.55) : mix(p.skyBottom, "#3fa36b", 0.5)}" fill-opacity=".92"/>`);
+    }
+  }
+  // Ferns and glowing mushrooms.
+  for (let i = 0; i < 18; i += 1) {
+    const x = c.rng() * W;
+    const y = horizon + (H - horizon) * (0.28 + c.rng() * 0.68);
+    parts.push(`<path d="M ${f(x)} ${f(y)} q -18 -20 -32 -12 M ${f(x)} ${f(y)} q -8 -28 -22 -30 M ${f(x)} ${f(y)} q 12 -24 28 -24 M ${f(x)} ${f(y)} q 18 -14 32 -6" fill="none" stroke="${mix(p.skyMid, "#2e8b57", 0.5)}" stroke-width="4" stroke-linecap="round" opacity=".8"/>`);
+  }
+  for (let i = 0; i < 12; i += 1) {
+    const x = W * (0.08 + c.rng() * 0.86);
+    const y = H * (0.62 + c.rng() * 0.3);
+    parts.push(`<circle cx="${f(x)}" cy="${f(y)}" r="${f(22 + c.rng() * 20)}" fill="${p.glow}" fill-opacity=".07"/><rect x="${f(x - 3)}" y="${f(y)}" width="6" height="16" fill="${p.highlight}" fill-opacity=".6"/><ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(12 + c.rng() * 9)}" ry="${f(7 + c.rng() * 4)}" fill="${p.glow}" fill-opacity=".86"/>`);
+  }
+  return parts.join("");
+}
+
+function paintSpaceStation(c: Ctx): string {
+  const { W, H, horizon, p } = c;
+  const parts: string[] = [];
+  parts.push(stars(c, H, 170));
+  // Ringed planet.
+  const px = W * 0.72;
+  const py = horizon * 0.36;
+  const pr = W * 0.13;
+  parts.push(`<ellipse cx="${f(px)}" cy="${f(py)}" rx="${f(pr * 1.9)}" ry="${f(pr * 0.42)}" fill="none" stroke="${p.accent}" stroke-opacity=".45" stroke-width="12" transform="rotate(-18 ${f(px)} ${f(py)})"/>`);
+  parts.push(`<circle cx="${f(px)}" cy="${f(py)}" r="${f(pr)}" fill="${mix(p.skyBottom, p.accent, 0.4)}"/><circle cx="${f(px)}" cy="${f(py)}" r="${f(pr)}" fill="url(#planetShade)"/>`);
+  for (let i = 0; i < 5; i += 1) {
+    const yy = py - pr * 0.65 + i * pr * 0.3;
+    parts.push(`<path d="M ${f(px - pr * 0.94)} ${f(yy)} Q ${f(px)} ${f(yy + 26)} ${f(px + pr * 0.94)} ${f(yy)}" fill="none" stroke="${p.highlight}" stroke-opacity=".22" stroke-width="${f(pr * 0.07)}"/>`);
+  }
+  parts.push(`<ellipse cx="${f(px)}" cy="${f(py)}" rx="${f(pr * 1.9)}" ry="${f(pr * 0.42)}" fill="none" stroke="${p.highlight}" stroke-opacity=".6" stroke-width="6" stroke-dasharray="${f(pr * 1.6)} ${f(pr * 2.1)}" transform="rotate(-18 ${f(px)} ${f(py)})"/>`);
+  // Distant station arches.
+  parts.push(`<path d="M ${f(-W * 0.08)} ${f(horizon * 0.58)} Q ${f(W * 0.2)} ${f(horizon * 0.3)} ${f(W * 0.42)} ${f(horizon * 0.5)}" fill="none" stroke="${shade(p.skyMid, 2.2)}" stroke-width="${f(H * 0.032)}" opacity=".8"/><path d="M ${f(W * 0.58)} ${f(horizon * 0.5)} Q ${f(W * 0.84)} ${f(horizon * 0.32)} ${f(W * 1.08)} ${f(horizon * 0.58)}" fill="none" stroke="${shade(p.skyMid, 2.2)}" stroke-width="${f(H * 0.026)}" opacity=".6"/>`);
+  parts.push(ground(c, p.skyBottom, p.shadow));
+  // Deck.
+  parts.push(`<polygon points="${f(W * 0.18)},${f(horizon + H * 0.06)} ${f(W * 0.82)},${f(horizon + H * 0.06)} ${f(W * 0.96)},${f(H)} ${f(W * 0.04)},${f(H)}" fill="${shade(p.skyMid, 0.42)}" stroke="${p.accent}" stroke-opacity=".35" stroke-width="4"/>`);
+  for (let i = 1; i < 8; i += 1) {
+    const t = i / 8;
+    parts.push(`<line x1="${f(W * (0.18 - 0.14 * t))}" y1="${f(horizon + H * 0.06 + (H - horizon - H * 0.06) * t)}" x2="${f(W * (0.82 + 0.14 * t))}" y2="${f(horizon + H * 0.06 + (H - horizon - H * 0.06) * t)}" stroke="${p.accent}" stroke-opacity=".22" stroke-width="3"/>`);
+  }
+  for (let i = 0; i <= 6; i += 1) {
+    const t = i / 6;
+    parts.push(`<line x1="${f(lerp(W * 0.5, W * 0.18, Math.abs(t * 2 - 1)))}" y1="${f(horizon + H * 0.06)}" x2="${f(lerp(W * 0.5, W * 0.04, Math.abs(t * 2 - 1)))}" y2="${f(H)}" stroke="${p.accent}" stroke-opacity=".24" stroke-width="3"/>`);
+  }
+  // Railing and holographic pillars.
+  parts.push(`<line x1="${f(W * 0.18)}" y1="${f(horizon + H * 0.06 - H * 0.07)}" x2="${f(W * 0.82)}" y2="${f(horizon + H * 0.06 - H * 0.07)}" stroke="${p.highlight}" stroke-opacity=".55" stroke-width="5"/>`);
+  for (const x of [W * 0.18, W * 0.32, W * 0.68, W * 0.82]) {
+    parts.push(`<rect x="${f(x - 5)}" y="${f(horizon + H * 0.06 - H * 0.1)}" width="10" height="${f(H * 0.1)}" fill="${shade(p.skyMid, 1.8)}"/><circle cx="${f(x)}" cy="${f(horizon + H * 0.06 - H * 0.1)}" r="7" fill="${p.glow}"/>`);
+  }
+  return parts.join("");
+}
+
+function paintDesertRuins(c: Ctx): string {
+  const { W, H, horizon, p } = c;
+  const parts: string[] = [];
+  parts.push(sunOrMoon(c, W * 0.72, horizon * 0.38, W * 0.085, false));
+  parts.push(ridge(c, horizon + 6, horizon * 0.22, mix(p.skyMid, p.skyBottom, 0.35), 4));
+  parts.push(ground(c, p.skyBottom, p.shadow));
+  // Dunes.
+  parts.push(`<path d="M 0 ${f(horizon + H * 0.1)} Q ${f(W * 0.24)} ${f(horizon - H * 0.02)} ${f(W * 0.5)} ${f(horizon + H * 0.12)} T ${f(W)} ${f(horizon + H * 0.07)} L ${f(W)} ${f(H)} L 0 ${f(H)} Z" fill="${shade(p.skyBottom, 0.76)}"/>`);
+  parts.push(`<path d="M 0 ${f(H * 0.8)} Q ${f(W * 0.3)} ${f(H * 0.68)} ${f(W * 0.56)} ${f(H * 0.84)} T ${f(W)} ${f(H * 0.78)} L ${f(W)} ${f(H)} L 0 ${f(H)} Z" fill="${shade(p.shadow, 1.55)}"/>`);
+  // Ruined arch and columns.
+  const ax = W * 0.3;
+  const ab = horizon + (H - horizon) * 0.28;
+  const ah = H * 0.3;
+  parts.push(`<rect x="${f(ax - 90)}" y="${f(ab - ah)}" width="42" height="${f(ah)}" fill="${shade(p.skyBottom, 0.58)}" stroke="${shade(p.shadow, 0.9)}" stroke-width="4"/><rect x="${f(ax + 52)}" y="${f(ab - ah)}" width="42" height="${f(ah)}" fill="${shade(p.skyBottom, 0.58)}" stroke="${shade(p.shadow, 0.9)}" stroke-width="4"/>`);
+  parts.push(`<path d="M ${f(ax - 98)} ${f(ab - ah)} Q ${f(ax + 2)} ${f(ab - ah - 96)} ${f(ax + 102)} ${f(ab - ah)} L ${f(ax + 102)} ${f(ab - ah - 34)} Q ${f(ax + 2)} ${f(ab - ah - 130)} ${f(ax - 98)} ${f(ab - ah - 34)} Z" fill="${shade(p.skyBottom, 0.66)}" stroke="${shade(p.shadow, 0.9)}" stroke-width="4"/>`);
+  for (let i = 0; i < 5; i += 1) {
+    parts.push(`<line x1="${f(ax - 70 + i * 34)}" y1="${f(ab - ah)}" x2="${f(ax - 70 + i * 34)}" y2="${f(ab - ah * 0.25)}" stroke="${shade(p.shadow, 1.2)}" stroke-opacity=".4" stroke-width="3"/>`);
+  }
+  // Obelisks.
+  for (const [fx, s] of [[0.66, 1], [0.82, 0.68], [0.1, 0.72]] as Array<[number, number]>) {
+    const x = W * fx;
+    const base = horizon + (H - horizon) * 0.25;
+    const h = H * 0.34 * s;
+    parts.push(`<polygon points="${f(x - 26 * s)},${f(base)} ${f(x - 14 * s)},${f(base - h)} ${f(x)},${f(base - h - 24 * s)} ${f(x + 14 * s)},${f(base - h)} ${f(x + 26 * s)},${f(base)}" fill="${shade(p.skyBottom, 0.62)}" stroke="${shade(p.shadow, 0.9)}" stroke-width="4"/><line x1="${f(x)}" y1="${f(base - h * 0.86)}" x2="${f(x)}" y2="${f(base - h * 0.2)}" stroke="${p.glow}" stroke-opacity=".5" stroke-width="3"/>`);
+  }
+  // Sand ripples.
+
+  for (let i = 0; i < 10; i += 1) {
+    const y = H * (0.72 + c.rng() * 0.24);
+    const x = c.rng() * W;
+    parts.push(`<path d="M ${f(x)} ${f(y)} q 40 -10 80 0 t 80 0" fill="none" stroke="${p.highlight}" stroke-opacity=".12" stroke-width="3"/>`);
+  }
+  return parts.join("");
+}
+
+function paintTrainingDojo(c: Ctx): string {
+  const { W, H, horizon, p } = c;
+  const parts: string[] = [];
+  parts.push(mountains(c, horizon + 8, horizon * 0.6, mix(p.skyMid, p.shadow, 0.35), p.highlight, 5));
+  parts.push(ground(c, p.skyBottom, p.shadow));
+  // Dojo hall.
+  const bx = W * 0.28;
+  const bw = W * 0.44;
+  const base = horizon + (H - horizon) * 0.14;
+  const bh = H * 0.32;
+  parts.push(`<rect x="${f(bx)}" y="${f(base - bh)}" width="${f(bw)}" height="${f(bh)}" fill="${shade(p.accent, 0.6)}" stroke="${shade(p.shadow, 0.9)}" stroke-width="5"/>`);
+  parts.push(`<polygon points="${f(bx - 68)},${f(base - bh)} ${f(bx + bw * 0.08)},${f(base - bh * 1.26)} ${f(bx + bw * 0.92)},${f(base - bh * 1.26)} ${f(bx + bw + 68)},${f(base - bh)}" fill="${shade(p.shadow, 1.7)}" stroke="${shade(p.shadow, 0.8)}" stroke-width="5"/><polygon points="${f(bx - 30)},${f(base - bh - 2)} ${f(bx + bw * 0.12)},${f(base - bh * 1.18)} ${f(bx + bw * 0.88)},${f(base - bh * 1.18)} ${f(bx + bw + 30)},${f(base - bh - 2)}" fill="${shade(p.accent, 0.8)}"/>`);
+  for (let i = 0; i < 4; i += 1) {
+    const px = bx + bw * (i / 3.2 + 0.05);
+    parts.push(`<rect x="${f(px)}" y="${f(base - bh)}" width="${f(bw * 0.035)}" height="${f(bh)}" fill="${shade(p.shadow, 0.85)}" opacity=".75"/>`);
+  }
+  parts.push(`<rect x="${f(bx + bw * 0.3)}" y="${f(base - bh * 0.74)}" width="${f(bw * 0.4)}" height="${f(bh * 0.46)}" fill="${p.glow}" fill-opacity=".74"/>`);
+  for (let i = 1; i < 4; i += 1) parts.push(`<line x1="${f(bx + bw * (0.3 + i * 0.1))}" y1="${f(base - bh * 0.74)}" x2="${f(bx + bw * (0.3 + i * 0.1))}" y2="${f(base - bh * 0.28)}" stroke="${shade(p.shadow, 0.9)}" stroke-width="5"/>`);
+  parts.push(`<rect x="${f(bx + bw * 0.44)}" y="${f(base - bh * 0.25)}" width="${f(bw * 0.12)}" height="${f(bh * 0.25)}" fill="${shade(p.shadow, 1.1)}"/>`);
+  // Banner and lanterns.
+  parts.push(`<rect x="${f(bx + bw * 0.5 - 22)}" y="${f(base - bh * 1.07)}" width="44" height="${f(H * 0.15)}" fill="${p.accent}" stroke="${shade(p.shadow, 0.9)}" stroke-width="4"/><circle cx="${f(bx + bw * 0.5)}" cy="${f(base - bh * 1.02)}" r="${f(H * 0.024)}" fill="none" stroke="${p.glow}" stroke-width="5"/>`);
+  for (const lx of [bx + bw * 0.14, bx + bw * 0.86]) {
+    parts.push(`<line x1="${f(lx)}" y1="${f(base - bh * 1.06)}" x2="${f(lx)}" y2="${f(base - bh * 0.88)}" stroke="${shade(p.shadow, 0.9)}" stroke-width="3"/><ellipse cx="${f(lx)}" cy="${f(base - bh * 0.84)}" rx="${f(H * 0.022)}" ry="${f(H * 0.032)}" fill="${p.glow}"/><circle cx="${f(lx)}" cy="${f(base - bh * 0.84)}" r="${f(H * 0.08)}" fill="${p.glow}" fill-opacity=".12"/>`);
+  }
+  // Courtyard stones and bamboo.
+  for (let i = 0; i < 8; i += 1) {
+    const t = (i + 0.5) / 8;
+    const y = base + (H - base) * t * t;
+    parts.push(`<line x1="${f(W * (0.2 - 0.16 * t))}" y1="${f(y)}" x2="${f(W * (0.8 + 0.16 * t))}" y2="${f(y)}" stroke="${p.highlight}" stroke-opacity=".12" stroke-width="4"/>`);
+  }
+  for (let i = 0; i < 6; i += 1) {
+    const x = W * (i < 3 ? 0.05 + i * 0.045 : 0.86 + (i - 3) * 0.04);
+    const h = H * (0.42 + c.rng() * 0.26);
+    parts.push(`<line x1="${f(x)}" y1="${f(H * 0.95)}" x2="${f(x + 14)}" y2="${f(H * 0.95 - h)}" stroke="#5f8f4e" stroke-width="8" stroke-linecap="round"/><line x1="${f(x + 2)}" y1="${f(H * 0.95 - h * 0.4)}" x2="${f(x + 10)}" y2="${f(H * 0.95 - h * 0.4)}" stroke="${p.highlight}" stroke-opacity=".4" stroke-width="3"/>`);
+  }
+  return parts.join("");
+}
+
+function paintMeadowHill(c: Ctx): string {
+  const { W, H, horizon, p } = c;
+  const parts: string[] = [];
+  parts.push(sunOrMoon(c, W * 0.76, horizon * 0.3, W * 0.06, false));
+  parts.push(ridge(c, horizon + 8, horizon * 0.34, mix(p.skyMid, p.skyBottom, 0.62), 4));
+  parts.push(ground(c, p.skyBottom, p.shadow));
+  // Rolling hills.
+  parts.push(`<path d="M 0 ${f(horizon + H * 0.12)} Q ${f(W * 0.25)} ${f(horizon - H * 0.04)} ${f(W * 0.52)} ${f(horizon + H * 0.14)} T ${f(W)} ${f(horizon + H * 0.08)} L ${f(W)} ${f(H)} L 0 ${f(H)} Z" fill="${shade(p.skyBottom, 0.72)}"/>`);
+  parts.push(`<path d="M 0 ${f(H * 0.76)} Q ${f(W * 0.28)} ${f(H * 0.62)} ${f(W * 0.6)} ${f(H * 0.8)} T ${f(W)} ${f(H * 0.74)} L ${f(W)} ${f(H)} L 0 ${f(H)} Z" fill="${shade(p.skyBottom, 0.56)}"/>`);
+  // Winding path.
+  parts.push(`<path d="M ${f(W * 0.54)} ${f(horizon + H * 0.14)} C ${f(W * 0.42)} ${f(H * 0.58)} ${f(W * 0.62)} ${f(H * 0.68)} ${f(W * 0.48)} ${f(H)} L ${f(W * 0.62)} ${f(H)} C ${f(W * 0.72)} ${f(H * 0.68)} ${f(W * 0.52)} ${f(H * 0.56)} ${f(W * 0.57)} ${f(horizon + H * 0.14)} Z" fill="${shade(p.highlight, 0.78)}" fill-opacity=".74"/>`);
+  // Windmill on the hill.
+  const mx = W * 0.19;
+  const my = horizon + H * 0.02;
+  const mh = H * 0.3;
+  parts.push(`<polygon points="${f(mx - 32)},${f(my)} ${f(mx - 17)},${f(my - mh)} ${f(mx + 17)},${f(my - mh)} ${f(mx + 32)},${f(my)}" fill="${shade(p.highlight, 0.8)}" stroke="${shade(p.shadow, 1.4)}" stroke-width="4"/><polygon points="${f(mx - 24)},${f(my - mh)} ${f(mx)},${f(my - mh - 32)} ${f(mx + 24)},${f(my - mh)}" fill="${p.accent}" stroke="${shade(p.shadow, 1.4)}" stroke-width="4"/>`);
+  for (let i = 0; i < 4; i += 1) {
+    const a = (i * Math.PI) / 2 + 0.35;
+    const ex = mx + Math.cos(a) * H * 0.15;
+    const ey = my - mh + Math.sin(a) * H * 0.15;
+    parts.push(`<line x1="${f(mx)}" y1="${f(my - mh)}" x2="${f(ex)}" y2="${f(ey)}" stroke="${shade(p.shadow, 1.5)}" stroke-width="6"/><rect x="${f(ex - 30)}" y="${f(ey - 16)}" width="42" height="24" rx="3" fill="${p.highlight}" fill-opacity=".8" transform="rotate(${f((a * 180) / Math.PI)} ${f(ex)} ${f(ey)})"/>`);
+  }
+  parts.push(`<circle cx="${f(mx)}" cy="${f(my - mh)}" r="9" fill="${p.accent}"/>`);
+  // Flowers and grass in the foreground.
+  for (let i = 0; i < 46; i += 1) {
+    const x = c.rng() * W;
+    const y = H * (0.68 + c.rng() * 0.3);
+    const col = [p.accent, p.highlight, "#ffb3d1", "#ffe08a"][i % 4];
+    const s = 4 + c.rng() * 5;
+    parts.push(`<line x1="${f(x)}" y1="${f(y + s * 3)}" x2="${f(x)}" y2="${f(y)}" stroke="${shade(p.skyBottom, 0.5)}" stroke-width="2"/><circle cx="${f(x)}" cy="${f(y)}" r="${f(s)}" fill="${col}" fill-opacity=".88"/><circle cx="${f(x)}" cy="${f(y)}" r="${f(s * 0.35)}" fill="${p.glow}"/>`);
+  }
+  // Birds.
+  for (let i = 0; i < 3; i += 1) {
+    const bx = W * (0.4 + i * 0.07);
+    const by = horizon * (0.3 + i * 0.07);
+    parts.push(`<path d="M ${f(bx - 14)} ${f(by)} q 7 -9 14 0 q 7 -9 14 0" fill="none" stroke="${shade(p.shadow, 1.4)}" stroke-width="3" stroke-linecap="round" opacity=".7"/>`);
+  }
+  return parts.join("");
+}
+
+function paintBridge(c: Ctx): string {
+  const { W, H, horizon, p } = c;
+  const parts: string[] = [];
+  parts.push(sunOrMoon(c, W * 0.75, horizon * 0.28, W * 0.06, true));
+  parts.push(skyline(c, horizon, horizon * 0.14, horizon * 0.44, mix(p.skyMid, p.shadow, 0.45), p.highlight, 17, 0.42));
+  // River.
+  parts.push(`<rect x="0" y="${f(horizon - 4)}" width="${f(W)}" height="${f(H * 0.26)}" fill="${mix(p.skyMid, p.skyBottom, 0.34)}"/>`);
+  for (let i = 0; i < 20; i += 1) {
+    const x = c.rng() * W;
+    const y = horizon + 4 + c.rng() * H * 0.2;
+    parts.push(`<line x1="${f(x)}" y1="${f(y)}" x2="${f(x + 40 + c.rng() * 90)}" y2="${f(y)}" stroke="${p.highlight}" stroke-opacity="${f(0.08 + c.rng() * 0.2)}" stroke-width="3" stroke-linecap="round"/>`);
+  }
+  parts.push(ground(c, p.skyBottom, p.shadow));
+  // Suspension bridge.
+  const deck = horizon + (H - horizon) * 0.36;
+  const t1 = W * 0.24;
+  const t2 = W * 0.76;
+  const top = deck - H * 0.48;
+  for (const tx of [t1, t2]) {
+    parts.push(`<rect x="${f(tx - 22)}" y="${f(top)}" width="44" height="${f(H - top)}" fill="${shade(p.skyBottom, 0.5)}" stroke="${shade(p.shadow, 1.4)}" stroke-width="4"/><rect x="${f(tx - 34)}" y="${f(top + H * 0.1)}" width="68" height="14" fill="${shade(p.skyBottom, 0.62)}"/><rect x="${f(tx - 34)}" y="${f(deck - H * 0.06)}" width="68" height="14" fill="${shade(p.skyBottom, 0.62)}"/><circle cx="${f(tx)}" cy="${f(top - 10)}" r="8" fill="${p.accent}"/>`);
+  }
+  // Main cables: two spans and side anchors.
+  const cable = `M 0 ${f(deck - H * 0.08)} Q ${f(t1 * 0.45)} ${f(deck - H * 0.02)} ${f(t1)} ${f(top + 16)} Q ${f((t1 + t2) / 2)} ${f(deck + H * 0.08)} ${f(t2)} ${f(top + 16)} Q ${f(W - t2 * 0.45)} ${f(deck - H * 0.02)} ${f(W)} ${f(deck - H * 0.08)}`;
+  parts.push(`<path d="${cable}" fill="none" stroke="${shade(p.shadow, 2.4)}" stroke-width="9" stroke-linecap="round"/><path d="${cable}" fill="none" stroke="${p.accent}" stroke-width="3" stroke-linecap="round" opacity=".8"/>`);
+  for (let i = 1; i < 24; i += 1) {
+    const x = W * (i / 24);
+    // Approximate cable height with the same curve shape.
+    let y: number;
+    if (x < t1) y = lerp(deck - H * 0.08, top + 16, Math.pow(x / t1, 0.6));
+    else if (x > t2) y = lerp(top + 16, deck - H * 0.08, Math.pow((x - t2) / (W - t2), 0.6));
+    else y = (top + 16) + (deck + H * 0.08 - (top + 16)) * (1 - Math.pow((x - t1) / (t2 - t1) * 2 - 1, 2));
+    parts.push(`<line x1="${f(x)}" y1="${f(y)}" x2="${f(x)}" y2="${f(deck)}" stroke="${p.highlight}" stroke-opacity=".6" stroke-width="2.4"/>`);
+  }
+  parts.push(`<rect x="0" y="${f(deck)}" width="${f(W)}" height="${f(H * 0.07)}" fill="${shade(p.skyBottom, 0.46)}" stroke="${shade(p.shadow, 1.5)}" stroke-width="4"/>`);
+  // Lights along the deck.
+  for (let i = 0; i < 13; i += 1) {
+    const x = W * (i / 12);
+    parts.push(`<circle cx="${f(x)}" cy="${f(deck - 12)}" r="18" fill="${p.glow}" fill-opacity=".12"/><circle cx="${f(x)}" cy="${f(deck - 12)}" r="5" fill="${p.glow}"/>`);
+  }
+  // Foreground road and rails.
+  for (let i = 0; i < 5; i += 1) {
+    const y = deck + H * 0.07 + (H * 0.93 - deck - H * 0.07) * ((i + 0.5) / 5);
+    parts.push(`<line x1="0" y1="${f(y)}" x2="${f(W)}" y2="${f(y)}" stroke="${p.highlight}" stroke-opacity=".09" stroke-width="4"/>`);
+  }
+  return parts.join("");
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+const ENVIRONMENTS: Record<EnvironmentKey, (c: Ctx) => string> = {
+  stormCity: paintStormCity,
+  neonStreet: paintNeonStreet,
+  snowVillage: paintSnowVillage,
+  fireValley: paintFireValley,
+  sakuraSchool: paintSakuraSchool,
+  moonRooftop: paintMoonRooftop,
+  skyHarbor: paintSkyHarbor,
+  forest: paintForest,
+  spaceStation: paintSpaceStation,
+  desertRuins: paintDesertRuins,
+  trainingDojo: paintTrainingDojo,
+  meadowHill: paintMeadowHill,
+  bridge: paintBridge,
+};
+
+/* ---------- weather, light and finishing layers ---------- */
+
+function weatherLayer(c: Ctx, weather: WeatherKey, amount: number): string {
+  if (weather === "clear" || amount <= 0) return "";
+  const { W, H, p, rng } = c;
+  const density = amount * ((W * H) / (1280 * 720));
+  const parts: string[] = [];
+  if (weather === "rain") {
+    const count = Math.round(70 * density);
+    for (let i = 0; i < count; i += 1) {
+      const x = rng() * W * 1.08;
+      const y = rng() * H;
+      const len = 26 + rng() * 62;
+      parts.push(`<line x1="${f(x)}" y1="${f(y)}" x2="${f(x - len * 0.22)}" y2="${f(y + len)}" stroke="#d7ebff" stroke-opacity="${f(0.14 + rng() * 0.32)}" stroke-width="${f(0.9 + rng() * 1.5)}" stroke-linecap="round"/>`);
+    }
+  } else if (weather === "snow") {
+    const count = Math.round(84 * density);
+    for (let i = 0; i < count; i += 1) parts.push(`<circle cx="${f(rng() * W)}" cy="${f(rng() * H)}" r="${f(1.2 + rng() * 3.4)}" fill="${p.highlight}" fill-opacity="${f(0.35 + rng() * 0.5)}"/>`);
+  } else if (weather === "petals") {
+    const count = Math.round(46 * density);
+    for (let i = 0; i < count; i += 1) {
+      const x = rng() * W;
+      const y = rng() * H;
+      parts.push(`<ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(4 + rng() * 5)}" ry="${f(1.8 + rng() * 2)}" fill="${rng() > 0.45 ? p.accent : "#ffe9f1"}" fill-opacity="${f(0.42 + rng() * 0.38)}" transform="rotate(${f(rng() * 360)} ${f(x)} ${f(y)})"/>`);
+    }
+  } else if (weather === "embers") {
+    const count = Math.round(56 * density);
+    for (let i = 0; i < count; i += 1) parts.push(`<circle cx="${f(rng() * W)}" cy="${f(rng() * H)}" r="${f(1 + rng() * 2.4)}" fill="${p.glow}" fill-opacity="${f(0.4 + rng() * 0.5)}"/>`);
+  } else if (weather === "wind") {
+    const count = Math.max(5, Math.round(9 * density));
+    for (let i = 0; i < count; i += 1) {
+      const x = rng() * W * 1.1 - W * 0.15;
+      const y = rng() * H * 0.8 + H * 0.05;
+      const w = W * (0.25 + rng() * 0.24);
+      parts.push(`<path d="M ${f(x)} ${f(y)} q ${f(w * 0.45)} ${f(-H * 0.035)} ${f(w)} ${f(-H * 0.008)} t ${f(w * 0.8)} ${f(H * 0.012)}" fill="none" stroke="${p.highlight}" stroke-opacity="${f(0.12 + rng() * 0.14)}" stroke-width="3" stroke-linecap="round"/>`);
+    }
+    const leaves = Math.round(18 * density);
+    for (let i = 0; i < leaves; i += 1) {
+      const x = rng() * W;
+      const y = rng() * H;
+      parts.push(`<ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(4 + rng() * 4)}" ry="${f(1.5 + rng() * 1.6)}" fill="${p.accent}" fill-opacity="${f(0.3 + rng() * 0.35)}" transform="rotate(${f(-30 + rng() * 70)} ${f(x)} ${f(y)})"/>`);
+    }
+  }
+  return parts.join("");
+}
+
+function speedLines(c: Ctx, focusX: number, focusY: number, sceneId: number): string {
+
+  const { W, H, p, rng } = c;
+  const reach = Math.max(W, H);
+  const cx = clamp(focusX, 0.32, 0.68) * W;
+  const cy = 0.48 * H;
+  const count = Math.round(36 * ((W * H) / (1280 * 720)));
+  const parts: string[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const angle = rng() * Math.PI * 2;
+    const r0 = reach * (0.4 + rng() * 0.16);
+    const r1 = reach * (0.82 + rng() * 0.38);
+    parts.push(`<line x1="${f(cx + Math.cos(angle) * r0)}" y1="${f(cy + Math.sin(angle) * r0 * 0.82)}" x2="${f(cx + Math.cos(angle) * r1)}" y2="${f(cy + Math.sin(angle) * r1 * 0.82)}" stroke="${rng() > 0.42 ? p.highlight : p.accent}" stroke-opacity="${f(0.14 + rng() * 0.3)}" stroke-width="${f(1 + rng() * 2.4)}" stroke-linecap="round"/>`);
+  }
+  const flip = sceneId % 2 === 0 ? -1 : 1;
+  const xa = (0.5 - flip * 0.55) * W;
+  const xb = (0.5 + flip * 0.55) * W;
+  const cxp = (0.5 + flip * 0.08) * W;
+  parts.push(`<path d="M ${f(xa)} ${f(H * 0.8)} Q ${f(cxp)} ${f(H * 0.52)} ${f(xb)} ${f(H * 0.15)}" fill="none" stroke="${p.accent}" stroke-opacity=".14" stroke-width="${f(H * 0.05)}" stroke-linecap="round"/><path d="M ${f(xa)} ${f(H * 0.8)} Q ${f(cxp)} ${f(H * 0.52)} ${f(xb)} ${f(H * 0.15)}" fill="none" stroke="${p.highlight}" stroke-opacity=".55" stroke-width="${f(H * 0.01)}" stroke-linecap="round"/>`);
+  return parts.join("");
+}
+
+function finishingLayer(c: Ctx, scene: FilmScene, focusX: number, focusY: number): string {
+  const { W, H, p, rng } = c;
+  const parts: string[] = [];
+  // Soft diagonal light shafts from the upper corner.
+  const shaftColor = p.glow;
+  for (let i = 0; i < 3; i += 1) {
+    const x = W * (0.05 + i * 0.3 + rng() * 0.08);
+    const wTop = W * (0.03 + rng() * 0.035);
+    const wBot = W * (0.1 + rng() * 0.08);
+    const skew = W * (0.15 + rng() * 0.12);
+    parts.push(`<path d="M ${f(x)} 0 L ${f(x + wTop)} 0 L ${f(x + wBot + skew)} ${f(c.horizon)} L ${f(x + skew)} ${f(c.horizon)} Z" fill="${shaftColor}" fill-opacity="${f(0.035 + rng() * 0.035)}"/>`);
+  }
+  // Floating light motes in the air.
+  const motes = Math.round(20 * clamp((W * H) / (1280 * 720), 0.6, 2.2));
+  for (let i = 0; i < motes; i += 1) {
+    const mx = W * (0.04 + rng() * 0.92);
+    const my = H * (0.08 + rng() * 0.56);
+    parts.push(`<circle cx="${f(mx)}" cy="${f(my)}" r="${f(1 + rng() * 2.4)}" fill="${i % 3 === 0 ? p.glow : p.highlight}" fill-opacity="${f(0.15 + rng() * 0.3)}"/>`);
+  }
+  // Soft depth fog near the horizon gives the scene a sense of distance.
+  parts.push(`<rect x="0" y="${f(c.horizon - c.H * 0.05)}" width="${c.W}" height="${f(c.H * 0.11)}" fill="${c.p.highlight}" fill-opacity=".07"/>`);
+  if (scene.speedLines) parts.push(speedLines(c, focusX, focusY, scene.id));
+  // Depth: darker top and bottom, soft reflection glow near the horizon.
+  parts.push(`<rect width="${W}" height="${f(H * 0.2)}" fill="url(#topFade)" opacity=".5"/>`);
+  parts.push(`<rect y="${f(H * 0.62)}" width="${W}" height="${f(H * 0.38)}" fill="url(#bottomFade)" opacity=".62"/>`);
+  parts.push(`<ellipse cx="${f(focusX * W)}" cy="${f(c.horizon)}" rx="${f(W * 0.46)}" ry="${f(H * 0.055)}" fill="${p.glow}" fill-opacity=".07"/>`);
+  parts.push(`<rect width="${W}" height="${H}" fill="url(#vignette)"/>`);
+  return parts.join("");
+}
+
+/**
+ * Paints one complete 2D cartoon background for a scene. The world is built
+ * from scratch with vector art (sky, skyline, landscape, props, light, weather).
+ * The uploaded reference picture is never used as image pixels here: it only
+ * supplies the lead character's colors through extractReferenceColors().
+ */
+export interface PaintedKeyframeLayers {
+  background: Buffer;
+  midground: Buffer;
+  foreground: Buffer;
+}
+
+export interface PaintedKeyframe {
+  /** Flat composite image kept for disk storage and previews. */
+  image: Buffer;
+  /** Depth-separated layers used for real parallax compositing. */
+  layers: PaintedKeyframeLayers;
+  /** True when the background came from the free AI image service. */
+  aiUsed?: boolean;
+}
+
+const ENV_PROMPT: Record<string, string> = {
+  stormCity: "stormy cyberpunk city at night with neon signs and wet streets",
+  neonStreet: "neon lit city street at night with glowing signs",
+  snowVillage: "snowy village with wooden houses and falling snow",
+  fireValley: "volcanic valley with lava and dark rocks",
+  sakuraSchool: "japanese school courtyard with cherry blossoms",
+  moonRooftop: "rooftop under a large moon and starry sky",
+  skyHarbor: "harbor at sunset with ships and sky",
+  forest: "deep forest with tall trees and sunlight beams",
+  spaceStation: "futuristic space station interior with stars outside",
+  desertRuins: "ancient desert ruins in golden sand",
+  trainingDojo: "traditional martial arts dojo interior",
+  meadowHill: "green meadow hill under blue sky with clouds",
+  bridge: "stone bridge over a river in a valley",
+};
+
+export async function paintKeyframe(
+  _reference: Buffer,
+  scene: FilmScene,
+  size: PaintSize,
+): Promise<PaintedKeyframe> {
+  const width = Math.max(64, Math.round(size.width));
+  const height = Math.max(64, Math.round(size.height));
+  const W = VIEW_W;
+  const H = Math.round((VIEW_W * height) / width);
+  const tall = H > W;
+  const horizon = H * (tall ? 0.6 : 0.62);
+  const palette = PALETTES[scene.palette] ?? PALETTES.moonBlue;
+  const rng = makeRng(scene.seed * 13 + scene.id * 9973 + scene.environment.length * 101 + 17);
+  const ctx: Ctx = { W, H, horizon, p: palette, rng };
+
+  const sky = `<defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${palette.skyTop}"/><stop offset=".46" stop-color="${palette.skyMid}"/><stop offset="1" stop-color="${palette.skyBottom}"/></linearGradient>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${shade(palette.skyBottom, 0.72)}"/><stop offset=".5" stop-color="${shade(palette.shadow, 1.55)}"/><stop offset="1" stop-color="${palette.shadow}"/></linearGradient>
+    <radialGradient id="halo" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="${palette.glow}" stop-opacity=".7"/><stop offset=".35" stop-color="${palette.glow}" stop-opacity=".24"/><stop offset="1" stop-color="${palette.glow}" stop-opacity="0"/></radialGradient>
+    <radialGradient id="lampGlow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="${palette.glow}" stop-opacity=".42"/><stop offset="1" stop-color="${palette.glow}" stop-opacity="0"/></radialGradient>
+    <radialGradient id="planetShade" cx="36%" cy="32%" r="72%"><stop offset="0" stop-color="#ffffff" stop-opacity=".34"/><stop offset=".5" stop-color="${palette.skyMid}" stop-opacity=".05"/><stop offset="1" stop-color="${palette.shadow}" stop-opacity=".78"/></radialGradient>
+    <linearGradient id="topFade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${palette.shadow}" stop-opacity=".78"/><stop offset="1" stop-color="${palette.shadow}" stop-opacity="0"/></linearGradient>
+    <linearGradient id="bottomFade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${palette.shadow}" stop-opacity="0"/><stop offset="1" stop-color="${palette.shadow}" stop-opacity=".8"/></linearGradient>
+    <radialGradient id="vignette" cx="50%" cy="47%" r="74%"><stop offset=".5" stop-color="${palette.shadow}" stop-opacity="0"/><stop offset=".82" stop-color="${palette.shadow}" stop-opacity=".2"/><stop offset="1" stop-color="${palette.shadow}" stop-opacity=".7"/></radialGradient>
+  </defs>
+  <rect width="${W}" height="${H}" fill="url(#sky)"/>`;
+
+  const starCount = tall ? 150 : 90;
+  const darkSky = ["stormViolet", "moonBlue", "rainTeal", "ember"].includes(scene.palette);
+  const skyExtras =
+    (darkSky ? stars(ctx, horizon * 0.8, starCount) : "") +
+    cloud(W * (0.12 + rng() * 0.1), horizon * (0.22 + rng() * 0.08), W * (0.16 + rng() * 0.06), palette.cloud, 0.2) +
+    cloud(W * (0.76 + rng() * 0.1), horizon * (0.42 + rng() * 0.1), W * (0.15 + rng() * 0.05), palette.cloud, 0.16) +
+    (tall ? cloud(W * 0.28, horizon * 0.72, W * 0.22, palette.cloud, 0.18) : "");
+  const focusX = 0.5 + (rng() - 0.5) * 0.16;
+  const focusY = 0.46 + (rng() - 0.5) * 0.14;
+
+  const env = (ENVIRONMENTS[scene.environment] ?? ENVIRONMENTS.moonRooftop)(ctx);
+  const finish = finishingLayer(ctx, scene, focusX, focusY);
+  const defsMatch = sky.match(/<defs>[\s\S]*<\/defs>/);
+  const defs = defsMatch ? defsMatch[0] : "";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${sky}${skyExtras}${env}${finish}</svg>`;
+  // Depth-separated SVGs for real parallax: sky+clouds (back), environment (mid), lighting overlay (front).
+  const bgSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${sky}${skyExtras}</svg>`;
+  const midSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${defs}${env}</svg>`;
+  const fgSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${defs}${finish}</svg>`;
+
+  const layers: OverlayOptions[] = [
+    {
+      input: Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><linearGradient id="grade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${palette.skyTop}" stop-opacity=".16"/><stop offset=".45" stop-color="${palette.skyMid}" stop-opacity="0"/><stop offset="1" stop-color="${palette.skyBottom}" stop-opacity=".14"/></linearGradient></defs><rect width="${width}" height="${height}" fill="url(#grade)"/></svg>`,
+      ),
+      blend: "soft-light",
+    },
+  ];
+
+  // All painting is local: build the background from the painted SVG so no
+  // network or cloud service is ever needed.
+  const finishWithNote = finish;
+
+  const svgWithFinish = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${sky}${skyExtras}${env}${finishWithNote}</svg>`;
+
+  const image = await sharp(Buffer.from(svgWithFinish))
+    .resize(width, height, { fit: "fill" })
+    .composite(layers)
+    .sharpen({ sigma: 0.65 })
+    .jpeg({ quality: 94, chromaSubsampling: "4:4:4" })
+    .toBuffer();
+
+  const rasterize = (s: string) =>
+    sharp(Buffer.from(s)).resize(width, height, { fit: "fill" }).png().toBuffer();
+
+  let background: Buffer;
+  let midground: Buffer;
+  let foreground: Buffer;
+  [background, midground, foreground] = await Promise.all([
+    rasterize(bgSvg),
+    rasterize(midSvg),
+    rasterize(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${defs}${finishWithNote}</svg>`),
+  ]);
+
+  return { image, layers: { background, midground, foreground }, aiUsed: false };
+}
