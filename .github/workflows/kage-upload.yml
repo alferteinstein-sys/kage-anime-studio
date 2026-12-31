@@ -1,0 +1,31 @@
+name: Assemble Studio upload
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out upload branch
+        uses: actions/checkout@v4
+        with:
+          ref: kage-upload
+          fetch-depth: 0
+      - name: Assemble and verify Studio.tsx
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat .kage-upload/part-00 .kage-upload/part-01 .kage-upload/part-02 .kage-upload/part-03 .kage-upload/part-04 > components/Studio.tsx
+          echo "hash=$(git hash-object components/Studio.tsx)"
+          test "$(git hash-object components/Studio.tsx)" = "b3b0f5c99b71745fcbcbbbd60dce5dbd8a352c13"
+      - name: Commit assembled file
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add components/Studio.tsx
+          git diff --cached --quiet || git commit -m "Upload fixed Studio.tsx"
+          git push origin HEAD:kage-upload
