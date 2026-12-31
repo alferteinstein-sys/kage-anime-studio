@@ -351,7 +351,7 @@
   background: rgba(8, 6, 18, 0.55);
 }
 
-cast-swatches {
+.cast-swatches {
   display: inline-flex;
   flex-shrink: 0;
 }
@@ -369,7 +369,7 @@ cast-swatches {
   margin-left: 0;
 }
 
-cast-text {
+.cast-text {
   display: flex;
   flex-direction: column;
   line-height: 1.25;
