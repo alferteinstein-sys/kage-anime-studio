@@ -1,0 +1,1060 @@
+import type { Palette } from "../style";
+import type {
+  Accessory,
+  ActorSlot,
+  AnimAction,
+  AnimStyle,
+  CharacterSpec,
+  DialogueLine,
+  FilmScene,
+  HairStyle,
+  ShotKey,
+} from "../types";
+import type { RefColors } from "./colors";
+
+type Pt = [number, number];
+type Expr = "neutral" | "determined" | "angry" | "happy" | "surprised" | "dizzy";
+
+const n = (v: number) => Number(v.toFixed(4));
+const INK = "#0c0a18";
+const TAU = Math.PI * 2;
+
+interface Metrics {
+  headR: number;
+  torso: number;
+  shoulder: number;
+  thigh: number;
+  shin: number;
+  upper: number;
+  fore: number;
+  hipW: number;
+  limb: number;
+  ankle: number;
+  foot: number;
+  scale: number;
+}
+
+/** Body proportions per animation style, in units of total character height. */
+const METRICS: Record<AnimStyle, Metrics> = {
+  anime: {
+    headR: 0.078, torso: 0.265, shoulder: 0.086, thigh: 0.235, shin: 0.23,
+    upper: 0.155, fore: 0.15, hipW: 0.046, limb: 0.05, ankle: 0.03, foot: 0.085, scale: 1,
+  },
+  cartoon: {
+    headR: 0.098, torso: 0.235, shoulder: 0.098, thigh: 0.2, shin: 0.195,
+    upper: 0.125, fore: 0.12, hipW: 0.054, limb: 0.06, ankle: 0.03, foot: 0.09, scale: 1.02,
+  },
+  chibi: {
+    headR: 0.132, torso: 0.2, shoulder: 0.084, thigh: 0.135, shin: 0.13,
+    upper: 0.1, fore: 0.095, hipW: 0.042, limb: 0.052, ankle: 0.028, foot: 0.075, scale: 1.14,
+  },
+  blocky: {
+    headR: 0.086, torso: 0.26, shoulder: 0.105, thigh: 0.225, shin: 0.22,
+    upper: 0.155, fore: 0.145, hipW: 0.058, limb: 0.086, ankle: 0.03, foot: 0.085, scale: 1,
+  },
+  stick: {
+    headR: 0.07, torso: 0.29, shoulder: 0.02, thigh: 0.25, shin: 0.245,
+    upper: 0.165, fore: 0.16, hipW: 0.02, limb: 0.026, ankle: 0.02, foot: 0.05, scale: 1,
+  },
+};
+
+interface Layout {
+  ground: number;
+  size: number;
+}
+
+/** Screen slots for 2 to 5 characters, left to right. */
+const SLOTS: Record<ActorSlot, number> = {
+  farLeft: 0.12,
+  left: 0.29,
+  center: 0.5,
+  right: 0.71,
+  farRight: 0.88,
+};
+
+const LAYOUTS: Record<ShotKey, Layout> = {
+  wide: { ground: 0.87, size: 0.56 },
+  finale: { ground: 0.89, size: 0.6 },
+  medium: { ground: 0.95, size: 0.76 },
+  closeup: { ground: 1.04, size: 1 },
+  detail: { ground: 0.92, size: 0.7 },
+  action: { ground: 0.89, size: 0.64 },
+  silhouette: { ground: 0.89, size: 0.62 },
+  sky: { ground: 0.92, size: 0.52 },
+};
+
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+function smooth(a: number, b: number, x: number): number {
+  const k = clamp((x - a) / (b - a), 0, 1);
+  return k * k * (3 - 2 * k);
+}
+
+/** Applies colors from the reference image to the lead character. */
+export function mergeCast(cast: CharacterSpec[], refColors: RefColors | null): CharacterSpec[] {
+  if (!cast.length) return cast;
+  return cast.map((c, index) =>
+    index === 0 && c.fromReference && refColors
+      ? {
+          ...c,
+          hair: refColors.hair,
+          skin: refColors.skin,
+          top: refColors.top,
+          bottom: refColors.bottom,
+          accent: refColors.accent,
+          eye: refColors.eye,
+        }
+      : c,
+  );
+}
+
+interface Pose {
+  lean: number;
+  head: number;
+  hipShift: number;
+  bob: number;
+  lift: number;
+  thighA: number;
+  kneeA: number;
+  thighB: number;
+  kneeB: number;
+  armA: [number, number];
+  armB: [number, number];
+  expr: Expr;
+  aura: number;
+  slash: number;
+  blockGlow: number;
+  rootTilt: number;
+  drift: number;
+  dust: number;
+}
+
+function basePose(): Pose {
+  return {
+    lean: 0.03, head: 0, hipShift: 0, bob: 0, lift: 0,
+    thighA: 0.06, kneeA: 0.08, thighB: -0.05, kneeB: 0.05,
+    armA: [0.14, 0.3], armB: [-0.08, 0.24],
+    expr: "neutral", aura: 0, slash: 0, blockGlow: 0, rootTilt: 0, drift: 0, dust: 0,
+  };
+}
+
+/** Turns an animation clip name and a time in seconds into joint angles. */
+function computePose(action: AnimAction, t: number, duration: number, phase: number, talking = false): Pose {
+  const p = basePose();
+  const sway = Math.sin(t * 1.3 + phase);
+
+  switch (action) {
+    case "walk": {
+      const c = t * TAU * 1.6 + phase;
+      const s = Math.sin(c);
+      p.lean = 0.06;
+      p.bob = -0.008 * Math.abs(s) * (0.6 + 0.4 * Math.abs(Math.cos(c)));
+      p.thighA = 0.46 * s;
+      p.kneeA = 0.08 + 0.66 * Math.pow(Math.max(0, Math.cos(c)), 1.25);
+      p.thighB = -0.46 * s;
+      p.kneeB = 0.08 + 0.66 * Math.pow(Math.max(0, -Math.cos(c)), 1.25);
+      p.armA = [0.06 - 0.42 * s, 0.38 + 0.14 * s];
+      p.armB = [-0.02 + 0.42 * s, 0.38 - 0.14 * s];
+      p.head = 0.02 * Math.sin(c * 2);
+      p.drift = 0.05 * Math.sin(t * 0.45 + phase);
+      break;
+    }
+    case "run": {
+      const c = t * TAU * 2.5 + phase;
+      const s = Math.sin(c);
+      p.lean = 0.24 + 0.03 * Math.sin(c * 2);
+      p.bob = 0.014 * Math.cos(c * 2);
+      p.thighA = 0.9 * s + 0.15;
+      p.kneeA = 0.3 + 1.3 * Math.pow(Math.max(0, Math.cos(c - 0.35)), 1.2);
+      p.thighB = -0.9 * s + 0.15;
+      p.kneeB = 0.3 + 1.3 * Math.pow(Math.max(0, -Math.cos(c - 0.35)), 1.2);
+      p.armA = [0.1 - 0.85 * s, 1.45];
+      p.armB = [0.1 + 0.85 * s, 1.45];
+      p.expr = "determined";
+      p.drift = 0.09 * (clamp(t / duration, 0, 1) - 0.5);
+      break;
+    }
+    case "dash": {
+      const c = t * TAU * 3.4 + phase;
+      const s = Math.sin(c);
+      p.lean = 0.38;
+      p.bob = 0.012 * Math.cos(c * 2);
+      p.thighA = 1.0 * s + 0.2;
+      p.kneeA = 0.35 + 1.4 * Math.pow(Math.max(0, Math.cos(c - 0.35)), 1.2);
+      p.thighB = -1.0 * s + 0.2;
+      p.kneeB = 0.35 + 1.4 * Math.pow(Math.max(0, -Math.cos(c - 0.35)), 1.2);
+      p.armA = [-0.85 + 0.16 * s, 0.28];
+      p.armB = [-1.05 - 0.16 * s, 0.24];
+      p.expr = "determined";
+      p.drift = 0.22 * (clamp(t / duration, 0, 1) - 0.5);
+      break;
+    }
+    case "jump": {
+      const u = clamp(t / Math.max(duration * 0.82, 2.4), 0, 1);
+      if (u < 0.16) {
+        const k = smooth(0, 0.16, u);
+        p.lean = 0.22 * k;
+        p.bob = 0.055 * k;
+        p.thighA = 0.7 * k;
+        p.kneeA = 1.1 * k + 0.06;
+        p.thighB = 0.5 * k;
+        p.kneeB = 0.9 * k + 0.05;
+        p.armA = [-0.9 * k, 0.3];
+        p.armB = [-1.0 * k, 0.25];
+        p.expr = "determined";
+      } else if (u < 0.74) {
+        const a = (u - 0.16) / 0.58;
+        const up = Math.sin(Math.PI * a);
+        p.lift = 0.36 * up;
+        p.lean = 0.1 + 0.07 * up;
+        p.thighA = 0.85 - 0.3 * a;
+        p.kneeA = 1.15;
+        p.thighB = -0.25 + 0.1 * a;
+        p.kneeB = 0.75;
+        p.armA = [2.35 + 0.2 * up, 0.25];
+        p.armB = [-2.25 - 0.2 * up, 0.3];
+        p.expr = "happy";
+      } else {
+        const c = 1 - (u - 0.74) / 0.26;
+        p.bob = 0.06 * c;
+        p.lean = 0.24 * c;
+        p.thighA = 0.8 * c + 0.06;
+        p.kneeA = 1.15 * c + 0.08;
+        p.thighB = 0.6 * c;
+        p.kneeB = 0.95 * c + 0.05;
+        p.armA = [0.55, 0.5];
+        p.armB = [0.3, 0.4];
+        p.expr = "determined";
+        p.dust = c;
+      }
+      break;
+    }
+    case "strike": {
+      const u = clamp(t / Math.max(duration * 0.9, 2.6), 0, 1);
+      const wind = smooth(0.02, 0.2, u);
+      const sw = smooth(0.2, 0.48, u);
+      const after = smooth(0.74, 1, u);
+      p.armA = [lerp(lerp(0.2, -2.35, wind), 1.2, sw), lerp(lerp(0.3, 0.9, wind), 0.06, sw)];
+      p.armB = [lerp(-0.1, -0.95, sw), lerp(0.3, 0.85, sw)];
+      p.lean = lerp(lerp(0.03, -0.14, wind), 0.36, sw) - 0.12 * after;
+      p.thighA = 0.55 * sw;
+      p.kneeA = 0.06 + 0.5 * sw;
+      p.thighB = -0.45 * sw;
+      p.kneeB = 0.05 + 0.4 * sw;
+      p.hipShift = 0.05 * sw - 0.03 * after;
+      p.head = -0.05 + 0.08 * sw;
+      p.expr = "angry";
+      p.slash = Math.sin(Math.PI * clamp((u - 0.2) / 0.5, 0, 1));
+      break;
+    }
+    case "block": {
+      const u = clamp(t / Math.max(duration * 0.8, 2.8), 0, 1);
+      const push = smooth(0, 0.12, u) * (1 - smooth(0.82, 1, u));
+      p.lean = -0.08;
+      p.bob = 0.05 * push;
+      p.thighA = 0.42 * push + 0.05;
+      p.kneeA = 0.8 * push + 0.06;
+      p.thighB = -0.3 * push - 0.04;
+      p.kneeB = 0.6 * push + 0.05;
+      p.armA = [1.85, -2.25];
+      p.armB = [1.55, -2.1];
+      p.expr = "determined";
+      p.blockGlow = push;
+      p.hipShift = -0.03 * push + 0.007 * Math.sin(t * 24) * push;
+      break;
+    }
+    case "power": {
+      const u = clamp(t / Math.max(duration * 0.85, 2.8), 0, 1);
+      const charge = smooth(0, 0.3, u);
+      const burst = smooth(0.3, 0.5, u);
+      const held = charge * (1 - burst);
+      p.bob = 0.075 * held + 0.02 * burst;
+      p.lean = 0.12 * held;
+      p.thighA = 0.5 * held + 0.16 * burst;
+      p.kneeA = 0.9 * held + 0.5 * burst + 0.06;
+      p.thighB = -0.5 * held - 0.16 * burst;
+      p.kneeB = 0.8 * held + 0.5 * burst + 0.05;
+      p.armA = [lerp(1.2, 2.55, burst), lerp(1.9, 0.16, burst)];
+      p.armB = [lerp(-1.2, -2.55, burst), lerp(-1.9, -0.16, burst)];
+      p.lift = 0.03 * burst * (0.5 + 0.5 * Math.sin(t * 6));
+      p.aura = burst;
+      p.expr = "determined";
+      break;
+    }
+    case "cheer": {
+      const c = t * TAU * 1.6 + phase;
+      const s = Math.sin(c);
+      p.lift = 0.055 * Math.abs(s);
+      p.armA = [2.55 + 0.22 * Math.sin(c * 2), 0.2 * Math.sin(c * 2 + 1)];
+      p.armB = [-2.55 - 0.22 * Math.sin(c * 2), -0.2 * Math.sin(c * 2 + 1)];
+      p.thighA = 0.1 + 0.1 * s;
+      p.kneeA = 0.1 + 0.22 * Math.max(0, -s);
+      p.thighB = -0.1 - 0.1 * s;
+      p.kneeB = 0.1 + 0.22 * Math.max(0, s);
+      p.lean = 0.02 * s;
+      p.head = 0.05 * Math.sin(c);
+      p.expr = "happy";
+      break;
+    }
+    case "wave": {
+      p.armA = [2.5, 0.35 + 0.5 * Math.sin(t * 7 + phase)];
+      p.armB = [-0.06, 0.24];
+      p.head = 0.07 * Math.sin(t * 2 + phase);
+      p.lean = 0.02 * sway;
+      p.expr = "happy";
+      break;
+    }
+    case "fall": {
+      const u = clamp(t / Math.max(duration * 0.7, 2), 0, 1);
+      const k = smooth(0, 0.45, u);
+      p.rootTilt = -1.12 * k;
+      p.lift = 0.13 * Math.sin(Math.PI * clamp(u / 0.6, 0, 1));
+      p.armA = [lerp(0.2, -2.2, k), 0.3];
+      p.armB = [lerp(0.0, 2.1, k), 0.4];
+      p.thighA = lerp(0.06, 0.65, k);
+      p.kneeA = lerp(0.08, 0.5, k);
+      p.thighB = lerp(-0.05, 0.25, k);
+      p.kneeB = lerp(0.05, 0.9, k);
+      p.expr = "dizzy";
+      break;
+    }
+    case "talk": {
+      const a = Math.sin(t * 3.4 + phase);
+      const b = Math.sin(t * 2.6 + phase + 0.8);
+      p.lean = 0.04 + 0.025 * a;
+      p.bob = 0.006 * Math.sin(t * 2.1 + phase);
+      p.head = 0.08 * a + 0.03 * Math.sin(t * 1.3 + phase);
+      p.armA = [0.62 + 0.3 * a + 0.18 * b, 1.05 + 0.34 * Math.sin(t * 3.8 + phase + 0.5)];
+      p.armB = [-0.18 + 0.22 * b, 0.62 + 0.26 * Math.abs(a)];
+      p.thighA = 0.08 + 0.035 * a;
+      p.thighB = -0.07 - 0.03 * a;
+      p.expr = "happy";
+      break;
+    }
+    case "point": {
+      const a = Math.sin(t * 2.2 + phase);
+      p.lean = 0.1 + 0.03 * a;
+      p.head = 0.02 + 0.04 * a;
+      p.armA = [1.52 + 0.08 * a, 0.12 + 0.06 * Math.sin(t * 3.1 + phase)];
+      p.armB = [-0.3 + 0.1 * a, 0.55];
+      p.thighA = 0.18 + 0.05 * a;
+      p.kneeA = 0.16;
+      p.thighB = -0.2;
+      p.kneeB = 0.2;
+      p.expr = "determined";
+      break;
+    }
+    case "interact": {
+      const a = Math.sin(t * 3 + phase);
+      const b = Math.sin(t * 2.1 + phase + 0.6);
+      p.lean = 0.14 + 0.04 * b;
+      p.bob = 0.008 * Math.abs(a);
+      p.head = 0.05 * b;
+      p.armA = [1.18 + 0.2 * a, 0.5 + 0.35 * b];
+      p.armB = [0.82 - 0.18 * a, 0.75 + 0.25 * Math.sin(t * 3.4 + phase)];
+      p.thighA = 0.24 + 0.08 * a;
+      p.kneeA = 0.3 + 0.12 * Math.max(0, b);
+      p.thighB = -0.28 - 0.06 * a;
+      p.kneeB = 0.22;
+      p.expr = "happy";
+      break;
+    }
+    case "idle":
+    default: {
+      const w = Math.sin(t * 1.8 + phase);
+      p.lean = 0.03 + 0.012 * w;
+      p.bob = 0.006 * Math.sin(t * 1.6 + phase);
+      p.head = 0.03 * Math.sin(t * 0.9 + phase + 1);
+      p.armA = [0.14 + 0.05 * Math.sin(t * 1.7 + phase), 0.3 + 0.06 * Math.sin(t * 1.7 + phase + 0.4)];
+      p.armB = [-0.06 - 0.04 * Math.sin(t * 1.7 + phase), 0.24];
+      p.thighA = 0.06 + 0.025 * Math.sin(t * 0.8 + phase);
+      p.thighB = -0.05 - 0.02 * Math.sin(t * 0.8 + phase);
+      break;
+    }
+  }
+  // While a character speaks, the free arm gestures with the rhythm of the voice.
+  if (talking) {
+    const g = Math.sin(t * 7.4 + phase);
+    const g2 = Math.sin(t * 5.2 + phase + 0.7);
+    const fullBody = action === "strike" || action === "block" || action === "jump" || action === "fall" || action === "power" || action === "dash" || action === "cheer";
+    if (!fullBody) {
+      p.armA = [0.58 + 0.3 * g + 0.12 * g2, 1.02 + 0.34 * Math.sin(t * 7.8 + phase + 0.5)];
+      p.armB = [-0.18 + 0.2 * g2, 0.58 + 0.24 * Math.abs(g)];
+      p.head += 0.055 * g2;
+      p.bob += 0.004 * Math.abs(g);
+    }
+    if (p.expr === "neutral") p.expr = "happy";
+  }
+  return p;
+}
+
+/* ---------- drawing helpers (all coordinates in character-height units) ---------- */
+
+function line(p: Pt, q: Pt, w: number, color: string, opacity = 1): string {
+  return `<line x1="${n(p[0])}" y1="${n(p[1])}" x2="${n(q[0])}" y2="${n(q[1])}" stroke="${color}" stroke-width="${n(w)}" stroke-linecap="round"${opacity < 1 ? ` stroke-opacity="${n(opacity)}"` : ""}/>`;
+}
+
+function roundedRect(p: Pt, len: number, w: number, fill: string, stroke: string, sw: number): string {
+  // Rect starts at p and extends along +y; caller rotates it into place.
+  return `<rect x="${n(-w / 2)}" y="0" width="${n(w)}" height="${n(len)}" rx="${n(Math.min(w * 0.32, len * 0.3))}" fill="${fill}" stroke="${stroke}" stroke-width="${n(sw)}"/>`;
+}
+
+function arcPath(pivot: Pt, radius: number, a0: number, a1: number): string {
+  const p0: Pt = [pivot[0] + Math.sin(a0) * radius, pivot[1] + Math.cos(a0) * radius];
+  const p1: Pt = [pivot[0] + Math.sin(a1) * radius, pivot[1] + Math.cos(a1) * radius];
+  const large = Math.abs(a1 - a0) > Math.PI ? 1 : 0;
+  const sweep = a1 > a0 ? 1 : 0;
+  return `M ${n(p0[0])} ${n(p0[1])} A ${n(radius)} ${n(radius)} 0 ${large} ${sweep} ${n(p1[0])} ${n(p1[1])}`;
+}
+
+function faceMarkup(
+  expr: Expr,
+  r: number,
+  spec: CharacterSpec,
+  style: AnimStyle,
+  mouthOpen = 0,
+  speaking = false,
+  blink = 0,
+): string {
+  const ex1 = 0.2 * r;
+  const ex2 = 0.6 * r;
+  const ey = 0.06 * r;
+  const s = style === "chibi" ? 1.25 : style === "cartoon" ? 1.1 : 1;
+  const rx = 0.125 * r * s;
+  const ry = 0.185 * r * s;
+
+  const eye = (x: number, scale: number): string => {
+    if (blink > 0.5) {
+      const ly = ey + ry * 0.1;
+      return `<path d="M ${n(x - rx * scale)} ${n(ly)} Q ${n(x)} ${n(ly + 0.06 * r)} ${n(x + rx * scale)} ${n(ly)}" fill="none" stroke="${INK}" stroke-width="${n(0.055 * r)}" stroke-linecap="round"/>`;
+    }
+    if (expr === "happy") {
+      return `<path d="M ${n(x - rx * scale)} ${n(ey + ry * 0.2)} Q ${n(x)} ${n(ey - ry * 0.9)} ${n(x + rx * scale)} ${n(ey + ry * 0.2)}" fill="none" stroke="${INK}" stroke-width="${n(0.055 * r)}" stroke-linecap="round"/>`;
+    }
+    if (expr === "dizzy") {
+      const k = rx * 0.8 * scale;
+      return `<path d="M ${n(x - k)} ${n(ey - k)} L ${n(x + k)} ${n(ey + k)} M ${n(x + k)} ${n(ey - k)} L ${n(x - k)} ${n(ey + k)}" fill="none" stroke="${INK}" stroke-width="${n(0.055 * r)}" stroke-linecap="round"/>`;
+    }
+    const big = expr === "surprised" ? 1.15 : expr === "angry" ? 0.92 : 1;
+    return (
+      `<ellipse cx="${n(x)}" cy="${n(ey)}" rx="${n(rx * scale * big)}" ry="${n(ry * big)}" fill="${spec.eye}" stroke="${INK}" stroke-width="${n(0.02 * r)}"/>` +
+      `<ellipse cx="${n(x)}" cy="${n(ey + ry * 0.06)}" rx="${n(rx * 0.5 * scale)}" ry="${n(ry * 0.6)}" fill="${INK}"/>` +
+      `<circle cx="${n(x + rx * 0.28)}" cy="${n(ey - ry * 0.38)}" r="${n(rx * 0.3)}" fill="#ffffff" fill-opacity=".92"/>` +
+      `<circle cx="${n(x - rx * 0.18)}" cy="${n(ey + ry * 0.12)}" r="${n(rx * 0.12)}" fill="#ffffff" fill-opacity=".55"/>`
+    );
+  };
+
+  let out = eye(ex1, 1) + eye(ex2, 0.82);
+
+  const browY = ey - ry * 1.5;
+  const tilt = expr === "angry" ? 0.17 * r : expr === "determined" ? 0.11 * r : expr === "surprised" ? -0.12 * r : 0;
+  const bw = 0.05 * r;
+  out += `<path d="M ${n(ex1 - 0.17 * r)} ${n(browY - tilt)} L ${n(ex1 + 0.15 * r)} ${n(browY + tilt)}" fill="none" stroke="${INK}" stroke-width="${n(bw)}" stroke-linecap="round"/>`;
+  out += `<path d="M ${n(ex2 - 0.13 * r)} ${n(browY + tilt)} L ${n(ex2 + 0.13 * r)} ${n(browY - tilt)}" fill="none" stroke="${INK}" stroke-width="${n(bw)}" stroke-linecap="round"/>`;
+
+  if (spec.accessory === "glasses") {
+    const gw = rx * 1.45;
+    const gh = ry * 1.35;
+    out += `<g fill="#ffffff" fill-opacity=".14" stroke="${INK}" stroke-width="${n(0.042 * r)}"><rect x="${n(ex1 - gw)} " y="${n(ey - gh)}" width="${n(gw * 2)}" height="${n(gh * 2)}" rx="${n(gw * 0.34)}"/><rect x="${n(ex2 - gw * 0.86)}" y="${n(ey - gh)}" width="${n(gw * 1.72)}" height="${n(gh * 2)}" rx="${n(gw * 0.34)}"/><line x1="${n(ex1 + gw)}" y1="${n(ey)}" x2="${n(ex2 - gw * 0.86)}" y2="${n(ey)}"/><line x1="${n(ex1 - gw)}" y1="${n(ey - gh * 0.2)}" x2="${n(-0.9 * r)}" y2="${n(ey - gh * 0.5)}"/></g>`;
+  }
+
+  const mx = 0.36 * r;
+  const my = 0.52 * r;
+  // Small nose bridge for a more finished face.
+  out += `<path d="M ${n(mx - 0.03 * r)} ${n(0.24 * r)} Q ${n(mx)} ${n(0.34 * r)} ${n(mx + 0.03 * r)} ${n(0.24 * r)}" fill="none" stroke="${INK}" stroke-width="${n(0.022 * r)}" stroke-linecap="round" opacity=".55"/>`;
+  // Soft blush on both cheeks gives every face a warmer, less flat look.
+  const blush = expr === "happy" ? 0.4 : 0.24;
+  out += `<ellipse cx="${n(0.05 * r)}" cy="${n(0.34 * r)}" rx="${n(0.155 * r)}" ry="${n(0.075 * r)}" fill="#ff7f9f" opacity="${blush}"/><ellipse cx="${n(0.72 * r)}" cy="${n(0.34 * r)}" rx="${n(0.115 * r)}" ry="${n(0.06 * r)}" fill="#ff7f9f" opacity="${n(blush * 0.85)}"/>`;
+
+  if (speaking) {
+    // Lip-sync: the mouth opens and closes with the syllable rhythm of the spoken line.
+    const open = clamp(mouthOpen, 0, 1);
+    const mw = (0.1 + 0.035 * open) * r;
+    const mh = (0.028 + 0.185 * open) * r;
+    const cy = my + 0.035 * r;
+    out += `<ellipse cx="${n(mx)}" cy="${n(cy)}" rx="${n(mw)}" ry="${n(mh)}" fill="#3a1420" stroke="${INK}" stroke-width="${n(0.03 * r)}"/>`;
+    if (open > 0.2) {
+      out += `<path d="M ${n(mx - mw * 0.72)} ${n(cy - mh * 0.55)} Q ${n(mx)} ${n(cy - mh * 0.85)} ${n(mx + mw * 0.72)} ${n(cy - mh * 0.55)} L ${n(mx + mw * 0.6)} ${n(cy - mh * 0.2)} Q ${n(mx)} ${n(cy - mh * 0.42)} ${n(mx - mw * 0.6)} ${n(cy - mh * 0.2)} Z" fill="#ffffff" fill-opacity=".92"/>`;
+      out += `<ellipse cx="${n(mx)} " cy="${n(cy + mh * 0.55)}" rx="${n(mw * 0.48)}" ry="${n(mh * 0.32)}" fill="#e2607a" fill-opacity=".8"/>`;
+    }
+  } else if (expr === "happy") {
+    out += `<path d="M ${n(mx - 0.14 * r)} ${n(my - 0.02 * r)} Q ${n(mx)} ${n(my + 0.18 * r)} ${n(mx + 0.14 * r)} ${n(my - 0.02 * r)}" fill="none" stroke="${INK}" stroke-width="${n(0.05 * r)}" stroke-linecap="round"/>`;
+  } else if (expr === "angry") {
+    out += `<ellipse cx="${n(mx)}" cy="${n(my + 0.02 * r)}" rx="${n(0.14 * r)}" ry="${n(0.1 * r)}" fill="#3a1420" stroke="${INK}" stroke-width="${n(0.025 * r)}"/><path d="M ${n(mx - 0.12 * r)} ${n(my - 0.03 * r)} L ${n(mx + 0.12 * r)} ${n(my - 0.03 * r)}" stroke="#fff" stroke-width="${n(0.035 * r)}" stroke-linecap="round"/>`;
+  } else if (expr === "surprised" || expr === "dizzy") {
+    out += `<ellipse cx="${n(mx)}" cy="${n(my + 0.03 * r)}" rx="${n(0.075 * r)}" ry="${n(0.1 * r)}" fill="#3a1420" stroke="${INK}" stroke-width="${n(0.025 * r)}"/>`;
+  } else if (expr === "determined") {
+    out += `<path d="M ${n(mx - 0.09 * r)} ${n(my + 0.02 * r)} L ${n(mx + 0.09 * r)} ${n(my - 0.01 * r)}" fill="none" stroke="${INK}" stroke-width="${n(0.048 * r)}" stroke-linecap="round"/>`;
+  } else {
+    out += `<path d="M ${n(mx - 0.09 * r)} ${n(my)} Q ${n(mx)} ${n(my + 0.07 * r)} ${n(mx + 0.09 * r)} ${n(my)}" fill="none" stroke="${INK}" stroke-width="${n(0.045 * r)}" stroke-linecap="round"/>`;
+  }
+  return out;
+}
+
+function hairBackMarkup(hairStyle: HairStyle, r: number, color: string, ink: string, sw: number, sway: number): string {
+  const b = sway * 0.12;
+  if (hairStyle === "long") {
+    return `<path d="M 0.1 ${n(-1.02 * r)} Q ${n(-1.4 * r)} ${n(-0.9 * r)} ${n(-1.34 * r + b * 0.6)} ${n(0.5 * r)} Q ${n(-1.3 * r + b)} ${n(1.6 * r)} ${n(-0.78 * r + b)} ${n(1.78 * r)} Q ${n(-0.48 * r)} ${n(1.2 * r)} ${n(-0.5 * r)} ${n(0.3 * r)} Z" fill="${color}" stroke="${ink}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+  }
+  if (hairStyle === "ponytail") {
+    return `<path d="M ${n(-0.25 * r)} ${n(-0.82 * r)} Q ${n(-1.5 * r)} ${n(-1.5 * r)} ${n(-1.95 * r + b)} ${n(-0.3 * r)} Q ${n(-2.05 * r + b * 1.4)} ${n(0.65 * r)} ${n(-1.42 * r + b * 1.6)} ${n(1.05 * r)} Q ${n(-1.3 * r + b)} ${n(0.25 * r)} ${n(-0.78 * r)} ${n(-0.55 * r)} Z" fill="${color}" stroke="${ink}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+  }
+  if (hairStyle === "bob") {
+    return `<path d="M ${n(-0.1 * r)} ${n(-1.02 * r)} Q ${n(-1.48 * r)} ${n(-0.8 * r)} ${n(-1.28 * r + b * 0.5)} ${n(0.5 * r)} Q ${n(-1.15 * r + b)} ${n(0.96 * r)} ${n(-0.42 * r + b)} ${n(0.9 * r)} L ${n(0.2 * r)} ${n(0.2 * r)} Z" fill="${color}" stroke="${ink}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+  }
+  if (hairStyle === "spiky") {
+    return `<path d="M ${n(-0.3 * r)} ${n(-0.9 * r)} L ${n(-1.35 * r)} ${n(-1.25 * r)} L ${n(-0.95 * r)} ${n(-0.5 * r)} L ${n(-1.55 * r)} ${n(-0.3 * r)} L ${n(-0.95 * r)} ${n(0.1 * r)} L ${n(-0.5 * r)} ${n(-0.2 * r)} Z" fill="${color}" stroke="${ink}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+  }
+  if (hairStyle === "bun") {
+    return `<circle cx="${n(-0.15 * r)} " cy="${n(-1.28 * r)}" r="${n(0.56 * r)}" fill="${color}" stroke="${ink}" stroke-width="${sw}"/><path d="M ${n(-1.0 * r)} ${n(-0.2 * r)} Q ${n(-1.15 * r)} ${n(0.35 * r)} ${n(-0.86 * r)} ${n(0.75 * r)} Q ${n(-0.55 * r)} ${n(0.45 * r)} ${n(-0.55 * r)} ${n(-0.15 * r)} Z" fill="${color}" stroke="${ink}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+  }
+  if (hairStyle === "curly") {
+    return `<circle cx="${n(-0.72 * r)} " cy="${n(-0.72 * r)}" r="${n(0.56 * r)}" fill="${color}" stroke="${ink}" stroke-width="${sw}"/><circle cx="${n(-0.95 * r)} " cy="${n(-0.1 * r)}" r="${n(0.48 * r)}" fill="${color}" stroke="${ink}" stroke-width="${sw}"/><circle cx="${n(-0.82 * r)} " cy="${n(0.42 * r)}" r="${n(0.4 * r)}" fill="${color}" stroke="${ink}" stroke-width="${sw}"/>`;
+  }
+  return "";
+}
+
+function hairFrontMarkup(hairStyle: HairStyle, r: number, color: string, ink: string, sw: number, highlight: string): string {
+  if (hairStyle === "curly") {
+    const curls: Array<[number, number, number]> = [[-0.78, -0.62, 0.5], [-0.38, -0.95, 0.52], [0.12, -1.06, 0.54], [0.62, -0.94, 0.5], [0.96, -0.6, 0.44], [1.0, -0.18, 0.34], [-0.94, -0.24, 0.36]];
+    return (
+      curls.map(([cx, cy, cr], i) => `<circle cx="${n(cx * r)} " cy="${n(cy * r)}" r="${n(cr * r)}" fill="${i === 2 ? shade(color, 1.12) : color}" stroke="${ink}" stroke-width="${n(sw * 0.85)}"/>`).join("") +
+      `<path d="M ${n(-0.55 * r)} ${n(-1.02 * r)} Q ${n(0.05 * r)} ${n(-1.28 * r)} ${n(0.6 * r)} ${n(-1.0 * r)}" fill="none" stroke="${highlight}" stroke-width="${n(0.055 * r)}" stroke-linecap="round" opacity=".36"/>`
+    );
+  }
+  let d: string;
+  if (hairStyle === "spiky") {
+    d = `M ${n(-1.05 * r)} 0 L ${n(-1.28 * r)} ${n(-0.62 * r)} L ${n(-0.82 * r)} ${n(-0.6 * r)} L ${n(-0.98 * r)} ${n(-1.3 * r)} L ${n(-0.36 * r)} ${n(-0.98 * r)} L ${n(-0.16 * r)} ${n(-1.55 * r)} L ${n(0.3 * r)} ${n(-1.02 * r)} L ${n(0.86 * r)} ${n(-1.32 * r)} L ${n(0.86 * r)} ${n(-0.6 * r)} L ${n(1.26 * r)} ${n(-0.48 * r)} L ${n(1.0 * r)} ${n(0.06 * r)} L ${n(0.72 * r)} ${n(-0.36 * r)} L ${n(0.5 * r)} ${n(-0.06 * r)} L ${n(0.25 * r)} ${n(-0.46 * r)} L ${n(0.0 * r)} ${n(-0.1 * r)} L ${n(-0.3 * r)} ${n(-0.46 * r)} L ${n(-0.6 * r)} ${n(-0.16 * r)} Z`;
+  } else {
+    d = `M ${n(-1.02 * r)} ${n(-0.1 * r)} Q ${n(-1.14 * r)} ${n(-0.98 * r)} ${n(-0.1 * r)} ${n(-1.1 * r)} Q ${n(1.06 * r)} ${n(-1.14 * r)} ${n(1.04 * r)} ${n(-0.16 * r)} L ${n(0.74 * r)} ${n(-0.42 * r)} L ${n(0.56 * r)} ${n(-0.14 * r)} L ${n(0.34 * r)} ${n(-0.5 * r)} L ${n(0.08 * r)} ${n(-0.16 * r)} L ${n(-0.2 * r)} ${n(-0.5 * r)} L ${n(-0.46 * r)} ${n(-0.2 * r)} L ${n(-0.7 * r)} ${n(-0.46 * r)} Z`;
+  }
+
+  let out = `<path d="${d}" fill="${color}" stroke="${ink}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+  out += `<path d="M ${n(-0.62 * r)} ${n(-0.72 * r)} Q ${n(0.05 * r)} ${n(-0.98 * r)} ${n(0.72 * r)} ${n(-0.64 * r)}" fill="none" stroke="${highlight}" stroke-width="${n(0.055 * r)}" stroke-linecap="round" opacity=".38"/>`;
+  if (hairStyle === "long") {
+    out += `<path d="M ${n(-0.96 * r)} ${n(-0.2 * r)} Q ${n(-1.05 * r)} ${n(0.7 * r)} ${n(-0.86 * r)} ${n(1.25 * r)} L ${n(-0.66 * r)} ${n(1.2 * r)} Q ${n(-0.78 * r)} ${n(0.6 * r)} ${n(-0.74 * r)} ${n(-0.05 * r)} Z" fill="${color}" stroke="${ink}" stroke-width="${n(sw * 0.8)}" stroke-linejoin="round"/>`;
+  }
+  return out;
+}
+
+function accessoryOnHead(accessory: Accessory, r: number, accent: string, ink: string, t: number): string {
+  if (accessory === "headband") {
+    const w = Math.sin(t * 3) * 0.14 * r;
+    return (
+      `<path d="M ${n(-1.0 * r)} ${n(-0.3 * r)} Q 0 ${n(-0.62 * r)} ${n(1.0 * r)} ${n(-0.3 * r)}" fill="none" stroke="${ink}" stroke-width="${n(0.16 * r)}" stroke-linecap="round"/>` +
+      `<path d="M ${n(-1.0 * r)} ${n(-0.3 * r)} Q 0 ${n(-0.62 * r)} ${n(1.0 * r)} ${n(-0.3 * r)}" fill="none" stroke="${accent}" stroke-width="${n(0.1 * r)}" stroke-linecap="round"/>` +
+      `<path d="M ${n(-0.95 * r)} ${n(-0.28 * r)} Q ${n(-1.5 * r)} ${n(-0.1 * r + w)} ${n(-1.75 * r)} ${n(0.45 * r + w * 2)}" fill="none" stroke="${accent}" stroke-width="${n(0.1 * r)}" stroke-linecap="round"/>`
+    );
+  }
+  if (accessory === "antenna") {
+    return (
+      `<line x1="${n(0.05 * r)}" y1="${n(-1.0 * r)}" x2="${n(0.12 * r)}" y2="${n(-1.55 * r)}" stroke="${ink}" stroke-width="${n(0.06 * r)}" stroke-linecap="round"/>` +
+      `<circle cx="${n(0.12 * r)}" cy="${n(-1.62 * r)}" r="${n(0.12 * r)}" fill="${accent}" stroke="${ink}" stroke-width="${n(0.035 * r)}"/>`
+    );
+  }
+  if (accessory === "hat") {
+    return (
+      `<ellipse cx="0" cy="${n(-0.86 * r)}" rx="${n(1.62 * r)}" ry="${n(0.26 * r)}" fill="${accent}" stroke="${ink}" stroke-width="${n(0.06 * r)}"/>` +
+      `<path d="M ${n(-0.9 * r)} ${n(-0.9 * r)} L ${n(-0.72 * r)} ${n(-1.62 * r)} Q 0 ${n(-1.86 * r)} ${n(0.72 * r)} ${n(-1.62 * r)} L ${n(0.9 * r)} ${n(-0.9 * r)} Z" fill="${shade(accent, 0.86)}" stroke="${ink}" stroke-width="${n(0.06 * r)}" stroke-linejoin="round"/>` +
+      `<path d="M ${n(-0.84 * r)} ${n(-1.04 * r)} Q 0 ${n(-1.18 * r)} ${n(0.84 * r)} ${n(-1.04 * r)}" fill="none" stroke="${ink}" stroke-width="${n(0.13 * r)}" opacity=".72"/>`
+    );
+  }
+  if (accessory === "bow") {
+    return (
+      `<path d="M ${n(0.62 * r)} ${n(-0.86 * r)} L ${n(1.42 * r)} ${n(-1.26 * r)} L ${n(1.36 * r)} ${n(-0.58 * r)} Z" fill="${accent}" stroke="${ink}" stroke-width="${n(0.055 * r)}" stroke-linejoin="round"/>` +
+      `<path d="M ${n(0.62 * r)} ${n(-0.86 * r)} L ${n(1.4 * r)} ${n(-0.56 * r)} L ${n(1.3 * r)} ${n(-1.22 * r)} Z" fill="${shade(accent, 1.1)}" stroke="${ink}" stroke-width="${n(0.055 * r)}" stroke-linejoin="round"/>` +
+      `<circle cx="${n(0.66 * r)} " cy="${n(-0.86 * r)}" r="${n(0.15 * r)}" fill="${shade(accent, 0.82)}" stroke="${ink}" stroke-width="${n(0.05 * r)}"/>`
+    );
+  }
+  return "";
+}
+
+interface ActorFrame {
+  scene: FilmScene;
+  spec: CharacterSpec;
+  characterImages?: Record<number, string>;
+  style: AnimStyle;
+  palette: Palette;
+  t: number;
+  duration: number;
+  phase: number;
+  width: number;
+  height: number;
+  index: number;
+  slotX: number;
+  size: number;
+  groundY: number;
+}
+
+/** Mouth opening 0..1 for a spoken sentence. Vowel groups set the syllable rhythm. */
+function mouthOpenForLine(line: DialogueLine, t: number): number {
+  const span = Math.max(0.2, line.end - line.start);
+  const progress = clamp((t - line.start) / span, 0, 1);
+  const clean = line.text.toLowerCase().replace(/[^a-z ]/g, " ");
+  const words = clean.split(/\s+/).filter(Boolean);
+  const vowelGroups = clean.match(/[aeiouy]+/g)?.length ?? 0;
+  const syllables = Math.max(2, vowelGroups, Math.ceil(words.length * 1.15));
+  const cursor = progress * syllables;
+  const index = Math.floor(cursor);
+  const inside = cursor - index;
+  // Vowels open the jaw more than consonants. The envelope closes near each syllable gap.
+  const shapes = [0.95, 0.5, 0.82, 0.62, 0.9, 0.45, 0.72];
+  const envelope = Math.sin(Math.PI * clamp(inside * 1.12, 0, 1));
+  return clamp(0.08 + envelope * shapes[index % shapes.length] * 0.96, 0, 1);
+}
+
+function spriteActor(o: ActorFrame, cutout: string): string {
+  const actor = o.scene.actors[o.index];
+  const activeLine =
+    (o.scene.lines ?? []).find((line) => line.char === actor.char && o.t >= line.start && o.t <= line.end) ?? null;
+  const speaking = activeLine !== null;
+  const mouthOpen = activeLine ? mouthOpenForLine(activeLine, o.t) : 0;
+  const facing = actor.facing === "left" ? -1 : 1;
+  const bob = Math.sin(o.t * 2.2 + o.phase) * 0.006 * o.size;
+  const bodyCx = o.slotX * o.width;
+  const imgH = o.size * 1.18;
+  const imgW = imgH * 0.55;
+  const x = bodyCx - imgW / 2;
+  const y = o.groundY - imgH + bob;
+  const shadow = `<ellipse cx="${n(bodyCx)}" cy="${n(o.groundY + o.size * 0.012)}" rx="${n(o.size * 0.22)}" ry="${n(o.size * 0.04)}" fill="#000000" opacity=".35"/>`;
+  const img = `<g transform="translate(${n(bodyCx)} ${n(0)}) scale(${facing} 1) translate(${n(-bodyCx)} ${n(0)})"><image href="${cutout}" x="${n(x)}" y="${n(y)}" width="${n(imgW)}" height="${n(imgH)}" preserveAspectRatio="xMidYMid meet"/></g>`;
+  let mouth = "";
+  if (speaking) {
+    const open = mouthOpen;
+    const faceX = bodyCx;
+    const faceY = y + imgH * 0.17;
+    const mw = o.size * (0.045 + 0.03 * open);
+    const mh = o.size * (0.018 + 0.05 * open);
+    mouth = `<ellipse cx="${n(faceX)}" cy="${n(faceY)}" rx="${n(mw)}" ry="${n(mh)}" fill="#3a1420" stroke="#0c0a18" stroke-width="${n(o.size * 0.004)}"/>`;
+  }
+  // Blink: a thin line over the eye region briefly.
+  const blinkPhase = (o.t * 0.35 + o.phase * 0.7) % 1;
+  const blink = blinkPhase > 0.94 ? (blinkPhase - 0.94) / 0.06 : 0;
+  let blinkOverlay = "";
+  if (blink > 0.5) {
+    const eyeY = y + imgH * 0.12;
+    blinkOverlay = `<rect x="${n(bodyCx - imgW * 0.18)}" y="${n(eyeY)}" width="${n(imgW * 0.36)}" height="${n(o.size * 0.012)}" fill="#0c0a18" opacity=".55" rx="${n(o.size * 0.006)}"/>`;
+  }
+  return `${shadow}${img}${blinkOverlay}${mouth}`;
+}
+
+function drawActor(o: ActorFrame): string {
+  const actor = o.scene.actors[o.index];
+  const cutout = o.characterImages?.[actor?.char ?? -1];
+  if (cutout) return spriteActor(o, cutout);
+  const { spec, style, palette } = o;
+  const m = METRICS[style];
+  const activeLine =
+    (o.scene.lines ?? []).find((line) => line.char === actor.char && o.t >= line.start && o.t <= line.end) ?? null;
+  const speaking = activeLine !== null;
+  const mouthOpen = activeLine ? mouthOpenForLine(activeLine, o.t) : 0;
+  const pose = computePose(actor.action, o.t, o.duration, o.phase, speaking);
+  const facing = actor.facing === "left" ? -1 : 1;
+  const edge = style === "stick" ? 0 : 1;
+
+  // Stick figures use bright lines; other styles use ink outlines around fills.
+  const stickLine = "#f3efff";
+  const ow = style === "blocky" ? 0.02 : style === "chibi" ? 0.018 : 0.016;
+  const ink = INK;
+  const limbW = m.limb;
+  const outlineW = limbW + ow * 1.7;
+  const dim = (c: string, k = 0.72) => shade(c, k);
+
+  // Soft top-lit gradients give clothes, hair and skin real form instead of flat fills.
+  const gradientDefs: string[] = [];
+  const gradientIds = new Map<string, string>();
+  const paint = (color: string): string => {
+    if (style === "stick") return color;
+    const hit = gradientIds.get(color);
+    if (hit) return hit;
+    const gid = `r${o.index}g${gradientIds.size}`;
+    gradientIds.set(color, gid);
+    gradientDefs.push(
+      `<linearGradient id="${gid}" x1="0.15" y1="0" x2="0.85" y2="1"><stop offset="0" stop-color="${shade(color, 1.18)}"/><stop offset="0.48" stop-color="${color}"/><stop offset="1" stop-color="${shade(color, 0.7)}"/></linearGradient>`,
+    );
+    return `url(#${gid})`;
+  };
+
+  const up: Pt = [Math.sin(pose.lean), -Math.cos(pose.lean)];
+  const perp: Pt = [Math.cos(pose.lean), Math.sin(pose.lean)];
+
+  // Leg endpoints with the hip at (0, 0).
+  const leg = (thigh: number, knee: number) => {
+    const k: Pt = [Math.sin(thigh) * m.thigh, Math.cos(thigh) * m.thigh];
+    const shinAngle = thigh - knee;
+    const a: Pt = [k[0] + Math.sin(shinAngle) * m.shin, k[1] + Math.cos(shinAngle) * m.shin];
+    const toeAngle = shinAngle - Math.PI / 2 + 0.35 * (knee > 0.2 ? 0.4 : 1);
+    const toe: Pt = [a[0] + Math.cos(toeAngle) * m.foot * 0.9, a[1] + Math.sin(toeAngle) * m.foot * 0.9 + m.foot * 0.35];
+    return { k, a, toe };
+  };
+  const legA = leg(pose.thighA, pose.kneeA);
+  const legB = leg(pose.thighB, pose.kneeB);
+  const lowest = Math.max(legA.a[1], legB.a[1]) + m.ankle;
+  const hipX = pose.hipShift;
+  const hipY = -(lowest) + pose.bob - pose.lift;
+
+  const shoulder: Pt = [up[0] * m.torso, up[1] * m.torso];
+  const shA: Pt = [shoulder[0] + perp[0] * 0.014, shoulder[1] + perp[1] * 0.014];
+  const shB: Pt = [shoulder[0] - perp[0] * 0.014, shoulder[1] - perp[1] * 0.014];
+
+  const arm = (from: Pt, angles: [number, number]) => {
+    const e: Pt = [from[0] + Math.sin(angles[0]) * m.upper, from[1] + Math.cos(angles[0]) * m.upper];
+    const fa = angles[0] + angles[1];
+    const h: Pt = [e[0] + Math.sin(fa) * m.fore, e[1] + Math.cos(fa) * m.fore];
+    return { e, h, fa };
+  };
+  const armA = arm(shA, pose.armA);
+  const armB = arm(shB, pose.armB);
+
+  const headC: Pt = [shoulder[0] + up[0] * (m.headR * 0.92 + 0.022 + m.headR * 0.35), shoulder[1] + up[1] * (m.headR * 0.92 + 0.022 + m.headR * 0.35)];
+  const r = m.headR;
+
+  /* ---------- layers ---------- */
+  const back: string[] = [];
+  const front: string[] = [];
+
+  // Power-up aura glows behind the whole figure, never over the face.
+  if (pose.aura > 0.01) {
+    const pulse = 1 + 0.07 * Math.sin(o.t * 11);
+    back.push(`<circle cx="0" cy="${n(-0.42)}" r="${n(0.58 * pulse)}" fill="url(#rigAura)" opacity="${n(0.62 * pose.aura)}"/>`);
+  }
+
+  // Far arm and far leg (behind torso).
+  const limbDraw = (a: Pt, b: Pt, w: number, fill: string, outline: boolean): string => {
+    if (style === "stick") return line(a, b, w, stickLine);
+    if (style === "blocky") {
+      const ang = -Math.atan2(b[0] - a[0], b[1] - a[1]) * (180 / Math.PI);
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      return `<g transform="translate(${n(a[0])} ${n(a[1])}) rotate(${n(ang)})">${roundedRect([0, 0], len, w, fill, ink, outline ? ow : 0)}</g>`;
+    }
+    return (outline ? line(a, b, w + ow * 1.7, ink) : "") + line(a, b, w, fill);
+  };
+
+  // Cloth colors: far side uses a slightly darker tone for depth.
+  const topFar = dim(spec.top, 0.78);
+  const bottomFar = dim(spec.bottom, 0.76);
+  const skinFar = dim(spec.skin, 0.86);
+
+  back.push(limbDraw(shB, armB.e, limbW * 0.92, topFar, true));
+  back.push(limbDraw(armB.e, armB.h, limbW * 0.8, skinFar, true));
+  if (style !== "stick") {
+    back.push(`<circle cx="${n(armB.h[0])}" cy="${n(armB.h[1])}" r="${n(limbW * 0.48)}" fill="${skinFar}" stroke="${ink}" stroke-width="${n(ow)}"/>`);
+  }
+
+  // Far leg.
+  back.push(limbDraw([0, 0], legB.k, limbW, bottomFar, true));
+  back.push(limbDraw(legB.k, legB.a, limbW * 0.86, bottomFar, true));
+  if (style === "blocky") {
+    back.push(`<g transform="translate(${n(legB.a[0])} ${n(legB.a[1])})"><rect x="${n(-limbW * 0.5)}" y="${n(-0.01)}" width="${n(limbW * 1.5)}" height="${n(m.foot * 0.5)}" rx="${n(limbW * 0.16)}" fill="${dim(spec.accent, 0.72)}" stroke="${ink}" stroke-width="${n(ow)}"/></g>`);
+  } else if (style !== "stick") {
+    back.push(limbDraw(legB.a, legB.toe, limbW * 0.95, dim(spec.accent, 0.75), true));
+  }
+
+  // Cape behind the body.
+  if (spec.accessory === "cape") {
+    const flap = Math.sin(o.t * 3.2 + o.phase) * 0.035;
+    const capeColor = dim(spec.accent, 0.86);
+    const path = `M ${n(shB[0] - 0.02)} ${n(shB[1])} Q ${n(-0.2 - flap)} ${n(0.05)} ${n(-0.21 - flap * 2)} ${n(0.24)} Q ${n(-0.1)} ${n(0.2 + flap)} ${n(0.03)} ${n(0.2)} L ${n(shA[0] + 0.01)} ${n(shA[1] + 0.02)} Z`;
+    back.push(`<path d="${path}" fill="${paint(capeColor)}" stroke="${ink}" stroke-width="${n(ow)}" stroke-linejoin="round"/>`);
+  }
+
+  // Back hair and head back.
+  const hairSway = Math.sin(o.t * 2.2 + o.phase) + 0.4 * swayFactor(o.t);
+  if (style !== "blocky" && style !== "stick") {
+    const backHair = hairBackMarkup(spec.hairStyle, r, paint(dim(spec.hair, 0.86)), ink, ow, hairSway);
+    if (backHair) back.push(`<g transform="translate(${n(headC[0])} ${n(headC[1])}) rotate(${n((pose.head + pose.lean * 0.4) * 180 / Math.PI)})">${backHair}</g>`);
+  }
+
+  // Torso.
+  const torso: string[] = [];
+  const shW = m.shoulder;
+  const hipW = m.hipW;
+  const topL: Pt = [shoulder[0] - perp[0] * shW + hipX * 0, shoulder[1] - perp[1] * shW];
+  const topR: Pt = [shoulder[0] + perp[0] * shW, shoulder[1] + perp[1] * shW];
+  const botL: Pt = [-perp[0] * hipW, -perp[1] * hipW];
+  const botR: Pt = [perp[0] * hipW, perp[1] * hipW];
+
+  if (style === "stick") {
+    torso.push(line([0, 0], shoulder, m.limb * 1.05, stickLine));
+  } else if (style === "blocky") {
+    const ang = -pose.lean * (180 / Math.PI);
+    const w = shW * 2;
+    torso.push(`<g transform="rotate(${n(ang)})">` +
+      `<rect x="${n(-w / 2)}" y="${n(-m.torso - 0.02)}" width="${n(w)}" height="${n(m.torso + 0.03)}" rx="${n(0.02)}" fill="${paint(spec.top)}" stroke="${ink}" stroke-width="${n(ow)}"/>` +
+      `<rect x="${n(-w * 0.28)}" y="${n(-m.torso * 0.74)}" width="${n(w * 0.3)}" height="${n(m.torso * 0.36)}" rx="${n(0.008)}" fill="${paint(dim(spec.top, 0.72))}" opacity=".7"/>` +
+      `</g>`);
+    torso.push(`<rect x="${n(-w / 2 + 0.004)}" y="${n(0.005)}" width="${n(w - 0.008)}" height="${n(0.075)}" rx="${n(0.016)}" fill="${paint(spec.bottom)}" stroke="${ink}" stroke-width="${n(ow)}"/>`);
+  } else {
+    const bodyPath = `M ${n(topL[0])} ${n(topL[1])} Q ${n(shoulder[0])} ${n(shoulder[1] - 0.02)} ${n(topR[0])} ${n(topR[1])} Q ${n(lerp(topR[0], botR[0], 0.55) + perp[0] * 0.012)} ${n(lerp(topR[1], botR[1], 0.55) + perp[1] * 0.012)} ${n(botR[0])} ${n(botR[1])} L ${n(botL[0])} ${n(botL[1])} Q ${n(lerp(topL[0], botL[0], 0.55) - perp[0] * 0.008)} ${n(lerp(topL[1], botL[1], 0.55) - perp[1] * 0.008)} ${n(topL[0])} ${n(topL[1])} Z`;
+    torso.push(`<path d="${bodyPath}" fill="${paint(spec.top)}" stroke="${ink}" stroke-width="${n(ow)}" stroke-linejoin="round"/>`);
+    // Cel shade along the back edge and a soft highlight on the lit side.
+    torso.push(line([lerp(topL[0], botL[0], 0.15), lerp(topL[1], botL[1], 0.15)], [lerp(topL[0], botL[0], 0.9), lerp(topL[1], botL[1], 0.9)], hipW * 0.62, "#000000", 0.16));
+    torso.push(line([lerp(topR[0], botR[0], 0.12) - perp[0] * 0.018, lerp(topR[1], botR[1], 0.12) - perp[1] * 0.018], [lerp(topR[0], botR[0], 0.5) - perp[0] * 0.02, lerp(topR[1], botR[1], 0.5) - perp[1] * 0.02], hipW * 0.16, palette.highlight, 0.3));
+
+    if (style === "anime") {
+      // Long coat tail that sways behind the legs.
+      const s1 = Math.sin(o.t * 2.4 + o.phase) * 0.02;
+      const hem = 0.13;
+      const coat = `M ${n(botL[0] - 0.008)} ${n(botL[1])} L ${n(botR[0] + 0.008)} ${n(botR[1])} L ${n(botR[0] + 0.03 + s1)} ${n(hem)} L ${n(-0.02 + s1)} ${n(hem + 0.018)} L ${n(botL[0] - 0.035 + s1 * 0.5)} ${n(hem - 0.006)} Z`;
+      torso.push(`<path d="${coat}" fill="${paint(dim(spec.top, 0.88))}" stroke="${ink}" stroke-width="${n(ow)}" stroke-linejoin="round"/>`);
+      torso.push(line([0.012, 0.02], [0.03 + s1, hem - 0.014], 0.012, spec.accent, 0.8));
+    } else {
+      // Skirt or shorts in the lower color, with an accent belt line.
+      const skirtH = style === "chibi" ? 0.075 : 0.085;
+      const w2 = hipW * (style === "cartoon" ? 1.42 : 1.3);
+      const s1 = Math.sin(o.t * 2.6 + o.phase) * 0.012;
+      const skirt = `M ${n(botL[0])} ${n(botL[1])} L ${n(botR[0])} ${n(botR[1])} L ${n(perp[0] * w2 + 0.015 + s1)} ${n(skirtH)} L ${n(-perp[0] * w2 * 0.8 - 0.015 + s1)} ${n(skirtH)} Z`;
+      torso.push(`<path d="${skirt}" fill="${paint(spec.bottom)}" stroke="${ink}" stroke-width="${n(ow)}" stroke-linejoin="round"/>`);
+      torso.push(line([-perp[0] * hipW, -0.008], [perp[0] * hipW, -0.008], 0.016, spec.accent));
+    }
+    if (style === "chibi" || style === "cartoon") {
+      torso.push(`<path d="M ${n(shA[0] + perp[0] * 0.015)} ${n(shA[1] + 0.02)} Q ${n(botR[0] * 0.9 + 0.01)} ${n(-0.06)} ${n(botR[0] * 0.92)} ${n(-0.02)}" fill="none" stroke="${spec.accent}" stroke-width="${n(0.03)}" stroke-linecap="round"/>`);
+    }
+  }
+
+  // Near leg, drawn over the torso hem.
+  front.push(limbDraw([0, 0], legA.k, limbW, spec.bottom, true));
+  front.push(limbDraw(legA.k, legA.a, limbW * 0.86, spec.bottom, true));
+  if (style === "blocky") {
+    front.push(`<g transform="translate(${n(legA.a[0])} ${n(legA.a[1])})"><rect x="${n(-limbW * 0.5)}" y="${n(-0.01)}" width="${n(limbW * 1.5)}" height="${n(m.foot * 0.5)}" rx="${n(limbW * 0.16)}" fill="${spec.accent}" stroke="${ink}" stroke-width="${n(ow)}"/></g>`);
+  } else if (style !== "stick") {
+    front.push(limbDraw(legA.a, legA.toe, limbW * 0.95, spec.accent, true));
+  } else {
+    front.push(line(legA.a, legA.toe, m.limb * 0.9, stickLine));
+  }
+
+  // Scarf band and trailing ribbon sit under the head, above the torso.
+  if (spec.accessory === "scarf") {
+    const nk: Pt = [shoulder[0] + up[0] * 0.008, shoulder[1] + up[1] * 0.008];
+    const w1 = Math.sin(o.t * 3.4 + o.phase);
+    const w2 = Math.sin(o.t * 3.4 + o.phase + 1.3);
+    const ribbon = `M ${n(nk[0] - 0.02)} ${n(nk[1] + 0.01)} Q ${n(nk[0] - 0.13)} ${n(nk[1] + 0.07 + 0.025 * w1)} ${n(nk[0] - 0.23)} ${n(nk[1] + 0.14 + 0.05 * w1)} Q ${n(nk[0] - 0.17)} ${n(nk[1] + 0.16 + 0.04 * w2)} ${n(nk[0] - 0.08)} ${n(nk[1] + 0.12 + 0.02 * w2)} Z`;
+    front.push(`<path d="${ribbon}" fill="${paint(dim(spec.accent, 0.86))}" stroke="${ink}" stroke-width="${n(ow)}" stroke-linejoin="round"/>`);
+    front.push(`<ellipse cx="${n(nk[0])}" cy="${n(nk[1] + 0.012)}" rx="${n(shW * 0.6 + 0.012)}" ry="${n(0.024)}" fill="${paint(spec.accent)}" stroke="${ink}" stroke-width="${n(ow)}"/>`);
+  }
+
+  // Head group.
+  const headTilt = (pose.head + pose.lean * 0.4) * (180 / Math.PI);
+  const headParts: string[] = [];
+  if (style === "blocky") {
+    const hw = r * 0.92;
+    headParts.push(`<rect x="${n(-hw)}" y="${n(-hw * 1.05)}" width="${n(hw * 2)}" height="${n(hw * 2.05)}" rx="${n(r * 0.26)}" fill="${paint(spec.skin)}" stroke="${ink}" stroke-width="${n(ow)}"/>`);
+  } else {
+    headParts.push(`<circle cx="0" cy="0" r="${n(r)}" fill="${paint(spec.skin)}" stroke="${style === "stick" ? stickLine : ink}" stroke-width="${n(style === "stick" ? m.limb * 0.9 : ow)}"/>`);
+  }
+  const blinkPhase = (o.t * 0.35 + o.phase * 0.7) % 1;
+  const blink = blinkPhase > 0.92 ? (blinkPhase - 0.92) / 0.08 : 0;
+  headParts.push(faceMarkup(pose.expr, r, spec, style, mouthOpen, speaking, blink));
+  if (style !== "stick") {
+    headParts.push(hairFrontMarkup(spec.hairStyle, r, paint(spec.hair), ink, ow, palette.highlight));
+    headParts.push(accessoryOnHead(spec.accessory, r, spec.accent, ink, o.t));
+  } else {
+    headParts.push(accessoryOnHead(spec.accessory, r, spec.accent, ink, o.t));
+  }
+
+  // Neck (short) so the head does not float.
+  if (style !== "stick") {
+    front.push(line([shoulder[0], shoulder[1]], [headC[0] - up[0] * r * 0.5, headC[1] - up[1] * r * 0.5], 0.028, spec.skin));
+  }
+  front.push(`<g transform="translate(${n(headC[0])} ${n(headC[1])}) rotate(${n(headTilt)})">${headParts.join("")}</g>`);
+
+  // Weapon or staff follows the near hand.
+  if (spec.accessory === "sword" || spec.accessory === "staff") {
+    const dirAngle = armA.fa;
+    const dir: Pt = [Math.sin(dirAngle), Math.cos(dirAngle)];
+    const hand = armA.h;
+    if (spec.accessory === "sword") {
+      const tip: Pt = [hand[0] + dir[0] * 0.3, hand[1] + dir[1] * 0.3];
+      const guardA: Pt = [hand[0] + perpArm(dirAngle)[0] * 0.045, hand[1] + perpArm(dirAngle)[1] * 0.045];
+      const guardB: Pt = [hand[0] - perpArm(dirAngle)[0] * 0.045, hand[1] - perpArm(dirAngle)[1] * 0.045];
+      front.push(line(guardA, guardB, 0.022, dim(spec.accent, 0.7)));
+      front.push(line(hand, tip, 0.052 + ow, ink));
+      front.push(line(hand, tip, 0.052, "#e9f4ff"));
+      front.push(line([lerp(hand[0], tip[0], 0.1), lerp(hand[1], tip[1], 0.1)], [lerp(hand[0], tip[0], 0.85), lerp(hand[1], tip[1], 0.85)], 0.016, palette.highlight, 0.9));
+    } else {
+      const top: Pt = [hand[0] - dir[0] * 0.3, hand[1] - dir[1] * 0.3];
+      const base: Pt = [hand[0] + dir[0] * 0.24, hand[1] + dir[1] * 0.24];
+      front.push(line(top, base, 0.03 + ow * 1.6, ink));
+      front.push(line(top, base, 0.03, "#d9c7a3"));
+      front.push(`<circle cx="${n(top[0])}" cy="${n(top[1])}" r="${n(0.042)}" fill="${spec.accent}" stroke="${ink}" stroke-width="${n(ow)}"/>`);
+      front.push(`<circle cx="${n(top[0] - 0.012)}" cy="${n(top[1] - 0.014)}" r="${n(0.014)}" fill="${palette.highlight}" opacity=".85"/>`);
+    }
+  }
+
+  // Near arm and hand.
+  front.push(limbDraw(shA, armA.e, limbW, style === "blocky" ? spec.top : spec.top, true));
+  front.push(limbDraw(armA.e, armA.h, limbW * 0.86, style === "stick" ? stickLine : spec.skin, true));
+  if (style !== "stick") {
+    front.push(`<circle cx="${n(armA.h[0])}" cy="${n(armA.h[1])}" r="${n(limbW * 0.5)}" fill="${spec.skin}" stroke="${ink}" stroke-width="${n(ow)}"/>`);
+    // Cuff accent at the wrist.
+    front.push(line([lerp(armA.e[0], armA.h[0], 0.86), lerp(armA.e[1], armA.h[1], 0.86)], [lerp(armA.e[0], armA.h[0], 0.94), lerp(armA.e[1], armA.h[1], 0.94)], limbW * 0.92, spec.accent));
+  }
+
+  // Aura, slash, shield and dust effects (in body space so they follow the owner).
+  const fx: string[] = [];
+  if (pose.aura > 0.01) {
+    const pulse = 1 + 0.07 * Math.sin(o.t * 11);
+    fx.push(`<circle cx="0" cy="${n(-0.42)}" r="${n(0.46 * pulse)}" fill="none" stroke="${palette.highlight}" stroke-width=".011" opacity="${n(0.34 * pose.aura)}"/>`);
+  }
+  if (pose.blockGlow > 0.01) {
+    const bx = armA.h[0] + 0.1;
+    const by = armA.h[1] - 0.02;
+    fx.push(`<circle cx="${n(bx)}" cy="${n(by)}" r="${n(0.17)}" fill="url(#rigAura)" opacity="${n(0.7 * pose.blockGlow)}"/>`);
+    fx.push(`<circle cx="${n(bx)}" cy="${n(by)}" r="${n(0.15 + 0.01 * Math.sin(o.t * 18))}" fill="none" stroke="${palette.highlight}" stroke-width=".013" opacity="${n(0.6 * pose.blockGlow)}"/>`);
+  }
+  if (pose.slash > 0.01) {
+    const pivot: Pt = [shoulder[0], shoulder[1] - 0.02];
+    const R = 0.44;
+    const a0 = -2.25;
+    const a1 = -2.25 + 3.1 * clamp(pose.slash * 1.15, 0.05, 1);
+    fx.push(`<path d="${arcPath(pivot, R, a0, a1)}" fill="none" stroke="${palette.accent}" stroke-width=".07" stroke-linecap="round" opacity="${n(0.55 * pose.slash)}"/>`);
+    fx.push(`<path d="${arcPath(pivot, R, a0 + 0.25, a1)}" fill="none" stroke="#ffffff" stroke-width=".022" stroke-linecap="round" opacity="${n(0.9 * pose.slash)}"/>`);
+  }
+  if (pose.dust > 0.01) {
+    for (let i = 0; i < 4; i += 1) {
+      const dx = -0.22 - i * 0.02 + i * 0.13;
+      fx.push(`<ellipse cx="${n(dx)}" cy="${n(-0.006 - (i % 2) * 0.006)}" rx="${n(0.05 + 0.01 * i)}" ry="${n(0.016)}" fill="${palette.highlight}" opacity="${n(0.32 * pose.dust)}"/>`);
+    }
+  }
+
+  // Root transform: hip position, lift and fall tilt.
+  const tiltDeg = -pose.rootTilt * (180 / Math.PI);
+
+  // Ground shadow stays on the floor even when the body is in the air.
+  const shadowLift = Math.max(0, pose.lift);
+  const shadowScale = clamp(1 - shadowLift * 1.4, 0.45, 1);
+  const bodyCx = o.slotX * o.width + pose.drift * o.size * 0.6;
+  const outer: string[] = [];
+  outer.push(`<ellipse cx="${n(bodyCx + hipX * o.size)}" cy="${n(o.groundY + o.size * 0.012)}" rx="${n(o.size * 0.21 * shadowScale)}" ry="${n(o.size * 0.036 * shadowScale)}" fill="#000000" opacity="${n(0.42 * shadowScale)}"/>`);
+  outer.push(`<ellipse cx="${n(bodyCx + hipX * o.size)}" cy="${n(o.groundY + o.size * 0.012)}" rx="${n(o.size * 0.34 * shadowScale)}" ry="${n(o.size * 0.06 * shadowScale)}" fill="#000000" opacity="${n(0.16 * shadowScale)}"/>`);
+
+  if (pose.aura > 0.01) {
+    outer.push(`<circle cx="${n(bodyCx)}" cy="${n(o.groundY - o.size * (0.44 + poselift(pose)))}" r="${n(o.size * 0.62)}" fill="url(#rigAura)" opacity="${n(0.38 * pose.aura)}"/>`);
+  }
+
+  // Dash speed streaks behind the character.
+  if (o.scene.actors[o.index].action === "dash") {
+    for (let i = 0; i < 6; i += 1) {
+      const ly = -0.12 - i * 0.11 + ((o.t * 1.7 + i * 0.37) % 0.08);
+      const len = 0.34 + ((i * 0.13) % 0.22);
+      const off = (o.t * 1.6 + i * 0.61) % 1;
+      const lx = -0.42 - off * 0.2 + (i % 3) * 0.05;
+      outer.push(`<line x1="${n(bodyCx + (lx - len) * o.size)}" y1="${n(o.groundY + ly * o.size)}" x2="${n(bodyCx + lx * o.size)}" y2="${n(o.groundY + ly * o.size)}" stroke="${palette.highlight}" stroke-width="${n(o.size * 0.008)}" stroke-linecap="round" opacity="${n(0.32)}"/>`);
+    }
+  }
+  if (o.scene.actors[o.index].action === "fall") {
+    // Small stars circling the head after the hit.
+    const u = clamp(o.t / Math.max(o.duration * 0.7, 2), 0, 1);
+    const k = smooth(0.1, 0.45, u);
+    if (k > 0.02) {
+      const hx = bodyCx + (headC[0] + hipX) * o.size;
+      const hy = o.groundY + (hipY + headC[1]) * o.size;
+      for (let i = 0; i < 3; i += 1) {
+        const a = o.t * 4 + (i * TAU) / 3;
+        const sx = hx + Math.cos(a) * o.size * 0.2;
+        const sy = hy - o.size * 0.14 + Math.sin(a) * o.size * 0.05;
+        outer.push(`<circle cx="${n(sx)}" cy="${n(sy)}" r="${n(o.size * 0.016)}" fill="${palette.highlight}" opacity="${n(0.85 * k)}"/>`);
+      }
+    }
+  }
+
+  const defs = gradientDefs.length > 0 ? `<defs>${gradientDefs.join("")}</defs>` : "";
+  const body = `<g transform="translate(${n(hipX)} ${n(hipY)}) rotate(${n(tiltDeg)})">${defs}${back.join("")}${torso.join("")}${front.join("")}${fx.join("")}</g>`;
+  return `${outer.join("")}<g transform="translate(${n(bodyCx)} ${n(o.groundY)}) scale(${facing * o.size} ${o.size})">${body}</g>`;
+}
+
+function poselift(pose: Pose): number {
+  return Math.max(0, pose.lift) + 0.05 * pose.aura;
+}
+
+function swayFactor(t: number): number {
+  return Math.sin(t * 1.1);
+}
+
+function perpArm(angle: number): Pt {
+  return [Math.cos(angle), -Math.sin(angle)];
+}
+
+/** Darkens or lightens a hex color by a factor (k < 1 darker, k > 1 lighter). */
+function shade(hex: string, k: number): string {
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return hex;
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  const f = (v: number) => Math.max(0, Math.min(255, Math.round(k <= 1 ? v * k : v + (255 - v) * (k - 1))));
+  return `#${[f(r), f(g), f(b)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
+export interface RigFrameOptions {
+  width: number;
+  height: number;
+  time: number;
+  duration: number;
+  scene: FilmScene;
+  cast: CharacterSpec[];
+  characterImages?: Record<number, string>;
+  style: AnimStyle;
+  palette: Palette;
+  seed: number;
+}
+
+/**
+ * Builds one transparent full-frame SVG with every animated character in the
+ * shot. The renderer rasterizes these frames and lays them over the painted
+ * background, so the figures really walk, run, jump and fight.
+ */
+export function rigFrameSvg(o: RigFrameOptions): string {
+  const { width, height, scene, cast } = o;
+  if (!scene.actors.length || !cast.length) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"></svg>`;
+  }
+  const layout = LAYOUTS[scene.shotKey] ?? LAYOUTS.wide;
+  const portrait = width < height;
+  const count = scene.actors.length;
+  // Keep every character readable and inside the frame, from 2 up to 5 cast members.
+  const widthFactor =
+    count <= 1
+      ? portrait ? 0.82 : 0.46
+      : count === 2
+        ? portrait ? 0.48 : 0.32
+        : count === 3
+          ? portrait ? 0.36 : 0.265
+          : count === 4
+            ? portrait ? 0.3 : 0.225
+            : portrait ? 0.255 : 0.21;
+  const maxByWidth = width * widthFactor;
+  const baseSize = Math.min(height * layout.size, maxByWidth);
+
+  const defs = `<defs><radialGradient id="rigAura" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="${o.palette.glow}" stop-opacity=".9"/><stop offset=".45" stop-color="${o.palette.accent}" stop-opacity=".42"/><stop offset="1" stop-color="${o.palette.accent}" stop-opacity="0"/></radialGradient></defs>`;
+
+  const groups: string[] = [];
+  scene.actors.forEach((actor, index) => {
+    const spec = cast[actor.char] ?? cast[0];
+    if (!spec) return;
+    const size = baseSize * (spec.build || 1) * METRICS[o.style].scale;
+    const slotX = SLOTS[actor.slot] ?? 0.5;
+    // If two actors share a slot, nudge them apart so they stay readable.
+    const sameSlotBefore = scene.actors.slice(0, index).filter((a) => a.slot === actor.slot).length;
+    const x = clamp(slotX + sameSlotBefore * 0.06, 0.08, 0.92);
+    groups.push(
+      drawActor({
+        scene,
+        spec,
+        characterImages: o.characterImages,
+        style: o.style,
+        palette: o.palette,
+        t: o.time,
+        duration: o.duration,
+        phase: (o.seed % 97) * 0.03 + index * 2.1,
+        width,
+        height,
+        index,
+        slotX: x,
+        size,
+        groundY: height * layout.ground,
+      }),
+    );
+  });
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${defs}${groups.join("")}</svg>`;
+}
