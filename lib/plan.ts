@@ -1,3 +1,4 @@
+import { makeRng } from "./local/random";
 import { sceneDurations } from "./schedule";
 import { PALETTES } from "./style";
 import type {
@@ -22,383 +23,19 @@ import type {
   WeatherKey,
 } from "./types";
 
-interface Theme {
-  key: string;
-  title: string;
-  palette: PaletteKey;
-  weather: WeatherKey;
-  heavyAmount: number;
-  lightAmount: number;
-  calmWeather: WeatherKey;
-  calmAmount: number;
-  heroName: string;
-  allyName: string;
-  rivalName: string;
-  hairStyle: HairStyle;
-  accessory: Accessory;
-  heroHair: string;
-  heroTop: string;
-  heroBottom: string;
-  pattern: RegExp;
-  envs: EnvironmentKey[];
-}
-
-const THEMES: Theme[] = [
-  {
-    key: "storm",
-    title: "Storm Heart",
-    palette: "stormViolet",
-    weather: "rain",
-    heavyAmount: 1.1,
-    lightAmount: 0.55,
-    calmWeather: "clear",
-    calmAmount: 0,
-    heroName: "Kaito",
-    allyName: "Mio",
-    rivalName: "Raiden",
-    hairStyle: "spiky",
-    accessory: "headband",
-    heroHair: "#e8e4ff",
-    heroTop: "#3b2f8f",
-    heroBottom: "#14122b",
-    pattern: /\b(storm|thunder|thunderstorm|lightning|tempest|hurricane|typhoon)\b/i,
-    envs: ["stormCity", "bridge", "moonRooftop", "bridge", "stormCity", "moonRooftop", "stormCity", "bridge", "moonRooftop", "meadowHill"],
-  },
-  {
-    key: "mecha",
-    title: "Last Flight",
-    palette: "skyAzure",
-    weather: "wind",
-    heavyAmount: 0.9,
-    lightAmount: 0.5,
-    calmWeather: "wind",
-    calmAmount: 0.5,
-    heroName: "Aya",
-    allyName: "Unit 7",
-    rivalName: "Vex",
-    hairStyle: "ponytail",
-    accessory: "scarf",
-    heroHair: "#b4653a",
-    heroTop: "#e9eef7",
-    heroBottom: "#35405c",
-    pattern: /\b(mecha|pilot|starfighter|spaceship|airplane|glider|flight|flying|wings|robot)\b/i,
-    envs: ["skyHarbor", "spaceStation", "bridge", "skyHarbor", "spaceStation", "moonRooftop", "spaceStation", "skyHarbor", "skyHarbor", "meadowHill"],
-  },
-  {
-    key: "snow",
-    title: "Silent Snow",
-    palette: "frost",
-    weather: "snow",
-    heavyAmount: 1.1,
-    lightAmount: 0.55,
-    calmWeather: "snow",
-    calmAmount: 0.5,
-    heroName: "Yuki",
-    allyName: "Tomo",
-    rivalName: "Frost",
-    hairStyle: "bob",
-    accessory: "scarf",
-    heroHair: "#d9e6f5",
-    heroTop: "#4a6a8f",
-    heroBottom: "#1c2a3d",
-    pattern: /\b(snow|snowy|winter|ice|icy|frozen|frost|blizzard|glacier)\b/i,
-    envs: ["snowVillage", "forest", "snowVillage", "moonRooftop", "snowVillage", "forest", "trainingDojo", "snowVillage", "snowVillage", "meadowHill"],
-  },
-  {
-    key: "fire",
-    title: "Ember Blade",
-    palette: "ember",
-    weather: "embers",
-    heavyAmount: 1.15,
-    lightAmount: 0.55,
-    calmWeather: "embers",
-    calmAmount: 0.4,
-    heroName: "Ren",
-    allyName: "Kohaku",
-    rivalName: "Kuro",
-    hairStyle: "spiky",
-    accessory: "sword",
-    heroHair: "#2a1a22",
-    heroTop: "#b83b2a",
-    heroBottom: "#1d1418",
-    pattern: /\b(fire|flame|flames|ember|embers|dragon|battle|war|blade|sword|fight|volcano|inferno|burning|samurai|ninja|duel|boxing|kung)\b/i,
-    envs: ["fireValley", "trainingDojo", "fireValley", "bridge", "fireValley", "forest", "trainingDojo", "fireValley", "bridge", "meadowHill"],
-  },
-  {
-    key: "sakura",
-    title: "Paper Petals",
-    palette: "sakura",
-    weather: "petals",
-    heavyAmount: 1.15,
-    lightAmount: 0.55,
-    calmWeather: "petals",
-    calmAmount: 0.55,
-    heroName: "Hana",
-    allyName: "Sora",
-    rivalName: "Rei",
-    hairStyle: "long",
-    accessory: "scarf",
-    heroHair: "#3a2b4a",
-    heroTop: "#f2e6f0",
-    heroBottom: "#7a4a7d",
-    pattern: /\b(sakura|blossom|blossoms|petal|petals|spring|love|letter|goodbye|farewell|gentle|memory|memories|school|classroom)\b/i,
-    envs: ["sakuraSchool", "meadowHill", "sakuraSchool", "forest", "sakuraSchool", "moonRooftop", "bridge", "sakuraSchool", "moonRooftop", "meadowHill"],
-  },
-  {
-    key: "rain",
-    title: "Neon Rain",
-    palette: "rainTeal",
-    weather: "rain",
-    heavyAmount: 0.95,
-    lightAmount: 0.45,
-    calmWeather: "clear",
-    calmAmount: 0,
-    heroName: "Rei",
-    allyName: "Pixel",
-    rivalName: "Shade",
-    hairStyle: "bob",
-    accessory: "headband",
-    heroHair: "#2fc9c4",
-    heroTop: "#1f3f5c",
-    heroBottom: "#101a2b",
-    pattern: /\b(rain|rainy|rain-soaked|neon|cyber|cyberpunk|street|streetlights|detective|android|delivery|hacker|alley|subway)\b/i,
-    envs: ["neonStreet", "moonRooftop", "neonStreet", "bridge", "neonStreet", "spaceStation", "bridge", "neonStreet", "neonStreet", "meadowHill"],
-  },
-  {
-    key: "moon",
-    title: "Moonlit Rooftop",
-    palette: "moonBlue",
-    weather: "wind",
-    heavyAmount: 0.95,
-    lightAmount: 0.45,
-    calmWeather: "wind",
-    calmAmount: 0.4,
-    heroName: "Sora",
-    allyName: "Momo",
-    rivalName: "Kage",
-    hairStyle: "long",
-    accessory: "scarf",
-    heroHair: "#2b2440",
-    heroTop: "#3b5bd9",
-    heroBottom: "#1c2140",
-    pattern: /\b(moon|moonlit|moonlight|night|midnight|rooftop|star|stars|starry|dream|dreamer|shadow|shadows|skyline|city|lights|twilight)\b/i,
-    envs: ["moonRooftop", "neonStreet", "moonRooftop", "bridge", "moonRooftop", "forest", "moonRooftop", "moonRooftop", "bridge", "meadowHill"],
-  },
-];
-
-interface ArcSpec {
-  title: string;
-  role: string;
-  shotType: string;
-  cameraMove: string;
-  shotKey: ShotKey;
-  cameraKey: CameraKey;
-  weatherLevel: "calm" | "light" | "main" | "heavy";
-  speedLines?: boolean;
-  mirror?: boolean;
-  finalPalette?: boolean;
-  soundDesign: string;
-  transition: TransitionKey;
-  hero: AnimAction;
-  ally?: AnimAction;
-  rival?: AnimAction;
-  friend?: AnimAction;
-  mentor?: AnimAction;
-}
-
-const ARC: ArcSpec[] = [
-  {
-    title: "The Still Before",
-    role: "A lively opening shows the lead and the people around them inside their world.",
-    shotType: "Wide establishing shot",
-    cameraMove: "Slow push-in",
-    shotKey: "wide",
-    cameraKey: "pushIn",
-    weatherLevel: "main",
-    soundDesign: "Air, distant ambience, one soft piano note",
-    transition: "fade",
-    hero: "wave",
-    ally: "idle",
-    rival: "idle",
-    friend: "talk",
-    mentor: "idle",
-  },
-  {
-    title: "A Sign of Change",
-    role: "A small detail hints that the world is about to shift, and the group notices it together.",
-    shotType: "Detail insert",
-    cameraMove: "Lateral pan",
-    shotKey: "detail",
-    cameraKey: "panRight",
-    weatherLevel: "light",
-    mirror: true,
-    soundDesign: "A single chime, a quiet pulse",
-    transition: "wipe",
-    hero: "walk",
-    ally: "point",
-    rival: "walk",
-    friend: "talk",
-    mentor: "idle",
-  },
-  {
-    title: "The Weight of It",
-    role: "A close conversation shows the decision forming behind the lead's eyes.",
-    shotType: "Close-up conversation",
-    cameraMove: "Slow push-in",
-    shotKey: "closeup",
-    cameraKey: "pushIn",
-    weatherLevel: "light",
-    soundDesign: "Muted ambience, heartbeat under the music",
-    transition: "fade",
-    hero: "talk",
-    ally: "talk",
-    rival: "idle",
-    friend: "idle",
-    mentor: "point",
-  },
-  {
-    title: "The Leap",
-    role: "The group commits and moves into the unknown together.",
-    shotType: "Dynamic action shot",
-    cameraMove: "Low tilt up",
-    shotKey: "action",
-    cameraKey: "tiltUp",
-    weatherLevel: "main",
-    speedLines: true,
-    soundDesign: "Footsteps, fabric snap, wind rush, drum hit",
-    transition: "slide",
-    hero: "jump",
-    ally: "run",
-    rival: "block",
-    friend: "dash",
-    mentor: "wave",
-  },
-  {
-    title: "Through the Storm",
-    role: "The world pushes back as the group fights forward.",
-    shotType: "Wide action shot",
-    cameraMove: "Whip pan",
-    shotKey: "action",
-    cameraKey: "whip",
-    weatherLevel: "heavy",
-    speedLines: true,
-    soundDesign: "Driving drums, howling wind, rising strings",
-    transition: "zoom",
-    hero: "dash",
-    ally: "run",
-    rival: "run",
-    friend: "dash",
-    mentor: "block",
-  },
-  {
-    title: "A Memory in the Glass",
-    role: "A quiet pause reveals what the group is fighting for.",
-    shotType: "Medium portrait",
-    cameraMove: "Slow drift",
-    shotKey: "medium",
-    cameraKey: "drift",
-    weatherLevel: "light",
-    mirror: true,
-    soundDesign: "A warm piano phrase, soft air",
-    transition: "fade",
-    hero: "walk",
-    ally: "talk",
-    rival: "idle",
-    friend: "wave",
-    mentor: "point",
-  },
-  {
-    title: "The Shadow Between",
-    role: "The obstacle shows its full shape and blocks the path.",
-    shotType: "Low-angle confrontation",
-    cameraMove: "Slow lateral pan",
-    shotKey: "silhouette",
-    cameraKey: "panLeft",
-    weatherLevel: "main",
-    soundDesign: "Low cello swell, distant rumble",
-    transition: "circle",
-    hero: "walk",
-    ally: "walk",
-    rival: "power",
-    friend: "block",
-    mentor: "point",
-  },
-  {
-    title: "Break Through",
-    role: "The group turns fear into one clean, decisive act.",
-    shotType: "Impact action shot",
-    cameraMove: "Fast push-in",
-    shotKey: "action",
-    cameraKey: "pushIn",
-    weatherLevel: "heavy",
-    speedLines: true,
-    mirror: true,
-    soundDesign: "Sharp whoosh, bright chord, big drum hit",
-    transition: "wipe",
-    hero: "strike",
-    ally: "power",
-    rival: "block",
-    friend: "cheer",
-    mentor: "block",
-  },
-  {
-    title: "Into the Light",
-    role: "The way opens and the group walks toward a new dawn.",
-    shotType: "Wide sky shot",
-    cameraMove: "Rising crane move",
-    shotKey: "sky",
-    cameraKey: "tiltUp",
-    weatherLevel: "calm",
-    finalPalette: true,
-    soundDesign: "Warm strings, open choir pad, rising wind",
-    transition: "fade",
-    hero: "walk",
-    ally: "wave",
-    rival: "walk",
-    friend: "jump",
-    mentor: "idle",
-  },
-  {
-    title: "After the Light",
-    role: "The group stands changed while the world settles into a new calm.",
-    shotType: "Wide final shot",
-    cameraMove: "Slow pull-out",
-    shotKey: "finale",
-    cameraKey: "pullOut",
-    weatherLevel: "calm",
-    finalPalette: true,
-    soundDesign: "Main theme resolves, soft air, one final bell",
-    transition: "fade",
-    hero: "cheer",
-    ally: "cheer",
-    rival: "wave",
-    friend: "jump",
-    mentor: "wave",
-  },
-];
-
-const ARC_PICKS: Record<number, number[]> = {
-  1: [0],
-  2: [0, 9],
-  3: [0, 4, 9],
-  4: [0, 3, 7, 9],
-  5: [0, 2, 4, 7, 9],
-  6: [0, 1, 3, 4, 7, 9],
-  7: [0, 1, 2, 4, 6, 7, 9],
-  8: [0, 1, 2, 3, 4, 5, 7, 9],
-  9: [0, 1, 2, 3, 4, 5, 6, 7, 9],
-  10: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-};
-
 type GenreKey = "fight" | "comedy" | "adventure" | "gentle";
 type Role = CharacterSpec["role"];
-
-const GENRE_LABEL: Record<GenreKey, string> = {
-  fight: "Fight",
-  comedy: "Comedy",
-  adventure: "Action adventure",
-  gentle: "Gentle drama",
-};
+type BeatKind =
+  | "setup"
+  | "discovery"
+  | "decision"
+  | "journey"
+  | "obstacle"
+  | "bond"
+  | "confront"
+  | "climax"
+  | "dawn"
+  | "finale";
 
 const STYLE_LABEL: Record<AnimStyle, string> = {
   anime: "Anime",
@@ -408,286 +45,178 @@ const STYLE_LABEL: Record<AnimStyle, string> = {
   blocky: "Blocky",
 };
 
-interface LineSeed {
-  role: Role | "any";
-  text: string;
-}
-
-const DIALOGUE: Record<GenreKey, LineSeed[][]> = {
-  adventure: [
-    [
-      { role: "hero", text: "We made it. Look at this place." },
-      { role: "ally", text: "It's even bigger than I dreamed." },
-      { role: "rival", text: "Keep your guard up. We're not alone." },
-      { role: "any", text: "I'm right behind you both." },
-    ],
-    [
-      { role: "ally", text: "Wait. Did you see that light?" },
-      { role: "hero", text: "It's a sign. Something is changing." },
-      { role: "rival", text: "Then we move before it fades." },
-      { role: "any", text: "Let's follow it. Quickly!" },
-    ],
-    [
-      { role: "hero", text: "If I back down now, I'll regret it." },
-      { role: "ally", text: "You won't face this alone." },
-      { role: "rival", text: "Save the speeches. Make a choice." },
-      { role: "any", text: "Whatever you choose, we're ready." },
-    ],
-    [
-      { role: "hero", text: "Ready?" },
-      { role: "ally", text: "Ready. Let's go!" },
-      { role: "rival", text: "Try to keep up." },
-      { role: "any", text: "One... two... three!" },
-    ],
-    [
-      { role: "rival", text: "The storm is pushing us back!" },
-      { role: "hero", text: "Then we push harder!" },
-      { role: "ally", text: "Stay close to me!" },
-      { role: "any", text: "Don't let go of each other!" },
-    ],
-    [
-      { role: "ally", text: "Remember why we started this." },
-      { role: "hero", text: "For home. For everyone waiting." },
-      { role: "rival", text: "I remember too." },
-      { role: "any", text: "We can rest when this is over." },
-    ],
-    [
-      { role: "rival", text: "This is where the path ends." },
-      { role: "hero", text: "No. We make our own path." },
-      { role: "ally", text: "Together, then." },
-      { role: "any", text: "We've come too far to stop." },
-    ],
-    [
-      { role: "hero", text: "Now! Break through!" },
-      { role: "ally", text: "I've got your back!" },
-      { role: "rival", text: "Not bad. Not bad at all." },
-      { role: "any", text: "Push together! Now!" },
-    ],
-    [
-      { role: "ally", text: "We did it. The sky is opening." },
-      { role: "hero", text: "We made it because of you." },
-      { role: "rival", text: "Don't celebrate yet. Walk with me." },
-      { role: "any", text: "Look at that sunrise." },
-    ],
-    [
-      { role: "hero", text: "Thank you. All of you." },
-      { role: "ally", text: "Where do we go next?" },
-      { role: "rival", text: "Somewhere with fewer storms, I hope." },
-      { role: "any", text: "Let's go home together." },
-    ],
-  ],
-  fight: [
-    [
-      { role: "hero", text: "Stay behind me." },
-      { role: "ally", text: "No way. We fight together." },
-      { role: "rival", text: "Then come and prove it." },
-      { role: "any", text: "Try and get past us." },
-    ],
-    [
-      { role: "ally", text: "That glow means a challenge." },
-      { role: "hero", text: "Good. I was getting bored." },
-      { role: "rival", text: "Careful. This one bites." },
-      { role: "any", text: "Then let's answer it." },
-    ],
-    [
-      { role: "hero", text: "My hands are shaking." },
-      { role: "ally", text: "That's not fear. That's ready." },
-      { role: "rival", text: "Enough talk. Face me." },
-      { role: "any", text: "We're with you. Always." },
-    ],
-    [
-      { role: "hero", text: "Let's end this!" },
-      { role: "ally", text: "Go! I'll cover you!" },
-      { role: "rival", text: "Earn every step." },
-      { role: "any", text: "Don't stop moving!" },
-    ],
-    [
-      { role: "rival", text: "Too slow!" },
-      { role: "hero", text: "I'm just warming up!" },
-      { role: "ally", text: "Watch your left!" },
-      { role: "any", text: "Keep your guard up!" },
-    ],
-    [
-      { role: "ally", text: "You're hurt. Let me help." },
-      { role: "hero", text: "I'm fine. I must finish this." },
-      { role: "rival", text: "Show me your resolve." },
-      { role: "any", text: "Lean on me. I've got you." },
-    ],
-    [
-      { role: "rival", text: "Kneel. This is my mountain." },
-      { role: "hero", text: "I don't kneel. Not to you." },
-      { role: "ally", text: "We climb together." },
-      { role: "any", text: "Together. On three." },
-    ],
-    [
-      { role: "hero", text: "One strike. Everything I have!" },
-      { role: "ally", text: "Now! Hit him!" },
-      { role: "rival", text: "Impossible!" },
-      { role: "any", text: "That's it! Keep going!" },
-    ],
-    [
-      { role: "ally", text: "You actually did it!" },
-      { role: "hero", text: "We did it. Together." },
-      { role: "rival", text: "Heh. You earned my respect." },
-      { role: "any", text: "That was incredible!" },
-    ],
-    [
-      { role: "hero", text: "Good fight. Truly." },
-      { role: "ally", text: "Next time, I'm fighting too." },
-      { role: "rival", text: "Next time, bring a challenge." },
-      { role: "any", text: "Same time tomorrow?" },
-    ],
-  ],
-  comedy: [
-    [
-      { role: "hero", text: "Okay. Nobody panic." },
-      { role: "ally", text: "I'm not panicking. You are." },
-      { role: "rival", text: "Why is the ground moving?" },
-      { role: "any", text: "Who moved the floor?" },
-    ],
-    [
-      { role: "ally", text: "That sign just winked at me." },
-      { role: "hero", text: "Signs don't wink." },
-      { role: "rival", text: "It definitely winked." },
-      { role: "any", text: "Should we run now?" },
-    ],
-    [
-      { role: "hero", text: "I have a plan." },
-      { role: "ally", text: "Is it a good plan?" },
-      { role: "rival", text: "We're doomed." },
-      { role: "any", text: "That's not reassuring." },
-    ],
-    [
-      { role: "hero", text: "Jump on three!" },
-      { role: "ally", text: "One... two..." },
-      { role: "rival", text: "Why are you counting? Jump!" },
-      { role: "any", text: "Three! Jump! Jump!" },
-    ],
-    [
-      { role: "rival", text: "This is the worst shortcut ever!" },
-      { role: "hero", text: "Shortcut? I said scenic route!" },
-      { role: "ally", text: "We're going in circles!" },
-      { role: "any", text: "I think I saw that rock before." },
-    ],
-    [
-      { role: "ally", text: "I think we lost them." },
-      { role: "hero", text: "We lost ourselves three turns ago." },
-      { role: "rival", text: "I'm keeping the map." },
-      { role: "any", text: "Give me the map." },
-    ],
-    [
-      { role: "rival", text: "Aha! The bridge is out!" },
-      { role: "hero", text: "No problem. We'll improvise." },
-      { role: "ally", text: "Please don't improvise." },
-      { role: "any", text: "Please, no more ideas." },
-    ],
-    [
-      { role: "hero", text: "Ta-da! A secret path!" },
-      { role: "ally", text: "It's a slide!" },
-      { role: "rival", text: "I hate all of you." },
-      { role: "any", text: "Wheee! Again!" },
-    ],
-    [
-      { role: "ally", text: "We made it!" },
-      { role: "hero", text: "See? Totally part of the plan." },
-      { role: "rival", text: "I need a nap. For a week." },
-      { role: "any", text: "I'm never walking again." },
-    ],
-    [
-      { role: "hero", text: "Same time next week?" },
-      { role: "ally", text: "Only if there's snacks." },
-      { role: "rival", text: "I'm bringing the map." },
-      { role: "any", text: "Bring extra snacks!" },
-    ],
-  ],
-  gentle: [
-    [
-      { role: "hero", text: "The light is beautiful tonight." },
-      { role: "ally", text: "You always notice the small things." },
-      { role: "rival", text: "That's why you miss the big ones." },
-      { role: "any", text: "Let's stay a little longer." },
-    ],
-    [
-      { role: "ally", text: "Look. A single light in the window." },
-      { role: "hero", text: "Someone is waiting for us." },
-      { role: "rival", text: "Or warning us. Let's hurry." },
-      { role: "any", text: "We should hurry. Come on." },
-    ],
-    [
-      { role: "hero", text: "I don't know if I can do this." },
-      { role: "ally", text: "You don't have to be brave alone." },
-      { role: "rival", text: "Being scared means it matters." },
-      { role: "any", text: "We're here. Take your time." },
-    ],
-    [
-      { role: "hero", text: "Walk with me?" },
-      { role: "ally", text: "Always." },
-      { role: "rival", text: "Don't walk so fast. I'm not losing you." },
-      { role: "any", text: "I'm right here." },
-    ],
-    [
-      { role: "rival", text: "The rain is getting heavier." },
-      { role: "hero", text: "Let it rain. We're almost there." },
-      { role: "ally", text: "Here. Share my scarf." },
-      { role: "any", text: "Stay close. The path is slippery." },
-    ],
-    [
-      { role: "ally", text: "Do you remember this song?" },
-      { role: "hero", text: "You hummed it when we first met." },
-      { role: "rival", text: "You two are hopeless. Keep humming." },
-      { role: "any", text: "You remember it too, don't you?" },
-    ],
-    [
-      { role: "rival", text: "This is the hard part." },
-      { role: "hero", text: "I know. Hold my hand." },
-      { role: "ally", text: "We're right beside you." },
-      { role: "any", text: "One step at a time." },
-    ],
-    [
-      { role: "hero", text: "I'm not giving up!" },
-      { role: "ally", text: "And we're not leaving!" },
-      { role: "rival", text: "Then let's finish this together!" },
-      { role: "any", text: "We finish this together." },
-    ],
-    [
-      { role: "ally", text: "The sky is turning gold." },
-      { role: "hero", text: "We made it through the night." },
-      { role: "rival", text: "I knew you would. Both of you." },
-      { role: "any", text: "It's beautiful." },
-    ],
-    [
-      { role: "hero", text: "Thank you for staying." },
-      { role: "ally", text: "Where else would I be?" },
-      { role: "rival", text: "Same time tomorrow?" },
-      { role: "any", text: "Let's go home." },
-    ],
-  ],
+const GENRE_LABEL: Record<GenreKey, string> = {
+  fight: "Fight",
+  comedy: "Comedy",
+  adventure: "Action adventure",
+  gentle: "Gentle drama",
 };
 
-function pickStyle(idea: string): AnimStyle {
-  if (/\b(roblox|blocky|blocks|noob|obby|voxel)\b/i.test(idea)) return "blocky";
-  if (/\b(stick ?man|stick ?figure|stick ?figures|stickman|火柴)\b/i.test(idea)) return "stick";
-  if (/\b(chibi|kawaii)\b/i.test(idea)) return "chibi";
-  if (/\b(cartoon|comedy|funny|silly|meme|prank|slice of life)\b/i.test(idea)) return "cartoon";
-  return "anime";
-}
+const ENV_LABEL: Record<EnvironmentKey, string> = {
+  stormCity: "storm-lit city avenue",
+  neonStreet: "neon street with glowing signs",
+  snowVillage: "snowy mountain village",
+  fireValley: "volcanic valley with a lava river",
+  sakuraSchool: "cherry blossom schoolyard",
+  moonRooftop: "moonlit rooftop above the city",
+  skyHarbor: "sky harbor with a runway and planes",
+  forest: "deep forest path with glowing mushrooms",
+  spaceStation: "space station deck above a ringed planet",
+  desertRuins: "desert ruins with tall obelisks",
+  trainingDojo: "mountain dojo courtyard with lanterns",
+  meadowHill: "green meadow hills with a windmill",
+  bridge: "suspension bridge over a river city",
+};
 
-function pickGenre(idea: string): GenreKey {
-  if (/\b(fight|fights|fighting|battle|duel|versus|vs|combat|punch|punching|kick|kicks|sword|swords|saber|katana|ninja|samurai|kung|boxing|clash|war|brawl|beat)\b/i.test(idea)) {
-    return "fight";
-  }
-  if (/\b(comedy|funny|silly|prank|joke|chaos|dance|party|meme|goofy|laugh|hilarious)\b/i.test(idea)) {
-    return "comedy";
-  }
-  if (/\b(love|romance|goodbye|farewell|letter|gentle|quiet|memory|memories|friendship|peaceful|sad|tears|home)\b/i.test(idea)) {
-    return "gentle";
-  }
-  return "adventure";
-}
+const ENV_TITLE: Record<EnvironmentKey, string> = {
+  stormCity: "Storm City",
+  neonStreet: "Neon City",
+  snowVillage: "Snow Village",
+  fireValley: "Ember Valley",
+  sakuraSchool: "Sakura Garden",
+  moonRooftop: "Moonlit Rooftop",
+  skyHarbor: "Sky Harbor",
+  forest: "Deep Forest",
+  spaceStation: "Star Station",
+  desertRuins: "Desert Ruins",
+  trainingDojo: "Mountain Dojo",
+  meadowHill: "Meadow Hills",
+  bridge: "River Bridge",
+};
 
-function pickTheme(idea: string): Theme {
-  return THEMES.find((theme) => theme.pattern.test(idea)) ?? THEMES[THEMES.length - 1];
-}
+const ENV_CUES: Record<EnvironmentKey, RegExp> = {
+  stormCity: /\b(storm|stormy|thunder|thunderstorm|lightning|tempest|hurricane|typhoon)\b/i,
+  neonStreet: /\b(neon|cyber|cyberpunk|street|alley|subway|downtown|city street|rain-soaked|rainy city)\b/i,
+  snowVillage: /\b(snow|snowy|winter|ice|icy|frozen|frost|blizzard|glacier|snowfall)\b/i,
+  fireValley: /\b(fire|flame|flames|ember|embers|volcano|volcanic|lava|inferno|dragon|burning)\b/i,
+  sakuraSchool: /\b(sakura|blossom|blossoms|petal|petals|school|classroom|schoolyard|spring|campus)\b/i,
+  moonRooftop: /\b(moon|moonlit|moonlight|rooftop|night|midnight|starry|stars|skyline|city lights|twilight)\b/i,
+  skyHarbor: /\b(sky|clouds|cloud|harbor|airport|runway|plane|airplane|glider|flight|flying|wings|above the clouds|pilot|dock)\b/i,
+  forest: /\b(forest|woods|woodland|tree|trees|mushroom|mushrooms|jungle|grove)\b/i,
+  spaceStation: /\b(space|station|galaxy|planet|orbit|asteroid|comet|starship|spaceship|astronaut|cosmos|universe)\b/i,
+  desertRuins: /\b(desert|sand|sandy|ruins|temple|pyramid|obelisk|dune|oasis)\b/i,
+  trainingDojo: /\b(dojo|martial|training|monk|temple|shrine|master|sensei|kung|karate|samurai|ninja)\b/i,
+  meadowHill: /\b(meadow|hill|hills|field|grass|grassland|windmill|countryside|farm|garden|valley)\b/i,
+  bridge: /\b(bridge|river|canyon|crossing|overpass|viaduct)\b/i,
+};
+
+const PALETTE_CUES: Record<PaletteKey, RegExp> = {
+  stormViolet: /\b(storm|thunder|lightning|tempest|hurricane|typhoon|violet|purple)\b/i,
+  rainTeal: /\b(neon|cyber|cyberpunk|rain|rainy|rain-soaked|teal|streetlights|hacker|detective|android)\b/i,
+  ember: /\b(fire|flame|flames|ember|embers|volcano|lava|inferno|burning|red|war|battle|dragon)\b/i,
+  frost: /\b(snow|snowy|winter|ice|icy|frozen|frost|blizzard|glacier|cold|silver)\b/i,
+  sakura: /\b(sakura|blossom|blossoms|petal|petals|spring|love|romance|gentle|goodbye|farewell|letter|memory)\b/i,
+  skyAzure: /\b(sky|cloud|clouds|flight|flying|wings|ocean|sea|day|sunny|harbor|plane|airplane)\b/i,
+  goldDawn: /\b(dawn|sunrise|sunset|golden|gold|amber|evening)\b/i,
+  moonBlue: /\b(moon|moonlit|moonlight|night|midnight|star|stars|starry|dream|shadow|skyline|rooftop)\b/i,
+};
+
+const ENV_PALETTE: Record<EnvironmentKey, PaletteKey> = {
+  stormCity: "stormViolet",
+  neonStreet: "rainTeal",
+  snowVillage: "frost",
+  fireValley: "ember",
+  sakuraSchool: "sakura",
+  moonRooftop: "moonBlue",
+  skyHarbor: "skyAzure",
+  forest: "skyAzure",
+  spaceStation: "moonBlue",
+  desertRuins: "goldDawn",
+  trainingDojo: "goldDawn",
+  meadowHill: "skyAzure",
+  bridge: "skyAzure",
+};
+
+const ENV_WEATHER: Record<EnvironmentKey, WeatherKey> = {
+  stormCity: "rain",
+  neonStreet: "rain",
+  snowVillage: "snow",
+  fireValley: "embers",
+  sakuraSchool: "petals",
+  moonRooftop: "wind",
+  skyHarbor: "wind",
+  forest: "wind",
+  spaceStation: "clear",
+  desertRuins: "wind",
+  trainingDojo: "petals",
+  meadowHill: "petals",
+  bridge: "wind",
+};
+
+const ALL_ENVS = Object.keys(ENV_LABEL) as EnvironmentKey[];
+
+const STOPWORDS = new Set([
+  "a", "an", "the", "and", "or", "but", "with", "without", "into", "onto", "from", "for", "of",
+  "to", "in", "on", "at", "by", "as", "is", "are", "was", "were", "be", "been", "being", "it",
+  "its", "this", "that", "these", "those", "their", "there", "they", "them", "he", "she", "his",
+  "her", "him", "we", "us", "our", "you", "your", "i", "my", "me", "who", "what", "when", "where",
+  "why", "how", "which", "while", "before", "after", "during", "through", "across", "over", "under",
+  "above", "below", "between", "behind", "near", "far", "up", "down", "out", "off", "again", "once",
+  "then", "than", "so", "if", "because", "until", "about", "against", "among", "around", "very",
+  "just", "too", "also", "not", "no", "yes", "one", "two", "three", "four", "five", "new", "old",
+  "young", "little", "big", "small", "last", "first", "final", "quiet", "quietly", "lively", "few",
+  "some", "any", "all", "every", "each", "more", "most", "own", "same", "other", "another", "make",
+  "makes", "made", "get", "gets", "got", "go", "goes", "going", "come", "comes", "came", "take",
+  "takes", "took", "see", "sees", "saw", "know", "knows", "knew", "think", "thinks", "want",
+  "wants", "wanted", "need", "needs", "needed", "can", "could", "will", "would", "shall", "should",
+  "may", "might", "must", "have", "has", "had", "do", "does", "did", "story", "film", "video",
+  "anime", "scene", "short", "about", "character", "characters",
+]);
+
+const SUBJECT_NOUNS = [
+  "girl", "boy", "woman", "man", "pilot", "detective", "robot", "android", "mecha", "samurai",
+  "ninja", "knight", "witch", "wizard", "princess", "prince", "king", "queen", "warrior",
+  "swordsman", "swordswoman", "swordswoman", "student", "teacher", "singer", "dancer", "cat", "dog",
+  "fox", "dragon", "spirit", "ghost", "astronaut", "traveler", "wanderer", "dreamer", "hero",
+  "thief", "hunter", "farmer", "baker", "chef", "artist", "writer", "scientist", "inventor",
+  "captain", "sailor", "runner", "messenger", "delivery", "mage", "archer", "ranger", "guard",
+  "monk", "child", "kid", "sister", "brother", "mother", "father", "friend", "couple", "band",
+];
+
+const OBJECT_NOUNS = [
+  "star", "light", "robot", "mecha", "sword", "blade", "katana", "letter", "memory", "memories",
+  "promise", "secret", "key", "door", "map", "treasure", "song", "melody", "flower", "petal",
+  "lantern", "book", "mirror", "ring", "crown", "crystal", "gem", "stone", "artifact", "compass",
+  "clock", "watch", "train", "ship", "boat", "rocket", "plane", "glider", "bicycle", "car",
+  "cat", "dog", "fox", "bird", "dragon", "spirit", "ghost", "monster", "shadow", "storm",
+  "rain", "snow", "sun", "moon", "planet", "comet", "ocean", "sea", "river", "mountain", "forest",
+  "city", "village", "school", "home", "house", "castle", "tower", "bridge", "garden", "sky",
+  "cloud", "wind", "fire", "flame", "dream", "wish", "hope", "courage", "fear", "heart", "smile",
+  "tear", "tears", "voice", "sound", "music", "signal", "message", "warning", "path", "road",
+  "doorway", "gate", "world", "future", "past", "friend", "family", "sister", "brother", "child",
+];
+
+const ADJECTIVE_POOL = [
+  "Last", "Hidden", "Silent", "Golden", "Broken", "Distant", "Midnight", "Crimson", "Frozen",
+  "Burning", "Forgotten", "Endless", "Stolen", "Crystal", "Wandering", "Rising",
+];
+
+const NAME_POOL = [
+  "Aiko", "Akira", "Aya", "Chiyo", "Daichi", "Emi", "Eri", "Fumi", "Goro", "Hana", "Haru", "Isao",
+  "Jin", "Jiro", "Kazu", "Keiko", "Kira", "Koko", "Lena", "Lumi", "Luna", "Mika", "Mio", "Mira",
+  "Nao", "Nori", "Nova", "Osamu", "Pia", "Pip", "Quinn", "Rei", "Riku", "Rin", "Rosa", "Sato",
+  "Shin", "Sora", "Suki", "Tama", "Taro", "Tessa", "Tomo", "Umi", "Vik", "Wren", "Xia", "Yara",
+  "Yori", "Yuki", "Zane", "Zuri",
+];
+
+const ROBOT_NAMES = ["Unit 7", "Bolt", "Echo", "Pixel", "Nova", "Circuit", "Gizmo", "K-9"];
+
+const HAIR_COLORS = ["#2b2440", "#e8b45a", "#8b4a3a", "#5b3a8c", "#e07a90", "#3f8f7a", "#1b1830", "#d9e6f5", "#b4653a"];
+const TOP_COLORS = ["#e07a5f", "#2f8f83", "#d9a441", "#4c6fbf", "#a64d79", "#3b5bd9", "#8f3f5a", "#4f7a4a"];
+const BOTTOM_COLORS = ["#3d405b", "#1c2140", "#40345f", "#16132a", "#1d1418", "#2a2438"];
+const HAIR_STYLES: HairStyle[] = ["short", "long", "ponytail", "spiky", "bob", "bun", "curly"];
+const ACCESSORIES: Accessory[] = ["none", "scarf", "headband", "cape", "hat", "bow", "glasses"];
+const VOICES: Array<{ variant: string; pitch: number; speed: number }> = [
+  { variant: "am_adam", pitch: 44, speed: 158 },
+  { variant: "am_michael", pitch: 38, speed: 152 },
+  { variant: "af_bella", pitch: 58, speed: 166 },
+  { variant: "af_sky", pitch: 72, speed: 178 },
+  { variant: "am_fenrir", pitch: 26, speed: 138 },
+  { variant: "af_nova", pitch: 64, speed: 162 },
+];
+const ACTION_POOL: AnimAction[] = [
+  "walk", "run", "dash", "jump", "strike", "block", "power", "cheer", "wave", "fall", "talk", "point", "interact",
+];
 
 function hashString(value: string): number {
   let hash = 2166136261;
@@ -695,7 +224,32 @@ function hashString(value: string): number {
     hash ^= value.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
-  return (hash >>> 0) % 1000000;
+  return hash >>> 0;
+}
+
+function cap(value: string): string {
+  return value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
+}
+
+function titleCase(value: string): string {
+  return value
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => (word.length > 2 ? cap(word) : word))
+    .join(" ");
+}
+
+function pick<T>(rng: () => number, list: T[]): T {
+  return list[Math.floor(rng() * list.length) % list.length];
+}
+
+function shuffle<T>(rng: () => number, list: T[]): T[] {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
 }
 
 function shortIdea(idea: string, maxWords: number): string {
@@ -723,113 +277,424 @@ function weatherText(weather: WeatherKey, amount: number): string {
   }
 }
 
-function voice(variant: string, pitch: number, speed: number): CharacterVoice {
-  return { variant, pitch, speed };
+function pickStyle(idea: string): AnimStyle {
+  if (/\b(roblox|blocky|blocks|noob|obby|voxel)\b/i.test(idea)) return "blocky";
+  if (/\b(stick ?man|stick ?figure|stick ?figures|stickman|火柴)\b/i.test(idea)) return "stick";
+  if (/\b(chibi|kawaii)\b/i.test(idea)) return "chibi";
+  if (/\b(cartoon|comedy|funny|silly|meme|prank|slice of life)\b/i.test(idea)) return "cartoon";
+  return "anime";
 }
 
-function buildCast(idea: string, theme: Theme, style: AnimStyle, duration: number): CharacterSpec[] {
-  const palette = PALETTES[theme.palette];
-  const hash = hashString(idea);
-  const genre = pickGenre(idea);
-  const groupCue = /\b(team|crew|squad|group|friends|family|village|school|class|party|festival|band|everyone|whole town|five|four)\b/i.test(idea);
-  const fiveCue = /\b(five|5|squad|whole town|everyone|family|band|crew)\b/i.test(idea);
-  const mentorCue = /\b(teacher|mentor|master|coach|grandma|grandpa|professor|sensei|wise old)\b/i.test(idea);
-  const count = fiveCue || mentorCue || duration >= 48 ? 5 : groupCue || duration >= 32 ? 4 : 3;
+function pickGenre(idea: string): GenreKey {
+  if (/\b(fight|fights|fighting|battle|duel|versus|vs|combat|punch|punching|kick|kicks|sword|swords|saber|katana|ninja|samurai|kung|boxing|clash|war|brawl|beat|enemy|monster|boss)\b/i.test(idea)) {
+    return "fight";
+  }
+  if (/\b(comedy|funny|silly|prank|joke|chaos|dance|party|meme|goofy|laugh|hilarious|festival)\b/i.test(idea)) {
+    return "comedy";
+  }
+  if (/\b(love|romance|goodbye|farewell|letter|gentle|quiet|memory|memories|friendship|peaceful|sad|tears|home|dream)\b/i.test(idea)) {
+    return "gentle";
+  }
+  return "adventure";
+}
 
+function scorePatterns<K extends string>(idea: string, cues: Record<K, RegExp>): Array<{ key: K; score: number }> {
+  return (Object.keys(cues) as K[]).map((key) => {
+    const matches = idea.match(new RegExp(cues[key].source, "gi"));
+    return { key, score: matches ? matches.length : 0 };
+  });
+}
+
+function rankEnvironments(idea: string, rng: () => number): EnvironmentKey[] {
+  const scored = scorePatterns<EnvironmentKey>(idea, ENV_CUES);
+  const matched = scored
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score || rng() - 0.5)
+    .map((item) => item.key);
+  const primary = matched[0] ?? ALL_ENVS[Math.floor(rng() * ALL_ENVS.length)];
+  const preferredPalette = pickPalette(idea, primary, rng);
+  const preferredWeather = pickWeather(idea, primary);
+  // Drop direct conflicts such as a volcanic valley inside a snow story.
+  const compatibleMatched = matched.filter((env) => {
+    if (preferredWeather === "snow" && env === "fireValley") return false;
+    if (preferredWeather === "embers" && env === "snowVillage") return false;
+    return true;
+  });
+  const safeMatched = compatibleMatched.length > 0 ? compatibleMatched : [primary];
+  const compatibility = (env: EnvironmentKey): number => {
+    let score = rng() * 0.05;
+    if (ENV_PALETTE[env] === preferredPalette) score += 2;
+    if (ENV_WEATHER[env] === preferredWeather) score += 1;
+    if (preferredWeather === "snow" && env === "fireValley") score -= 4;
+    if (preferredWeather === "embers" && env === "snowVillage") score -= 4;
+    if (preferredWeather === "snow" && env === "desertRuins") score -= 2;
+    if (preferredWeather === "rain" && env === "desertRuins") score -= 2;
+    return score;
+  };
+  const rest = shuffle(rng, ALL_ENVS.filter((env) => !safeMatched.includes(env))).sort((a, b) => compatibility(b) - compatibility(a));
+  return [...safeMatched, ...rest];
+}
+
+function pickPalette(idea: string, env: EnvironmentKey, rng: () => number): PaletteKey {
+  const scored = scorePatterns<PaletteKey>(idea, PALETTE_CUES);
+  const best = scored.sort((a, b) => b.score - a.score || rng() - 0.5)[0];
+  if (best && best.score > 0) return best.key;
+  return ENV_PALETTE[env] ?? "moonBlue";
+}
+
+function pickWeather(idea: string, env: EnvironmentKey): WeatherKey {
+  if (/\b(snow|snowy|winter|ice|icy|frozen|frost|blizzard|glacier|snowfall)\b/i.test(idea)) return "snow";
+  if (/\b(rain|rainy|rain-soaked|storm|stormy|thunder|monsoon)\b/i.test(idea)) return "rain";
+  if (/\b(sakura|blossom|blossoms|petal|petals|spring)\b/i.test(idea)) return "petals";
+  if (/\b(fire|flame|flames|ember|embers|volcano|lava|inferno|burning|dragon)\b/i.test(idea)) return "embers";
+  if (/\b(clear|sunny|blue sky|calm)\b/i.test(idea) && !/\b(wind|fly|flight|cloud|sail)\b/i.test(idea)) return "clear";
+  return ENV_WEATHER[env] ?? "wind";
+}
+
+function extractNames(idea: string): string[] {
+  const names: string[] = [];
+  const add = (raw: string) => {
+    const name = raw.replace(/[^A-Za-z'-]/g, "");
+    if (name.length < 3) return;
+    if (STOPWORDS.has(name.toLowerCase())) return;
+    if (!names.some((n) => n.toLowerCase() === name.toLowerCase())) names.push(name);
+  };
+  const named = /\b(?:named|called)\s+([A-Z][a-zA-Z]{2,})/g;
+  for (let m = named.exec(idea); m; m = named.exec(idea)) add(m[1]);
+  const tokens = idea.split(/\s+/);
+  for (let i = 0; i < tokens.length; i += 1) {
+    const raw = tokens[i];
+    const word = raw.replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, "");
+    if (!/^[A-Z][a-z]{2,}$/.test(word)) continue;
+    if (i === 0) continue;
+    const prevRaw = tokens[i - 1] ?? "";
+    if (/[.!?]$/.test(prevRaw) || /^["'(]/.test(raw) === false && /[.!?]$/.test(prevRaw)) continue;
+    add(word);
+  }
+  return names;
+}
+
+function normalizeVerb(verb: string): string {
+  const lower = verb.toLowerCase();
+  const irregular: Record<string, string> = {
+    flies: "fly", flying: "fly", runs: "run", ran: "run", finds: "find", found: "find",
+    fights: "fight", fought: "fight", catches: "catch", caught: "catch", brings: "bring",
+    brought: "bring", saves: "save", races: "race", chases: "chase", carries: "carry",
+    tries: "try", flies_: "fly",
+  };
+  if (irregular[lower]) return irregular[lower];
+  if (lower.endsWith("ies")) return `${lower.slice(0, -3)}y`;
+  if (lower.endsWith("es") && /(sh|ch|x|z|s)es$/.test(lower)) return lower.slice(0, -2);
+  if (lower.endsWith("s") && !lower.endsWith("ss")) return lower.slice(0, -1);
+  return lower;
+}
+
+interface Facts {
+  subject: string;
+  object: string;
+  objectPhrase: string;
+  goal: string;
+  keywords: string[];
+  env: EnvironmentKey;
+  placePhrase: string;
+  title: string;
+}
+
+function analyzePrompt(idea: string, rng: () => number, envRank: EnvironmentKey[]): Facts {
+  const lower = idea.toLowerCase();
+  const tokens = lower.match(/[a-z][a-z'-]{1,}/g) ?? [];
+  const keywords = [...new Set(tokens.filter((w) => w.length >= 3 && !STOPWORDS.has(w)))].slice(0, 16);
+
+  // Subject: the first character noun in the prompt, with a leading descriptor when present.
+  let subject = "";
+  for (let i = 0; i < tokens.length; i += 1) {
+    if (!SUBJECT_NOUNS.includes(tokens[i])) continue;
+    const prev = tokens[i - 1];
+    const usePrev = prev && prev.length >= 3 && !STOPWORDS.has(prev) && /^[a-z]+$/.test(prev) && !SUBJECT_NOUNS.includes(prev);
+    subject = usePrev ? `${prev} ${tokens[i]}` : tokens[i];
+    break;
+  }
+  if (!subject) subject = "wanderer";
+
+  // Goal: the verb phrase that follows the main action verb in the prompt.
+  let goal = "";
+  let goalText = "";
+  const goalMatch = /\b(find|finds|follow|follows|race|races|return|returns|rescue|rescues|escape|escapes|protect|protects|discover|discovers|defeat|defeats|save|saves|deliver|delivers|reach|reaches|catch|catches|bring|brings|share|shares|explore|explores|fight|fights|cross|crosses|climb|climbs|search|searches|seek|seeks|guard|guards|help|helps|free|frees|wake|wakes|repair|repairs|rebuild|rebuilds|win|wins|earn|earns|choose|chooses|chase|chases|carry|carries|guide|guides|meet|meets)\b\s+([^.,;!?]{3,70})/i.exec(idea);
+  if (goalMatch) {
+    const rest = goalMatch[2]
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/\s+(and|but|so|because|while|when)\b[\s\S]*$/i, "")
+      .trim();
+    goalText = rest;
+    let phrase = `${normalizeVerb(goalMatch[1])} ${rest}`;
+    if (phrase.length > 64) {
+      const cut = phrase.slice(0, 64);
+      phrase = cut.includes(" ") ? cut.slice(0, cut.lastIndexOf(" ")) : cut;
+    }
+    goal = phrase;
+  }
+
+  // Object: the story noun in the goal phrase first, then any story noun in the prompt.
+  let object = "";
+  const envWords = new Set(envRank[0].replace(/([A-Z])/g, " $1").toLowerCase().split(/\s+/));
+  const goalWords = new Set((goalText.toLowerCase().match(/[a-z'-]+/g) ?? []));
+  for (const requireGoal of [true, false]) {
+    for (let i = 0; i < tokens.length && !object; i += 1) {
+      const word = tokens[i];
+      if (!OBJECT_NOUNS.includes(word)) continue;
+      if (subject.includes(word)) continue;
+      if (requireGoal && !goalWords.has(word)) continue;
+      if (!requireGoal && envWords.has(word) && OBJECT_NOUNS.indexOf(word) > 25) continue;
+      const prev = tokens[i - 1];
+      const usePrev =
+        prev &&
+        prev.length >= 3 &&
+        !STOPWORDS.has(prev) &&
+        /^[a-z]+$/.test(prev) &&
+        !OBJECT_NOUNS.includes(prev) &&
+        !SUBJECT_NOUNS.includes(prev);
+      object = usePrev ? `${prev} ${word}` : word;
+    }
+    if (object) break;
+  }
+  if (!object) {
+    object = pick(rng, ["light", "promise", "memory", "secret", "dream", "song", "star", "path"]);
+  }
+  const objectPhrase = /^the\b/i.test(object) ? object : `the ${object}`;
+  if (!goal || goal.length < 5) goal = `find ${objectPhrase}`;
+
+  const env = envRank[0];
+  const placePhrase = `the ${ENV_LABEL[env]}`;
+  const titleEnv = ENV_TITLE[env];
+  const objectTitle = titleCase(object);
+  const objectLower = object.toLowerCase();
+  const adjectives = keywords.filter(
+    (w) => !objectLower.includes(w) && /(ed|ful|ous|ing|en|al|ic|y|less|ive|ant|ent)$/.test(w) && w.length >= 4,
+  );
+  const knownAdj = keywords.find((w) =>
+    !objectLower.includes(w) &&
+    ["lost", "quiet", "mysterious", "stolen", "last", "neon", "moonlit", "frozen", "burning", "ancient", "hidden", "secret", "silent", "distant", "broken", "golden", "crystal", "shattered", "endless", "forgotten"].includes(w),
+  );
+  const fallbackAdj = pick(rng, ADJECTIVE_POOL.filter((a) => !objectLower.includes(a.toLowerCase())));
+  const adjWord = knownAdj
+    ? cap(knownAdj)
+    : adjectives.length > 0
+      ? cap(adjectives[0])
+      : fallbackAdj;
+  const verbWord = goal.split(/\s+/)[0] || "find";
+  const adjConflicts =
+    objectLower.includes(adjWord.toLowerCase()) || titleEnv.toLowerCase().includes(adjWord.toLowerCase());
+  const titleEnvWords = new Set(titleEnv.toLowerCase().split(/\s+/));
+  const sharesTitleWord = objectLower
+    .split(/\s+/)
+    .some((word) => word.length > 3 && titleEnvWords.has(word));
+  const titleTemplates = [
+    ...(adjConflicts ? [] : [`${adjWord} ${objectTitle}`, `The ${adjWord} ${objectTitle}`, `${adjWord} ${titleEnv}`]),
+    `The ${objectTitle}`,
+    ...(sharesTitleWord ? [] : [`The ${objectTitle} of ${titleEnv}`, `${objectTitle} in ${titleEnv}`]),
+    `${cap(verbWord)} the ${objectTitle}`,
+  ].filter((value, index, list) => list.indexOf(value) === index);
+  const title = pick(rng, titleTemplates).slice(0, 90);
+
+  return {
+    subject,
+    object,
+    objectPhrase,
+    goal,
+    keywords,
+    env,
+    placePhrase,
+    title,
+  };
+}
+
+function voiceFrom(rng: () => number): CharacterVoice {
+  const v = pick(rng, VOICES);
+  return { variant: v.variant, pitch: v.pitch, speed: v.speed };
+}
+
+interface CastCues {
+  robot: boolean;
+  sword: boolean;
+  magic: boolean;
+  winter: boolean;
+  school: boolean;
+  mentor: boolean;
+  rival: boolean;
+  group: boolean;
+  five: boolean;
+}
+
+function castCues(idea: string): CastCues {
+  return {
+    robot: /\b(robot|bot|android|mecha|machine|drone|cyborg)\b/i.test(idea),
+    sword: /\b(sword|swords|katana|blade|saber|samurai|ninja|duel|knight|warrior|battle|fight)\b/i.test(idea),
+    magic: /\b(witch|wizard|mage|magic|spell|sorcerer|sorceress|spirit|dragon|rune)\b/i.test(idea),
+    winter: /\b(snow|snowy|winter|ice|icy|frozen|frost|blizzard)\b/i.test(idea),
+    school: /\b(school|classroom|student|teacher|sakura|uniform|campus)\b/i.test(idea),
+    mentor: /\b(teacher|mentor|master|coach|grandma|grandpa|professor|sensei|wise old|captain)\b/i.test(idea),
+    rival: /\b(rival|enemy|villain|monster|dragon|thief|king|queen|shadow|dark lord|boss|army|guard)\b/i.test(idea),
+    group: /\b(team|crew|squad|group|friends|family|village|school|class|party|festival|band|everyone|whole town|five|four)\b/i.test(idea),
+    five: /\b(five|5|squad|whole town|everyone|family|band|crew|team)\b/i.test(idea),
+  };
+}
+
+/** Builds a fresh locked cast for this prompt. Names, looks, voices and traits come from the prompt and a per-plan seed. */
+function buildCast(
+  idea: string,
+  facts: Facts,
+  style: AnimStyle,
+  duration: number,
+  genre: GenreKey,
+  rng: () => number,
+  explicitNames: string[],
+): CharacterSpec[] {
+  const cues = castCues(idea);
+  const count = cues.five || cues.mentor || duration >= 48 ? 5 : cues.group || duration >= 32 ? 4 : 3;
+  const nameBag = shuffle(rng, NAME_POOL);
+  const robotBag = shuffle(rng, ROBOT_NAMES);
+  const used = new Set<string>();
+  const nextName = (preferredPool: string[] = []): string => {
+    for (const name of explicitNames) {
+      if (!used.has(name.toLowerCase())) {
+        used.add(name.toLowerCase());
+        return name;
+      }
+    }
+    for (const name of [...preferredPool, ...nameBag, ...robotBag]) {
+      if (!used.has(name.toLowerCase())) {
+        used.add(name.toLowerCase());
+        return name;
+      }
+    }
+    return `Hero ${used.size + 1}`;
+  };
+
+  const hairStyleFor = (fallback: HairStyle): HairStyle => {
+    if (/\blong hair\b/i.test(idea)) return "long";
+    if (/\bponytail\b/i.test(idea)) return "ponytail";
+    if (/\bspiky hair\b/i.test(idea)) return "spiky";
+    if (/\bcurly hair\b/i.test(idea)) return "curly";
+    if (/\bbob cut\b/i.test(idea)) return "bob";
+    return fallback;
+  };
+
+  const accessoryFor = (role: Role, fallback: Accessory): Accessory => {
+    if (role === "mentor") return "staff";
+    if (cues.sword && (role === "hero" || role === "rival")) return "sword";
+    if (cues.magic) return "staff";
+    if (cues.winter && role !== "rival") return "scarf";
+    if (cues.school && role !== "rival") return "bow";
+    return fallback;
+  };
+
+  const personalityFor = (role: Role): string => {
+    if (role === "hero") {
+      if (genre === "fight") return `A fearless ${facts.subject} who will ${facts.goal} no matter the cost.`;
+      if (genre === "comedy") return `A chaotic ${facts.subject} who turns every step toward "${facts.goal}" into a joke.`;
+      if (genre === "gentle") return `A quiet ${facts.subject} who cares deeply and will ${facts.goal} for the people they love.`;
+      return `A bold ${facts.subject} who takes the lead and will ${facts.goal} for everyone.`;
+    }
+    if (role === "ally") {
+      return `Loyal and sharp. Stays beside the lead and helps ${facts.goal}.`;
+    }
+    if (role === "rival") {
+      return cues.rival
+        ? `Proud and dangerous. Stands in the way of anyone who tries to ${facts.goal}.`
+        : `Proud and competitive. Pushes the lead to do better and keep their promise.`;
+    }
+    if (role === "friend") {
+      return `Curious and funny. Eases the tension and reminds the group why they must ${facts.goal}.`;
+    }
+    return `Calm and wise. Gives the advice that turns the whole story toward ${facts.goal}.`;
+  };
+
+  const heroHair = cues.winter ? "#d9e6f5" : pick(rng, HAIR_COLORS);
+  const heroTop = pick(rng, TOP_COLORS);
   const hero: CharacterSpec = {
-    name: theme.heroName,
+    name: nextName(),
     role: "hero",
     fromReference: true,
-    personality:
-      genre === "fight"
-        ? "Brave and stubborn. Never leaves a friend behind."
-        : genre === "comedy"
-          ? "Cheerful and chaotic. Turns every problem into a joke."
-          : genre === "gentle"
-            ? "Quiet and kind. Notices what other people miss."
-            : "Bold and warm-hearted. Acts first when friends are in danger.",
-    voice: voice("am_adam", 44, 158),
-    skin: "#f2d0b8",
-    hair: theme.heroHair,
-    top: theme.heroTop,
-    bottom: theme.heroBottom,
-    accent: palette.accent,
-    eye: "#35507f",
-    hairStyle: theme.hairStyle,
-    accessory: theme.accessory,
+    personality: personalityFor("hero"),
+    voice: voiceFrom(rng),
+    skin: pick(rng, ["#f2d0b8", "#f6dcc4", "#e8c4a6", "#d9a77f", "#b97a56"]),
+    hair: heroHair,
+    top: heroTop,
+    bottom: pick(rng, BOTTOM_COLORS),
+    accent: pick(rng, ["#3ddcff", "#ffd166", "#ff7a2f", "#ff9cc2", "#9fe9ff", "#b89cff"]),
+    eye: pick(rng, ["#35507f", "#2b6a5f", "#3f6b2f", "#7a3f6f", "#5a3f22"]),
+    hairStyle: hairStyleFor(pick(rng, HAIR_STYLES)),
+    accessory: accessoryFor("hero", pick(rng, ACCESSORIES)),
     build: 1,
   };
 
-  const mentionsRobot = /\b(robot|bot|android|mecha|machine)\b/i.test(idea);
-  const allyRobot = mentionsRobot && theme.key === "mecha";
-  const hairChoices = ["#e8b45a", "#8b4a3a", "#5b3a8c", "#e07a90", "#3f8f7a"];
-  const topChoices = ["#e07a5f", "#2f8f83", "#d9a441", "#4c6fbf", "#a64d79"];
+  const allyRobot = cues.robot && (style !== "stick" || GenrePrefersRobot(idea));
+  const allyHair = pick(rng, HAIR_COLORS);
   const ally: CharacterSpec = {
-    name: allyRobot ? theme.allyName : theme.allyName && style !== "stick" ? theme.allyName : ["Momo", "Tama", "Pip", "Lumi", "Koko"][hash % 5],
+    name: nextName(allyRobot ? robotBag : []),
     role: "ally",
     fromReference: false,
-    personality: allyRobot
-      ? "Logical and loyal. Says the plan out loud so nobody gets lost."
-      : "Sharp-tongued and loyal. Notices what others miss.",
-    voice: allyRobot ? voice("am_echo", 34, 150) : voice("af_bella", 58, 166),
-    skin: allyRobot ? "#cfd8e6" : "#f6dcc4",
-    hair: allyRobot ? "#7f8ea8" : style === "stick" ? "#ffffff" : hairChoices[hash % hairChoices.length],
-    top: allyRobot ? "#8fa3c4" : topChoices[hash % topChoices.length],
-    bottom: "#3d405b",
-    accent: allyRobot ? "#3ddcff" : "#ffd166",
-    eye: "#2b6a5f",
-    hairStyle: allyRobot ? "short" : (["bob", "ponytail", "bun", "long"] as HairStyle[])[hash % 4],
-    accessory: allyRobot ? "antenna" : (["none", "bow", "scarf", "headband"] as Accessory[])[hash % 4],
+    personality: personalityFor("ally"),
+    voice: allyRobot ? { variant: "am_echo", pitch: 34, speed: 150 } : voiceFrom(rng),
+    skin: allyRobot ? "#cfd8e6" : pick(rng, ["#f6dcc4", "#f2d0b8", "#e8c4a6", "#d9a77f"]),
+    hair: allyRobot ? "#7f8ea8" : style === "stick" ? "#ffffff" : allyHair,
+    top: pick(rng, TOP_COLORS),
+    bottom: pick(rng, BOTTOM_COLORS),
+    accent: allyRobot ? "#3ddcff" : pick(rng, ["#ffd166", "#ff9cc2", "#9fe9ff", "#ffb347", "#7fffd4"]),
+    eye: pick(rng, ["#2b6a5f", "#35507f", "#7a3f6f"]),
+    hairStyle: allyRobot ? "short" : hairStyleFor(pick(rng, ["bob", "ponytail", "bun", "long"] as HairStyle[])),
+    accessory: allyRobot ? "antenna" : accessoryFor("ally", pick(rng, ["none", "bow", "scarf", "headband", "glasses"])),
     build: allyRobot ? 0.96 : 0.92,
   };
 
   const rival: CharacterSpec = {
-    name: theme.rivalName,
+    name: nextName(cues.rival ? ["Raiden", "Kage", "Vex", "Kuro"] : []),
     role: "rival",
     fromReference: false,
-    personality: "Proud and competitive. Respects strength and keeps every promise.",
-    voice: voice("am_fenrir", 26, 138),
-    skin: "#e8c4a6",
-    hair: style === "stick" ? "#ffffff" : "#1b1830",
-    top: "#5a2e8c",
-    bottom: "#16132a",
-    accent: palette.accent === "#b89cff" ? "#ff5c8a" : "#b89cff",
-    eye: "#c83b5e",
-    hairStyle: "spiky",
-    accessory: "cape",
+    personality: personalityFor("rival"),
+    voice: pick(rng, VOICES.filter((v) => v.pitch <= 44)),
+    skin: pick(rng, ["#e8c4a6", "#d9a77f", "#f2d0b8"]),
+    hair: style === "stick" ? "#ffffff" : pick(rng, ["#1b1830", "#2a1a22", "#3a2b4a", "#5b3a8c", "#7a2e3a"]),
+    top: pick(rng, ["#5a2e8c", "#8f3f5a", "#2b3f6f", "#4a2f2f", "#1f3f4a"]),
+    bottom: pick(rng, ["#16132a", "#1c2140", "#241a2e"]),
+    accent: pick(rng, ["#ff5c8a", "#b89cff", "#ffb347", "#3ddcff"]),
+    eye: pick(rng, ["#c83b5e", "#ffb347", "#9f3bff", "#3b8fc8"]),
+    hairStyle: pick(rng, ["spiky", "long", "short", "ponytail"] as HairStyle[]),
+    accessory: accessoryFor("rival", pick(rng, ["cape", "sword", "headband", "none"] as Accessory[])),
     build: 1.06,
   };
 
   const friend: CharacterSpec = {
-    name: ["Pip", "Lumi", "Tavi", "Nori", "Bex"][hash % 5],
+    name: nextName(),
     role: "friend",
     fromReference: false,
-    personality: "Curious and funny. Breaks the tension with a joke and a snack.",
-    voice: voice("af_sky", 72, 178),
-    skin: "#b97a56",
-    hair: "#f4d06f",
-    top: "#2f8f83",
-    bottom: "#40345f",
-    accent: "#ffb347",
-    eye: "#3f6b2f",
-    hairStyle: "curly",
-    accessory: "glasses",
+    personality: personalityFor("friend"),
+    voice: voiceFrom(rng),
+    skin: pick(rng, ["#b97a56", "#d9a77f", "#f2d0b8", "#e8c4a6"]),
+    hair: pick(rng, HAIR_COLORS),
+    top: pick(rng, TOP_COLORS),
+    bottom: pick(rng, BOTTOM_COLORS),
+    accent: pick(rng, ["#ffb347", "#ffd166", "#7fffd4", "#ff9cc2"]),
+    eye: pick(rng, ["#3f6b2f", "#35507f", "#5a3f22"]),
+    hairStyle: pick(rng, ["curly", "bob", "short", "bun"] as HairStyle[]),
+    accessory: pick(rng, ["glasses", "none", "bow", "headband", "hat"] as Accessory[]),
     build: 0.88,
   };
 
   const mentor: CharacterSpec = {
-    name: ["Master Gen", "Madam Umi", "Old Taro", "Sister Aoi", "Captain Ren"][hash % 5],
+    name: nextName(),
     role: "mentor",
     fromReference: false,
-    personality: "Calm and wise. Gives the advice that turns the whole story.",
-    voice: voice("bm_daniel", 18, 132),
-    skin: "#d9a77f",
-    hair: "#d8d3e6",
-    top: "#3f5f4a",
-    bottom: "#2a2438",
-    accent: "#c8a24a",
-    eye: "#4a5a73",
-    hairStyle: "bun",
+    personality: personalityFor("mentor"),
+    voice: pick(rng, VOICES.filter((v) => v.pitch <= 44)),
+    skin: pick(rng, ["#d9a77f", "#e8c4a6", "#b97a56"]),
+    hair: pick(rng, ["#d8d3e6", "#e8e4ff", "#b8b0c8"]),
+    top: pick(rng, ["#3f5f4a", "#4f4a6f", "#6f4a3f"]),
+    bottom: pick(rng, BOTTOM_COLORS),
+    accent: pick(rng, ["#c8a24a", "#9fc4ff", "#ffb347"]),
+    eye: pick(rng, ["#4a5a73", "#35507f"]),
+    hairStyle: pick(rng, ["bun", "short", "long"] as HairStyle[]),
     accessory: "staff",
     build: 0.95,
   };
@@ -838,6 +703,10 @@ function buildCast(idea: string, theme: Theme, style: AnimStyle, duration: numbe
   if (count >= 4) cast.push(friend);
   if (count >= 5) cast.push(mentor);
   return cast;
+}
+
+function GenrePrefersRobot(idea: string): boolean {
+  return /\b(pilot|mecha|spaceship|starship|android|cyborg|drone|machine|space)\b/i.test(idea);
 }
 
 function roleIndex(cast: CharacterSpec[], role: Role): number {
@@ -852,197 +721,571 @@ function slotList(count: number): ActorSlot[] {
   return ["farLeft", "left", "center", "right", "farRight"];
 }
 
-function actionFor(spec: ArcSpec, cast: CharacterSpec[], index: number, genre: GenreKey): AnimAction[] {
-  const actions: AnimAction[] = cast.map((c) => {
-    switch (c.role) {
-      case "hero":
-        return spec.hero;
-      case "ally":
-        return spec.ally ?? "idle";
-      case "rival":
-        return spec.rival ?? "idle";
-      case "friend":
-        return spec.friend ?? "idle";
-      case "mentor":
-        return spec.mentor ?? "idle";
-      default:
-        return "idle";
+const SLOT_X: Record<ActorSlot, number> = {
+  farLeft: 0.12,
+  left: 0.29,
+  center: 0.5,
+  right: 0.71,
+  farRight: 0.88,
+};
+
+interface BeatSpec {
+  kind: BeatKind;
+  role: string;
+  title: string[];
+  shots: ShotKey[];
+  cameras: CameraKey[];
+  hero: AnimAction[];
+  others: AnimAction[];
+  transitions: TransitionKey[];
+  sounds: string[];
+  weather: "calm" | "light" | "main" | "heavy";
+  speedLines?: boolean;
+}
+
+const BEATS: Record<BeatKind, BeatSpec> = {
+  setup: {
+    kind: "setup",
+    role: "An opening scene shows the lead and the world around them.",
+    title: ["A Quiet Start", "Before the {obj}", "The First Sign", "Morning in {place}", "Where It Begins"],
+    shots: ["wide", "medium", "sky", "detail"],
+    cameras: ["pushIn", "panRight", "drift", "tiltUp"],
+    hero: ["wave", "walk", "idle", "talk", "point"],
+    others: ["idle", "talk", "wave", "interact", "walk"],
+    transitions: ["fade", "wipe", "slide"],
+    sounds: ["Air, distant ambience, one soft piano note", "Morning birds, light footsteps, soft pad", "A gentle breeze, a single chime, low strings"],
+    weather: "main",
+  },
+  discovery: {
+    kind: "discovery",
+    role: "A small detail hints at the goal and the group notices it together.",
+    title: ["The Sign of {obj}", "A Clue in {place}", "Something Moves", "The First Clue", "Eyes on {obj}"],
+    shots: ["detail", "closeup", "medium", "wide"],
+    cameras: ["panLeft", "pushIn", "drift", "tiltDown"],
+    hero: ["walk", "point", "interact", "talk"],
+    others: ["talk", "point", "idle", "walk", "interact"],
+    transitions: ["wipe", "slide", "fade", "circle"],
+    sounds: ["A single chime, a quiet pulse, rising strings", "Soft footsteps, a sharp gasp, light bell", "A low hum, distant thunder of drums"],
+    weather: "light",
+  },
+  decision: {
+    kind: "decision",
+    role: "A close conversation shows the decision forming behind the lead's eyes.",
+    title: ["The Choice", "We Must {goal}", "A Promise", "No Turning Back", "The Plan"],
+    shots: ["closeup", "medium", "silhouette", "detail"],
+    cameras: ["pushIn", "drift", "panRight", "tiltDown"],
+    hero: ["talk", "point", "interact", "block"],
+    others: ["talk", "idle", "point", "interact", "wave"],
+    transitions: ["fade", "circle", "slide"],
+    sounds: ["Muted ambience, heartbeat under the music", "A warm piano phrase, soft air", "Quiet voices, one steady drum"],
+    weather: "light",
+  },
+  journey: {
+    kind: "journey",
+    role: "The group commits and moves toward the goal together.",
+    title: ["On the Way to {obj}", "The Road Through {place}", "Keep Moving", "Into the Unknown", "Following {obj}"],
+    shots: ["action", "wide", "medium", "sky"],
+    cameras: ["panRight", "tiltUp", "whip", "drift"],
+    hero: ["run", "dash", "walk", "jump"],
+    others: ["run", "dash", "walk", "point", "talk"],
+    transitions: ["slide", "wipe", "zoom", "fade"],
+    sounds: ["Footsteps, fabric snap, wind rush", "Fast drums, running feet, rising wind", "Wheels and wings, a bright chord"],
+    weather: "main",
+    speedLines: true,
+  },
+  obstacle: {
+    kind: "obstacle",
+    role: "The world pushes back and blocks the way toward the goal.",
+    title: ["The Obstacle", "Trouble in {place}", "The Shadow Between", "Blocked Path", "The Hard Part"],
+    shots: ["action", "wide", "silhouette", "medium"],
+    cameras: ["whip", "panLeft", "pushIn", "tiltDown"],
+    hero: ["block", "dash", "run", "strike"],
+    others: ["block", "run", "dash", "point", "idle"],
+    transitions: ["zoom", "circle", "wipe", "slide"],
+    sounds: ["Driving drums, howling wind, rising strings", "Low cello swell, distant rumble", "Heavy impacts, sharp breaths"],
+    weather: "heavy",
+    speedLines: true,
+  },
+  bond: {
+    kind: "bond",
+    role: "A quiet pause reveals what the group is fighting for.",
+    title: ["A Memory of {obj}", "What We Fight For", "The Quiet Between", "Beside You", "A Shared Smile"],
+    shots: ["medium", "closeup", "detail", "wide"],
+    cameras: ["drift", "pushIn", "panRight", "pullOut"],
+    hero: ["talk", "walk", "interact", "wave", "idle"],
+    others: ["talk", "wave", "interact", "idle", "cheer"],
+    transitions: ["fade", "circle", "slide"],
+    sounds: ["A warm piano phrase, soft air", "Soft strings, one bell, gentle rain", "A quiet laugh, warm pad"],
+    weather: "light",
+  },
+  confront: {
+    kind: "confront",
+    role: "The obstacle shows its full shape and stands in the way.",
+    title: ["Face to Face", "The Challenge", "No Way Around", "Stand Your Ground", "The Rival"],
+    shots: ["silhouette", "action", "closeup", "medium"],
+    cameras: ["panLeft", "tiltUp", "pushIn", "whip"],
+    hero: ["point", "walk", "block", "talk", "strike"],
+    others: ["block", "point", "talk", "power", "run"],
+    transitions: ["circle", "wipe", "zoom", "slide"],
+    sounds: ["Low cello swell, distant rumble", "Tense strings, sharp wind", "A single drum, quiet breath"],
+    weather: "main",
+  },
+  climax: {
+    kind: "climax",
+    role: "The group turns fear into one clean, decisive act.",
+    title: ["Break Through", "The Leap", "Now or Never", "One Last Push", "The Turning Point"],
+    shots: ["action", "silhouette", "wide", "closeup"],
+    cameras: ["whip", "pushIn", "tiltUp", "panRight"],
+    hero: ["strike", "power", "dash", "jump"],
+    others: ["power", "cheer", "block", "run", "strike"],
+    transitions: ["wipe", "zoom", "slide", "circle"],
+    sounds: ["Sharp whoosh, bright chord, big drum hit", "Rising strings, impact, bright cymbal", "Fast drums, a shout, rushing wind"],
+    weather: "heavy",
+    speedLines: true,
+  },
+  dawn: {
+    kind: "dawn",
+    role: "The way opens and the group walks toward a new dawn.",
+    title: ["Into the Light", "After the Storm", "The Sky Opens", "A New Morning", "The Way Forward"],
+    shots: ["sky", "wide", "medium", "finale"],
+    cameras: ["tiltUp", "pullOut", "drift", "panRight"],
+    hero: ["walk", "wave", "cheer", "jump"],
+    others: ["wave", "walk", "cheer", "jump", "talk"],
+    transitions: ["fade", "circle", "wipe"],
+    sounds: ["Warm strings, open choir pad, rising wind", "A bright chord, soft air, distant bells", "Gentle piano, ocean wind"],
+    weather: "calm",
+  },
+  finale: {
+    kind: "finale",
+    role: "The group stands changed while the world settles into a new calm.",
+    title: ["Where We Belong", "Together at the End", "New Dawn", "Home", "The Promise Kept"],
+    shots: ["finale", "wide", "sky", "medium"],
+    cameras: ["pullOut", "drift", "tiltUp", "panLeft"],
+    hero: ["cheer", "wave", "talk", "walk"],
+    others: ["cheer", "wave", "jump", "talk", "idle"],
+    transitions: ["fade", "circle"],
+    sounds: ["Main theme resolves, soft air, one final bell", "Warm strings fade, gentle wind", "Soft piano, one last chime"],
+    weather: "calm",
+  },
+};
+
+const BEAT_START: BeatKind[] = ["setup", "discovery"];
+const BEAT_MIDDLE: BeatKind[] = ["decision", "journey", "obstacle", "bond", "confront", "climax"];
+const BEAT_END: BeatKind[] = ["dawn", "finale"];
+
+function beatSequence(count: number, genre: GenreKey, rng: () => number): BeatKind[] {
+  if (count <= 1) return ["finale"];
+  if (count === 2) return [pick(rng, BEAT_START), pick(rng, BEAT_END)];
+  const start = pick(rng, BEAT_START);
+  const end = pick(rng, BEAT_END);
+  const middle: BeatKind[] = [];
+  // Every middle scene gets a beat kind, never the same kind twice in a row when avoidable.
+  const pools: BeatKind[] = genre === "fight"
+    ? ["confront", "obstacle", "journey", "climax", "bond", "decision", "obstacle"]
+    : genre === "gentle"
+      ? ["bond", "decision", "journey", "obstacle", "confront", "bond", "climax"]
+      : genre === "comedy"
+        ? ["journey", "obstacle", "bond", "decision", "confront", "journey", "climax"]
+        : ["decision", "journey", "bond", "obstacle", "confront", "journey", "climax"];
+  const bag = shuffle(rng, pools);
+  for (let i = 0; i < count - 2; i += 1) {
+    let next = bag[i % bag.length];
+    if (middle.length > 0 && next === middle[middle.length - 1]) {
+      next = bag[(i + 1) % bag.length] === next ? bag[(i + 2) % bag.length] : bag[(i + 1) % bag.length];
     }
-  });
-  const heroIdx = 0;
-  const allyIdx = roleIndex(cast, "ally");
-  const rivalIdx = roleIndex(cast, "rival");
-  const friendIdx = roleIndex(cast, "friend");
-  const mentorIdx = roleIndex(cast, "mentor");
-  const set = (i: number, action: AnimAction) => {
-    if (i >= 0 && i < actions.length) actions[i] = action;
-  };
-
-  if (genre === "fight") {
-    if (index === 3) { set(heroIdx, "jump"); set(rivalIdx, "block"); set(allyIdx, "run"); }
-    else if (index === 4) { set(heroIdx, "dash"); set(rivalIdx, "run"); set(allyIdx, "run"); }
-    else if (index === 5) { set(heroIdx, "talk"); set(rivalIdx, "block"); set(allyIdx, "talk"); }
-    else if (index === 6) { set(heroIdx, "walk"); set(rivalIdx, "power"); set(mentorIdx, "point"); }
-    else if (index === 7) { set(heroIdx, "strike"); set(rivalIdx, "fall"); set(allyIdx, "power"); set(friendIdx, "cheer"); }
-    else if (index === 9) { set(rivalIdx, "idle"); set(heroIdx, "cheer"); set(allyIdx, "wave"); }
-  } else if (genre === "comedy") {
-    if (index === 3) { set(heroIdx, "jump"); set(allyIdx, "jump"); set(rivalIdx, "fall"); }
-    else if (index === 4) { set(heroIdx, "dash"); set(allyIdx, "run"); set(rivalIdx, "run"); }
-    else if (index === 5) { set(heroIdx, "cheer"); set(allyIdx, "wave"); set(rivalIdx, "talk"); }
-    else if (index === 7) { set(heroIdx, "power"); set(allyIdx, "cheer"); set(rivalIdx, "fall"); }
-    else if (index === 9) { set(heroIdx, "cheer"); set(allyIdx, "jump"); set(rivalIdx, "wave"); }
-  } else if (genre === "gentle") {
-    if (index === 3) { set(heroIdx, "walk"); set(allyIdx, "walk"); set(rivalIdx, "walk"); }
-    else if (index === 4) { set(heroIdx, "run"); set(allyIdx, "run"); set(rivalIdx, "run"); }
-    else if (index === 5) { set(heroIdx, "wave"); set(allyIdx, "wave"); set(rivalIdx, "talk"); }
-    else if (index === 7) { set(heroIdx, "power"); set(allyIdx, "power"); set(rivalIdx, "block"); }
-    else if (index === 9) { set(heroIdx, "wave"); set(allyIdx, "cheer"); set(rivalIdx, "cheer"); }
+    middle.push(next);
   }
-  if (actions.every((a) => a === "idle" || a === "talk")) {
-    set(heroIdx, index % 2 === 0 ? "walk" : "point");
+  // The scene before the ending should build toward the climax.
+  if ((genre === "fight" || genre === "adventure") && middle.length > 0 && count >= 4) {
+    middle[middle.length - 1] = "climax";
   }
-  return actions;
+  return [start, ...middle, end];
 }
 
-function composeActors(spec: ArcSpec, cast: CharacterSpec[], genre: GenreKey, index: number): SceneActor[] {
-  const participants = cast.map((_, i) => i);
-  const slots = slotList(participants.length);
-  const actions = actionFor(spec, cast, index, genre);
-  const centerSlot = (participants.length - 1) / 2;
-  return participants.map((charIndex, i) => {
-    const rel = i - centerSlot;
-    const facing = rel < 0 ? "right" : rel > 0 ? "left" : index % 2 === 0 ? "right" : "left";
-    return {
-      char: charIndex,
-      action: actions[charIndex] ?? "idle",
-      slot: slots[i],
-      facing,
-    };
-  });
+const SHOT_LABEL: Record<ShotKey, string> = {
+  wide: "Wide establishing shot",
+  finale: "Wide final shot",
+  medium: "Medium portrait",
+  closeup: "Close-up portrait",
+  detail: "Detail insert",
+  action: "Dynamic action shot",
+  silhouette: "Low-angle silhouette shot",
+  sky: "Wide sky shot",
+};
+
+const CAMERA_LABEL: Record<CameraKey, string> = {
+  pushIn: "Slow push-in",
+  pullOut: "Slow pull-out",
+  panLeft: "Lateral pan left",
+  panRight: "Lateral pan right",
+  tiltUp: "Rising tilt up",
+  tiltDown: "Descending tilt down",
+  whip: "Whip pan",
+  drift: "Slow drifting move",
+};
+
+interface LineSeed {
+  role: Role | "any";
+  text: string;
 }
 
-function resolvePlaceholders(text: string, cast: CharacterSpec[]): string {
+/** Short spoken lines. Placeholders become cast names and prompt details, so each story hears its own words. */
+const LINE_TEMPLATES: Record<BeatKind, LineSeed[]> = {
+  setup: [
+    { role: "hero", text: "So this is {place}." },
+    { role: "ally", text: "I have never seen a place like this." },
+    { role: "hero", text: "We are finally here, {ally}." },
+    { role: "rival", text: "Stay alert. Something feels close." },
+    { role: "ally", text: "Look at {obj}. It is real." },
+    { role: "hero", text: "Today we start looking for {obj}." },
+    { role: "any", text: "Then let us move. We must {goal}." },
+    { role: "any", text: "The air feels different here." },
+  ],
+  discovery: [
+    { role: "ally", text: "Wait. Did you see that glow near {obj}?" },
+    { role: "hero", text: "That is our sign. We must {goal}." },
+    { role: "rival", text: "Move fast. It will not wait for us." },
+    { role: "hero", text: "Look there. That is {obj}." },
+    { role: "ally", text: "This is what we came to {place} for." },
+    { role: "any", text: "We follow it. Quickly!" },
+    { role: "hero", text: "So the stories were true." },
+    { role: "ally", text: "It is closer than I thought." },
+  ],
+  decision: [
+    { role: "hero", text: "I will {goal}. I have decided." },
+    { role: "ally", text: "{hero}, you will not face this alone." },
+    { role: "rival", text: "Save the speeches. Make a choice." },
+    { role: "hero", text: "If I back down now, I will regret it." },
+    { role: "ally", text: "Whatever you choose, we are ready." },
+    { role: "rival", text: "Then we move before it is too late." },
+    { role: "hero", text: "We came here for {obj}. Let us finish it." },
+    { role: "any", text: "Together, or not at all." },
+  ],
+  journey: [
+    { role: "hero", text: "This way. Keep up with me!" },
+    { role: "ally", text: "The path to {obj} is right ahead." },
+    { role: "rival", text: "Do not slow down now." },
+    { role: "hero", text: "Every step brings us closer to {obj}." },
+    { role: "ally", text: "Wait for me, {hero}!" },
+    { role: "any", text: "We must {goal}. Keep moving!" },
+    { role: "hero", text: "Look out. The ground is moving." },
+    { role: "ally", text: "I can see the end of {place}." },
+  ],
+  obstacle: [
+    { role: "rival", text: "The way is blocked. Fall back!" },
+    { role: "hero", text: "No. We push harder!" },
+    { role: "ally", text: "Stay close to me, {hero}!" },
+    { role: "hero", text: "We still have to {goal}!" },
+    { role: "rival", text: "This is where the path ends." },
+    { role: "hero", text: "Then we make our own path." },
+    { role: "any", text: "Watch out! On your left!" },
+    { role: "ally", text: "We cannot stop here." },
+  ],
+  bond: [
+    { role: "ally", text: "Do you remember why we started?" },
+    { role: "hero", text: "For {obj}. For everyone waiting." },
+    { role: "rival", text: "I remember too. I have not forgotten." },
+    { role: "hero", text: "We can rest when this is over." },
+    { role: "ally", text: "You are not alone, {hero}." },
+    { role: "any", text: "We will {goal}. I promise." },
+    { role: "hero", text: "Look how calm {place} is now." },
+    { role: "ally", text: "Stay like this a little longer." },
+  ],
+  confront: [
+    { role: "rival", text: "You will not get past me." },
+    { role: "hero", text: "We will see about that." },
+    { role: "ally", text: "Careful. This one is strong." },
+    { role: "rival", text: "Show me your resolve." },
+    { role: "hero", text: "I am here for {obj}. Move." },
+    { role: "ally", text: "We stand together, {hero}." },
+    { role: "any", text: "We have come too far to stop." },
+    { role: "rival", text: "Then prove it." },
+  ],
+  climax: [
+    { role: "hero", text: "Now! Break through!" },
+    { role: "ally", text: "I have your back, {hero}!" },
+    { role: "rival", text: "Not bad. Not bad at all." },
+    { role: "hero", text: "One strike. Everything I have!" },
+    { role: "ally", text: "Go! I will cover you!" },
+    { role: "any", text: "Push together! Now!" },
+    { role: "hero", text: "For {obj}! Let us finish this!" },
+    { role: "rival", text: "Impossible!" },
+  ],
+  dawn: [
+    { role: "ally", text: "We did it. The sky is opening." },
+    { role: "hero", text: "We made it because of you." },
+    { role: "rival", text: "Do not celebrate yet. Walk with me." },
+    { role: "hero", text: "Look at that sunrise." },
+    { role: "ally", text: "{place} feels different now." },
+    { role: "any", text: "We actually managed to {goal}." },
+    { role: "any", text: "That was incredible!" },
+    { role: "hero", text: "Thank you. All of you." },
+  ],
+  finale: [
+    { role: "hero", text: "Thank you for staying with me." },
+    { role: "ally", text: "Where else would I be?" },
+    { role: "rival", text: "Same time tomorrow?" },
+    { role: "any", text: "Let us go home together." },
+    { role: "hero", text: "We did it. {obj} is safe." },
+    { role: "ally", text: "What do we do next?" },
+    { role: "rival", text: "Somewhere with fewer storms, I hope." },
+    { role: "any", text: "Let us go home." },
+  ],
+};
+
+function resolveText(
+  text: string,
+  cast: CharacterSpec[],
+  facts: Facts,
+  sceneIndex: number,
+): string {
   const names: Record<string, string> = {};
   for (const c of cast) names[c.role] = c.name;
-  return text.replace(/\{(\w+)\}/g, (match, key: string) => names[key] ?? match);
+  const fallback = cast[0]?.name ?? "Lead";
+  const ally = cast.find((c) => c.role === "ally")?.name ?? fallback;
+  const rival = cast.find((c) => c.role === "rival")?.name ?? fallback;
+  const values: Record<string, string> = {
+    hero: names.hero ?? fallback,
+    ally,
+    rival,
+    friend: names.friend ?? ally,
+    mentor: names.mentor ?? rival,
+    obj: facts.objectPhrase,
+    place: facts.placePhrase,
+    goal: facts.goal,
+    subject: facts.subject,
+    topic: facts.keywords[(sceneIndex + 2) % Math.max(1, facts.keywords.length)] ?? facts.object,
+  };
+  return text
+    .replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match)
+    .replace(/([.!?]\s+)([a-z])/g, (_m, lead: string, letter: string) => `${lead}${letter.toUpperCase()}`);
+}
+
+/**
+ * Picks the action for each cast member. The lead acts from the beat pool; the
+ * others get their own actions. Positions rotate between scenes so no two shots
+ * look the same.
+ */
+function composeActors(
+  beat: BeatSpec,
+  cast: CharacterSpec[],
+  genre: GenreKey,
+  sceneIndex: number,
+  previousHeroAction: AnimAction | null,
+  rng: () => number,
+): { actors: SceneActor[]; heroAction: AnimAction } {
+  const count = cast.length;
+  const slots = shuffle(rng, slotList(count));
+  const centerSlot = (count - 1) / 2;
+
+  let heroChoices = beat.hero;
+  if (genre === "fight") {
+    heroChoices = beat.kind === "climax" || beat.kind === "confront"
+      ? ["strike", "power", "block", "dash"]
+      : beat.kind === "journey" || beat.kind === "obstacle"
+        ? ["run", "dash", "block", "jump"]
+        : beat.hero;
+  } else if (genre === "comedy") {
+    heroChoices = beat.kind === "climax" || beat.kind === "obstacle"
+      ? ["jump", "dash", "fall", "power", "cheer"]
+      : beat.kind === "journey"
+        ? ["run", "jump", "dash", "walk"]
+        : beat.hero;
+  } else if (genre === "gentle") {
+    heroChoices = beat.kind === "obstacle" || beat.kind === "climax"
+      ? ["run", "power", "block", "cheer"]
+      : beat.kind === "journey"
+        ? ["walk", "run", "interact"]
+        : beat.hero;
+  }
+  const filteredHero = heroChoices.filter((a) => a !== previousHeroAction);
+  const heroAction = pick(rng, filteredHero.length > 0 ? filteredHero : heroChoices);
+
+  const actors: SceneActor[] = cast.map((c, i) => {
+    const slot = slots[i] ?? "center";
+    const rel = SLOT_X[slot] - 0.5;
+    const facing: "left" | "right" = rel < 0 ? "right" : rel > 0 ? "left" : sceneIndex % 2 === 0 ? "right" : "left";
+    let action: AnimAction;
+    if (c.role === "hero") {
+      action = heroAction;
+    } else {
+      const otherPool = beat.others.filter((a) => a !== heroAction);
+      const roleBias: AnimAction[] =
+        c.role === "rival" && (genre === "fight" || beat.kind === "confront" || beat.kind === "obstacle")
+          ? ["block", "strike", "power", "run"]
+          : c.role === "ally" && beat.kind === "journey"
+            ? ["run", "dash", "walk", "jump"]
+            : [];
+      const pool = roleBias.length > 0 ? [...roleBias, ...otherPool] : otherPool.length > 0 ? otherPool : beat.others;
+      action = pick(rng, pool);
+    }
+    return { char: i, action, slot, facing };
+  });
+
+  // Every scene has at least one moving character, never a still group.
+  if (actors.every((a) => a === undefined || a.action === "idle" || a.action === "talk")) {
+    const hero = actors.find((a) => cast[a.char]?.role === "hero") ?? actors[0];
+    if (hero) hero.action = sceneIndex % 2 === 0 ? "walk" : "point";
+  }
+  return { actors, heroAction };
 }
 
 function buildLines(
-  beat: number,
+  beat: BeatSpec,
   cast: CharacterSpec[],
   actors: SceneActor[],
-  genre: GenreKey,
+  facts: Facts,
   duration: SceneDuration,
+  sceneIndex: number,
+  usedLines: Set<string>,
+  rng: () => number,
 ): DialogueLine[] {
-  const bank = DIALOGUE[genre][beat] ?? DIALOGUE.adventure[0];
+  const bank = LINE_TEMPLATES[beat.kind] ?? LINE_TEMPLATES.setup;
   const count = duration >= 12 ? 4 : duration >= 8 ? 3 : 1;
-  const inShot = new Set(actors.map((a) => a.char));
-  const used: number[] = [];
+  const inShot = actors.map((a) => a.char);
+  const usedSpeakers: number[] = [];
   const lines: DialogueLine[] = [];
   const slot = (duration - 0.9) / count;
+  const candidates = shuffle(rng, bank);
+
   for (let i = 0; i < count; i += 1) {
-    const seed = bank[i % bank.length];
-    let speaker = seed.role === "any" ? -1 : roleIndex(cast, seed.role);
-    if (speaker < 0 || !inShot.has(speaker)) {
-      const candidates = actors.map((a) => a.char).filter((c) => c !== used[used.length - 1]);
-      speaker = candidates.length > 0 ? candidates[(i - 1 + candidates.length) % candidates.length] : actors[0]?.char ?? 0;
+    let chosen: { speaker: number; text: string } | null = null;
+    for (let attempt = 0; attempt < candidates.length && !chosen; attempt += 1) {
+      const seed = candidates[(i + attempt) % candidates.length];
+      const text = resolveText(seed.text, cast, facts, sceneIndex + i).slice(0, 110);
+      const key = text.toLowerCase();
+      if (usedLines.has(key)) continue;
+      let speaker = seed.role === "any" ? -1 : roleIndex(cast, seed.role);
+      if (speaker < 0 || !inShot.includes(speaker)) {
+        const speakerChoices = inShot.filter((c) => c !== usedSpeakers[usedSpeakers.length - 1]);
+        speaker = speakerChoices.length > 0
+          ? speakerChoices[(i + sceneIndex + attempt) % speakerChoices.length]
+          : inShot[0] ?? 0;
+      }
+      if (speaker === usedSpeakers[usedSpeakers.length - 1] && inShot.length > 1) {
+        const alt = inShot.find((c) => c !== speaker && !usedSpeakers.includes(c)) ?? inShot.find((c) => c !== speaker);
+        if (alt !== undefined) speaker = alt;
+      }
+      chosen = { speaker, text };
+      usedLines.add(key);
     }
-    if (speaker === used[used.length - 1] && actors.length > 1) {
-      const alt = actors.map((a) => a.char).find((c) => c !== speaker && inShot.has(c));
-      if (alt !== undefined) speaker = alt;
-    }
-    used.push(speaker);
-    const text = resolvePlaceholders(seed.text, cast);
-    const words = text.split(/\s+/).filter(Boolean).length;
+    if (!chosen) continue;
+    usedSpeakers.push(chosen.speaker);
+    const words = chosen.text.split(/\s+/).filter(Boolean).length;
     const start = Number((0.55 + i * slot).toFixed(2));
     const windowEnd = Math.min(duration - 0.35, 0.55 + i * slot + slot * 0.9);
     const speech = Math.min(windowEnd - start, 0.38 + words * 0.33);
-    lines.push({ char: speaker, text, start, end: Number((start + Math.max(0.55, speech)).toFixed(2)) });
+    lines.push({
+      char: chosen.speaker,
+      text: chosen.text,
+      start,
+      end: Number((start + Math.max(0.55, speech)).toFixed(2)),
+    });
   }
   return lines;
 }
 
-const ENV_LABEL: Record<EnvironmentKey, string> = {
-  stormCity: "storm-lit city avenue",
-  neonStreet: "neon street with glowing signs",
-  snowVillage: "snowy mountain village",
-  fireValley: "volcanic valley with a lava river",
-  sakuraSchool: "cherry blossom schoolyard",
-  moonRooftop: "moonlit rooftop above the city",
-  skyHarbor: "sky harbor with a runway and planes",
-  forest: "deep forest path with glowing mushrooms",
-  spaceStation: "space station deck above a ringed planet",
-  desertRuins: "desert ruins with tall obelisks",
-  trainingDojo: "mountain dojo courtyard with lanterns",
-  meadowHill: "green meadow hills with a windmill",
-  bridge: "suspension bridge over a river city",
-};
+function fillTitle(template: string, facts: Facts, cast: CharacterSpec[]): string {
+  const names: Record<string, string> = {};
+  for (const c of cast) names[c.role] = c.name;
+  return template
+    .replace(/\{obj\}/g, titleCase(facts.object))
+    .replace(/\{place\}/g, ENV_TITLE[facts.env])
+    .replace(/\{goal\}/g, cap(facts.goal))
+    .replace(/\{hero\}/g, names.hero ?? "Hero")
+    .slice(0, 70);
+}
 
-function buildPlan(idea: string, durations: SceneDuration[]): FilmPlan {
-  const theme = pickTheme(idea);
+function buildPlan(idea: string, durations: SceneDuration[], variation: number): FilmPlan {
+  // A fresh seed per plan request means a new prompt (or a Regenerate press) never reuses the last story.
+  const nonce = `${Date.now()}|${Math.random()}|${variation}`;
+  const seedText = `${idea}|${durations.join(",")}|${nonce}`;
+  const baseHash = hashString(seedText);
+  const rng = makeRng(baseHash);
+
   const style = pickStyle(idea);
   const genre = pickGenre(idea);
-  const mainPalette = PALETTES[theme.palette];
-  const picks = ARC_PICKS[durations.length] ?? ARC_PICKS[10];
+  const envRank = rankEnvironments(idea, rng);
+  const facts = analyzePrompt(idea, rng, envRank);
+  const explicitNames = extractNames(idea);
+  const primaryPalette = pickPalette(idea, facts.env, rng);
+  const weatherKey = pickWeather(idea, facts.env);
   const snippet = shortIdea(idea, 12);
-  const cast = buildCast(idea, theme, style, durations.reduce((sum, d) => sum + d, 0));
-  const baseSeed = hashString(`${idea}|${durations.join(",")}|${style}`);
+  const totalSeconds = durations.reduce((sum, d) => sum + d, 0);
+  const cast = buildCast(idea, facts, style, totalSeconds, genre, rng, explicitNames);
+  const beats = beatSequence(durations.length, genre, rng);
+
   const usedEnvironments = new Set<EnvironmentKey>();
+  const usedTitles = new Set<string>();
+  const usedLines = new Set<string>();
+  const sceneSeeds = new Set<number>();
+  let previousHeroAction: AnimAction | null = null;
 
   const scenes: FilmScene[] = durations.map((duration, index) => {
-    const beat = picks[index] ?? 0;
-    const spec = ARC[beat] ?? ARC[0];
-    const paletteKey: PaletteKey = spec.finalPalette ? "goldDawn" : theme.palette;
-    const palette = PALETTES[paletteKey];
-    let weather: WeatherKey = theme.weather;
-    let weatherAmount = theme.heavyAmount * 0.82;
-    if (spec.weatherLevel === "calm") {
-      weather = theme.calmWeather;
-      weatherAmount = theme.calmAmount;
-    } else if (spec.weatherLevel === "light") {
-      weatherAmount = theme.lightAmount;
-    } else if (spec.weatherLevel === "heavy") {
-      weatherAmount = theme.heavyAmount * 1.12;
-    }
+    const beatKind = beats[index] ?? (index === durations.length - 1 ? "finale" : "journey");
+    const beat = BEATS[beatKind];
 
-    const actors = composeActors(spec, cast, genre, index);
-    const lines = buildLines(beat, cast, actors, genre, duration);
-    const dialogue = lines.map((line) => `${cast[line.char]?.name ?? "Lead"}: ${line.text}`).join(" ");
-    let environment: EnvironmentKey = spec.finalPalette ? "meadowHill" : theme.envs[beat] ?? theme.envs[0];
-    if (usedEnvironments.has(environment)) {
-      environment = theme.envs.find((e) => !usedEnvironments.has(e)) ?? (environment === "bridge" ? "moonRooftop" : "bridge");
-    }
+    // Each scene gets its own environment, starting with the place named in the prompt.
+    let environment = envRank.find((env) => !usedEnvironments.has(env)) ?? envRank[index % envRank.length];
     usedEnvironments.add(environment);
+
+    const paletteKey: PaletteKey =
+      beatKind === "dawn" || beatKind === "finale" ? "goldDawn" : index > 0 && index % 4 === 3 ? ENV_PALETTE[environment] ?? primaryPalette : primaryPalette;
+    const palette = PALETTES[paletteKey];
+
+    const weather: WeatherKey = beat.weather === "calm" ? (weatherKey === "rain" || weatherKey === "snow" ? weatherKey : "clear") : weatherKey;
+    const baseAmount = weather === "clear" ? 0 : weatherKey === "rain" ? 1.0 : weatherKey === "snow" ? 1.05 : 0.85;
+    const weatherAmount = beat.weather === "calm" ? (weatherKey === "clear" ? 0 : 0.35) : beat.weather === "light" ? baseAmount * 0.55 : beat.weather === "heavy" ? Math.min(1.35, baseAmount * 1.15) : baseAmount * 0.85;
+
+    const shotKey = pick(rng, beat.shots);
+    const cameraKey = pick(rng, beat.cameras);
+    const transition = index === 0 ? "fade" : pick(rng, beat.transitions);
+    const { actors, heroAction } = composeActors(beat, cast, genre, index, previousHeroAction, rng);
+    previousHeroAction = heroAction;
+    const lines = buildLines(beat, cast, actors, facts, duration, index, usedLines, rng);
+    const dialogue = lines.map((line) => `${cast[line.char]?.name ?? "Lead"}: ${line.text}`).join(" ");
+
+    let title = fillTitle(pick(rng, beat.title), facts, cast);
+    if (usedTitles.has(title.toLowerCase())) title = `${title} ${index + 1}`;
+    usedTitles.add(title.toLowerCase());
+
     const castNames = actors
       .map((a) => `${cast[a.char]?.name ?? "Lead"} (${cast[a.char]?.role ?? "cast"}, ${a.action})`)
       .join(", ");
+    const soundDesign = pick(rng, beat.sounds);
+    const shotType = SHOT_LABEL[shotKey];
+    const cameraMove = CAMERA_LABEL[cameraKey];
 
-    const keyframePrompt = `2D ${STYLE_LABEL[style].toLowerCase()} animation keyframe, ${spec.shotType.toLowerCase()}. ${spec.role} Painted background: ${ENV_LABEL[environment]}, ${palette.description}. Weather: ${weatherText(weather, weatherAmount)}. Characters: ${castNames}. Script: ${dialogue}`.slice(0, 390);
-    const motionPrompt = `${spec.cameraMove} across the painted ${ENV_LABEL[environment]} while ${castNames || "the cast"} animates, speaks and reacts as ${weatherText(weather, weatherAmount)} moves through the scene. Hold the emotion of "${spec.title}". Story: "${snippet}".`.slice(0, 390);
+    const keyframePrompt = `2D ${STYLE_LABEL[style].toLowerCase()} animation keyframe, ${shotType.toLowerCase()}${index % 2 === 1 ? ", mirrored camera angle" : ""}. ${beat.role} Painted background: ${ENV_LABEL[environment]}, ${palette.description}. Weather: ${weatherText(weather, weatherAmount)}. Characters: ${castNames}. Script: ${dialogue}`.slice(0, 390);
+    const motionPrompt = `${cameraMove} across the painted ${ENV_LABEL[environment]} while ${castNames || "the cast"} animates, speaks and reacts as ${weatherText(weather, weatherAmount)} moves through the scene. Hold the emotion of "${title}". Story: "${snippet}".`.slice(0, 390);
+
+    let seed = (baseHash + index * 131 + beatKind.length * 977 + environment.length * 43 + Math.floor(rng() * 900000)) % 1000000;
+    while (sceneSeeds.has(seed)) seed = (seed + 7919) % 1000000;
+    sceneSeeds.add(seed);
 
     return {
       id: index + 1,
       duration,
-      title: spec.title,
-      storyBeat: `${spec.role} In your story: ${snippet}.`.slice(0, 390),
-      shotType: spec.shotType,
-      cameraMove: spec.cameraMove,
+      title,
+      storyBeat: `${beat.role} In your story: ${snippet}.`.slice(0, 390),
+      shotType,
+      cameraMove,
       keyframePrompt,
       motionPrompt,
       dialogue,
       lines,
       environment,
-      soundDesign: spec.soundDesign,
-      shotKey: spec.shotKey,
-      cameraKey: spec.cameraKey,
+      soundDesign,
+      shotKey,
+      cameraKey,
       palette: paletteKey,
       weather,
       weatherAmount: Number(weatherAmount.toFixed(2)),
-      speedLines: Boolean(spec.speedLines),
-      mirror: Boolean(spec.mirror),
+      speedLines: Boolean(beat.speedLines),
+      mirror: index % 2 === 1,
       actors,
-      transition: index === 0 ? "fade" : spec.transition,
-      seed: baseSeed + index * 131 + beat * 977 + environment.length * 43,
+      transition,
+      seed,
     };
   });
 
@@ -1054,12 +1297,13 @@ function buildPlan(idea: string, durations: SceneDuration[]): FilmPlan {
     )
     .join("; ");
 
+  const mainPalette = PALETTES[primaryPalette];
   return {
-    title: theme.title,
+    title: facts.title,
     logline: idea.length > 300 ? `${idea.slice(0, 297)}…` : idea,
-    styleBible: `${STYLE_LABEL[style]} look with clean outlines, cel shading and painted light. ${mainPalette.description}; the final shots turn toward ${PALETTES.goldDawn.description}. Every scene paints its own background from scratch, then the local 2D rig animates the cast on top with timed dialogue, voices and sound effects.`,
+    styleBible: `${STYLE_LABEL[style]} look with clean outlines, cel shading and painted light. ${mainPalette.description}; the final shots turn toward ${PALETTES.goldDawn.description}. Every scene paints its own background from scratch, then the local 2D rig animates the cast on top with timed dialogue, voices and sound effects. Story focus: ${facts.goal}.`,
     characterSheet: `Cast locked (${cast.length} characters): ${castLine}. Colors, hair, outfit, voice and build stay identical in every shot.`,
-    mood: theme.palette,
+    mood: primaryPalette,
     style,
     genre: GENRE_LABEL[genre],
     cast,
@@ -1067,14 +1311,21 @@ function buildPlan(idea: string, durations: SceneDuration[]): FilmPlan {
   };
 }
 
+/**
+ * Local director brain. Reads the story idea, then writes a new title, cast,
+ * scene sequence, environments, camera moves, actions, dialogue and
+ * transitions for this request. No external model is called.
+ */
 export async function createFilmPlan(input: {
   prompt: string;
   duration: number;
+  variation?: number;
 }): Promise<PlanResponse> {
   const durations = sceneDurations(input.duration);
   const idea = input.prompt.replace(/\s+/g, " ").trim();
+  const variation = typeof input.variation === "number" && Number.isFinite(input.variation) ? Math.floor(input.variation) : 0;
   return {
-    plan: buildPlan(idea, durations),
+    plan: buildPlan(idea, durations, variation),
     source: "local",
     totalSeconds: input.duration,
   };

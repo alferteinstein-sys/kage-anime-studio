@@ -201,7 +201,7 @@ function computePose(action: AnimAction, t: number, duration: number, phase: num
         p.kneeB = 0.9 * k + 0.05;
         p.armA = [-0.9 * k, 0.3];
         p.armB = [-1.0 * k, 0.25];
-        p.expr = "determined";
+        p.expr = k > 0.6 ? "surprised" : "determined";
       } else if (u < 0.74) {
         const a = (u - 0.16) / 0.58;
         const up = Math.sin(Math.PI * a);
@@ -528,7 +528,6 @@ function hairFrontMarkup(hairStyle: HairStyle, r: number, color: string, ink: st
   } else {
     d = `M ${n(-1.02 * r)} ${n(-0.1 * r)} Q ${n(-1.14 * r)} ${n(-0.98 * r)} ${n(-0.1 * r)} ${n(-1.1 * r)} Q ${n(1.06 * r)} ${n(-1.14 * r)} ${n(1.04 * r)} ${n(-0.16 * r)} L ${n(0.74 * r)} ${n(-0.42 * r)} L ${n(0.56 * r)} ${n(-0.14 * r)} L ${n(0.34 * r)} ${n(-0.5 * r)} L ${n(0.08 * r)} ${n(-0.16 * r)} L ${n(-0.2 * r)} ${n(-0.5 * r)} L ${n(-0.46 * r)} ${n(-0.2 * r)} L ${n(-0.7 * r)} ${n(-0.46 * r)} Z`;
   }
-
   let out = `<path d="${d}" fill="${color}" stroke="${ink}" stroke-width="${sw}" stroke-linejoin="round"/>`;
   out += `<path d="M ${n(-0.62 * r)} ${n(-0.72 * r)} Q ${n(0.05 * r)} ${n(-0.98 * r)} ${n(0.72 * r)} ${n(-0.64 * r)}" fill="none" stroke="${highlight}" stroke-width="${n(0.055 * r)}" stroke-linecap="round" opacity=".38"/>`;
   if (hairStyle === "long") {
@@ -1056,5 +1055,10 @@ export function rigFrameSvg(o: RigFrameOptions): string {
     );
   });
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${defs}${groups.join("")}</svg>`;
+  const inner = groups.join("");
+  // A mirrored setup flips the whole acting layer, giving a fresh reverse angle without redrawing the cast.
+  const frame = scene.mirror
+    ? `<g transform="translate(${width} 0) scale(-1 1)">${inner}</g>`
+    : inner;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${defs}${frame}</svg>`;
 }

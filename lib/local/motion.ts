@@ -464,9 +464,12 @@ export async function renderLocalClip(input: RenderClipInput): Promise<RenderedC
       current = "[cam]";
     }
 
-    // Grade after compositing so the cast, rain and backdrop share one look.
+    // Grade after compositing so the cast, rain and backdrop share one look. The scene palette sets the color grade.
+    const scenePalette = PALETTES[scene.palette] ?? PALETTES.moonBlue;
+    // ffmpeg eq uses 0 as neutral brightness, so shift the palette value (near 1.0) into a small offset.
+    const brightnessOffset = Math.max(-0.1, Math.min(0.1, scenePalette.brightness - 1));
     graph +=
-      `;${current}eq=contrast=1.05:saturation=1.08,vignette=angle=PI/4.8,` +
+      `;${current}eq=contrast=${scenePalette.contrast.toFixed(3)}:saturation=${scenePalette.saturation.toFixed(3)}:brightness=${brightnessOffset.toFixed(3)},vignette=angle=PI/4.8,` +
       `unsharp=5:5:0.4:3:3:0,noise=alls=3:allf=t+u[graded]`;
     current = "[graded]";
 

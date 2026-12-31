@@ -19,10 +19,12 @@ export type JobShotStatus = "queued" | "keyframe" | "rendering" | "done" | "erro
 export interface JobShot {
   id: number;
   status: JobShotStatus;
+  /** 0..100 for this shot. The keyframe step fills 0..15, the clip fills 15..100. */
   progress: number;
   stage?: string;
   error?: string;
   clipId?: string;
+  /** True once the keyframe image is saved on disk. */
   keyframe: boolean;
   attempts: number;
 }
@@ -56,6 +58,7 @@ interface JobsRuntime {
   loaded: boolean;
   pumpScheduled: boolean;
   jobs: Map<string, Job>;
+  /** In-flight shot and stitch tasks, keyed by "jobId:shotIndex" or "jobId:stitch". */
   active: Map<string, Promise<void>>;
   controllers: Map<string, AbortController>;
   persistTimer: Map<string, NodeJS.Timeout>;
@@ -64,7 +67,7 @@ interface JobsRuntime {
 
 const JOB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UNFINISHED: JobStatus[] = ["queued", "running", "stitching", "error", "cancelled"];
-
+/** How long a single shot may run before the queue stops it, so one stuck shot never blocks the rest. */
 function shotTimeoutMs(scene: FilmScene, quality: Quality): number {
   const factor = quality === "cinematic" ? 16 : 9;
   return Math.max(150_000, Math.round((scene.duration + 1.5) * factor * 1000 + 90_000));
@@ -90,6 +93,7 @@ const jobsDir = () => path.join(process.cwd(), ".data", "jobs");
 const clipsDir = () => path.join(process.cwd(), ".data", "clips");
 const jobFile = (id: string) => path.join(jobsDir(), `${id}.json`);
 const jobRefFile = (id: string) => path.join(jobsDir(), `${id}.ref.jpg`);
+/** Path of a shot keyframe image (used by the jobs API to show thumbnails). */
 export const jobKeyframePath = (id: string, shotId: number) => path.join(jobsDir(), `${id}.kf-${shotId}.jpg`);
 
 function clean(value: unknown, max: number): string {
@@ -102,6 +106,7 @@ function errorText(error: unknown, fallback: string): string {
   return fallback;
 }
 
+/** Saves a job record to disk. Writes are chained so two saves never race each other. */
 function persist(job: Job): void {
   const rt = runtime();
   job.updatedAt = new Date().toISOString();
@@ -119,6 +124,7 @@ function persist(job: Job): void {
     });
 }
 
+/** Progress ticks are saved at most about twice a second; the full state is saved at every step. */
 function persistSoon(job: Job): void {
   const rt = runtime();
   if (rt.persistTimer.has(job.id)) return;
@@ -138,6 +144,10 @@ function schedulePump(): void {
   timer.unref?.();
 }
 
+/**
+ * Loads saved jobs once per server process. Jobs that were mid-render when the
+ * server stopped are put back in the queue, so nothing stays stuck after a restart.
+ */
 export function ensureJobs(): void {
   const rt = runtime();
   if (rt.loaded) return;
@@ -190,6 +200,7 @@ function nextQueuedShot(): { job: Job; index: number } | null {
   return null;
 }
 
+/** Works out the next state of a job once no task for it is running. */
 function settleJob(job: Job): void {
   const rt = runtime();
   if ([...rt.active.keys()].some((key) => key.startsWith(`${job.id}:`))) return;
@@ -291,6 +302,7 @@ function launchShot(job: Job, index: number): void {
     } catch (error) {
       const reason = controller.signal.aborted ? controller.signal.reason : null;
       if (job.status === "cancelled") {
+        // The owner stopped the render: the shot goes back in the queue so it can continue later.
         shot.status = "queued";
         shot.progress = 0;
         shot.stage = undefined;
@@ -327,6 +339,13 @@ function launchStitch(job: Job): void {
 
   const task = (async () => {
     try {
+      // The final cut must contain every planned scene, in order, all fully rendered.
+      if (
+        job.shots.length !== job.plan.scenes.length ||
+        job.shots.some((shot) => shot.status !== "done" || !shot.clipId)
+      ) {
+        throw new AppError(409, "Some shots are not rendered yet. Retry the failed shots, then join the film again.");
+      }
       const totalSeconds = job.plan.scenes.reduce((sum, scene) => sum + scene.duration, 0);
       const result = await stitchClips({
         videoIds: job.shots.map((shot) => shot.clipId as string),
@@ -352,6 +371,10 @@ function launchStitch(job: Job): void {
           cast: job.plan.cast.map((member) => ({ name: member.name, role: member.role, voice: member.voice })),
         },
       });
+      const expectedScenes = job.plan.scenes.length;
+      if (!Array.isArray(result.scenes) || result.scenes.length !== expectedScenes) {
+        throw new AppError(500, `The final film has ${result.scenes?.length ?? 0} scenes but ${expectedScenes} were planned. Press Join final cut to try again.`);
+      }
       job.renderId = result.id;
       job.finalVideo = {
         id: result.id,
@@ -378,6 +401,7 @@ function launchStitch(job: Job): void {
   rt.active.set(key, task);
 }
 
+/** Starts queued shots and stitches while there is a free render slot. Safe to call at any time. */
 function pump(): void {
   const rt = runtime();
   rt.pumpScheduled = false;
@@ -414,6 +438,7 @@ function findJob(id: string): Job {
   return job;
 }
 
+/** Keeps the jobs folder small: old finished jobs are removed first. */
 function pruneJobs(): void {
   try {
     const rt = runtime();
@@ -439,6 +464,7 @@ export interface CreateJobInput {
   reference: Buffer;
 }
 
+/** Validates a plan from the browser and queues it for the local render worker. */
 export async function createJob(input: CreateJobInput): Promise<Job> {
   ensureJobs();
   if (input.aspect !== "16:9" && input.aspect !== "9:16") {
@@ -511,6 +537,7 @@ export async function createJob(input: CreateJobInput): Promise<Job> {
   return job;
 }
 
+/** Unfinished jobs from the last day, newest first. The studio resumes the newest one. */
 export function listJobs(): Job[] {
   ensureJobs();
   const cutoff = Date.now() - 24 * 60 * 60 * 1000;
@@ -524,6 +551,7 @@ export function getJob(id: string): Job {
   return findJob(id);
 }
 
+/** Puts failed or stopped shots back in the queue (or starts the final join). */
 export function retryJob(id: string): Job {
   const job = findJob(id);
   if (job.status === "done") return job;
@@ -552,6 +580,7 @@ export function retryJob(id: string): Job {
   return job;
 }
 
+/** Stops a running job. Finished shots stay, and the rest goes back in the queue. */
 export function cancelJob(id: string): Job {
   const rt = runtime();
   const job = findJob(id);
@@ -571,6 +600,7 @@ export function cancelJob(id: string): Job {
   return job;
 }
 
+/** Removes all saved job files for a film (used when the studio starts a fresh plan). */
 export async function clearFinishedJobs(): Promise<void> {
   ensureJobs();
   const rt = runtime();

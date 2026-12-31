@@ -174,18 +174,6 @@ function sceneStatusFromShot(status: JobShotView["status"]): SceneStatus {
   }
 }
 
-/** "Regenerate" nudges every scene seed so the same plan gets a fresh take. */
-function varyPlan(plan: FilmPlan, variation: number): FilmPlan {
-  if (variation <= 0) return plan;
-  return {
-    ...plan,
-    scenes: plan.scenes.map((scene) => ({
-      ...scene,
-      seed: ((scene.seed || scene.id * 7919) + variation * 7919) % 1000000,
-    })),
-  };
-}
-
 const ACTION_LABEL: Record<string, string> = {
   idle: "Standing",
   walk: "Walking",
@@ -298,7 +286,6 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
     }
     const timer = window.setTimeout(() => {
       cleanup();
-
       resolve();
     }, ms);
     const onAbort = () => {
@@ -345,6 +332,8 @@ export default function Studio() {
   const jobIdRef = useRef<string | null>(null);
   const runIdRef = useRef(0);
   const variationRef = useRef(0);
+  const planPromptRef = useRef<string>("");
+  const planDurationRef = useRef<number>(0);
   const runAbortRef = useRef<AbortController | null>(null);
   const generatedUrlsRef = useRef<Set<string>>(new Set());
   const uploadedRefUrlRef = useRef<string | null>(null);
@@ -510,6 +499,11 @@ export default function Studio() {
     setError(null);
     setPlanError(null);
     setActionError(null);
+    // A new plan must never be taken over by an old job that is still resuming or polling.
+    runIdRef.current += 1;
+    runAbortRef.current?.abort();
+    jobIdRef.current = null;
+    lastAppliedJobRef.current = null;
     setPhase("planning");
 
     // The plan step always ends: it returns a plan, an error, or a timeout.
@@ -558,6 +552,8 @@ export default function Studio() {
       scenesRef.current = nextScenes;
       setScenes(nextScenes);
       setPlan(data.plan);
+      planPromptRef.current = trimmed;
+      planDurationRef.current = duration;
       setFinalVideo(null);
       setFocusedSceneId(null);
       setNotice(null);
@@ -591,6 +587,7 @@ export default function Studio() {
     const snapshot = JSON.stringify(job);
     if (lastAppliedJobRef.current === snapshot) return;
     lastAppliedJobRef.current = snapshot;
+    if (job.status !== "done") setFinalVideo(null);
     const livePlan = job.plan;
     const next: SceneState[] = livePlan.scenes.map((scene, index) => {
       const shot = job.shots[index];
@@ -614,14 +611,19 @@ export default function Studio() {
     setPlanError(null);
 
     if (job.status === "queued" || job.status === "running") {
+      setActionError(null);
       setPhase("generating");
       return;
     }
     if (job.status === "stitching") {
+      setActionError(null);
       setPhase("stitching");
       return;
     }
     if (job.status === "done" && job.finalVideo) {
+      setError(null);
+      setActionError(null);
+      setNotice(null);
       setFinalVideo({
         id: job.finalVideo.id,
         url: job.finalVideo.url,
@@ -700,9 +702,9 @@ export default function Studio() {
   /** Sends the plan to the server queue. The server worker starts rendering on its own. */
   async function startJob(regenerate = false) {
     if (!plan) return;
-    if (regenerate) variationRef.current += 1;
     const runId = beginRun();
     jobIdRef.current = null;
+    lastAppliedJobRef.current = null;
     setError(null);
     setActionError(null);
     setNotice(null);
@@ -711,6 +713,45 @@ export default function Studio() {
     setIsPlaying(false);
     setCurrentTime(0);
     setPhase("generating");
+
+    let activePlan = plan;
+    const promptChanged = planPromptRef.current !== prompt.trim() || planDurationRef.current !== duration;
+    // Regenerate, or an edited prompt/duration, always asks the director brain for a brand new story first.
+    if (regenerate || promptChanged) {
+      if (regenerate) variationRef.current += 1;
+      try {
+        const planResponse = await fetch("/api/plan", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            prompt: prompt.trim(),
+            duration,
+            variation: variationRef.current + Date.now(),
+          }),
+          cache: "no-store",
+          signal: runAbortRef.current?.signal,
+        });
+        if (!planResponse.ok) throw new Error(await readError(planResponse));
+        const planData = (await planResponse.json().catch(() => null)) as PlanResponse | null;
+        if (!planData || !planData.plan || !Array.isArray(planData.plan.scenes) || planData.plan.scenes.length === 0) {
+          throw new Error("The director brain sent an empty plan. Press the button to try again.");
+        }
+        activePlan = planData.plan;
+        planPromptRef.current = prompt.trim();
+        planDurationRef.current = duration;
+        const freshScenes: SceneState[] = planData.plan.scenes.map((scene) => ({ ...scene, status: "idle" }));
+        scenesRef.current = freshScenes;
+        setScenes(freshScenes);
+        setPlan(planData.plan);
+        setFinalVideo(null);
+      } catch (caught) {
+        if (runIdRef.current !== runId || runAbortRef.current?.signal.aborted) return;
+        setActionError(errorMessage(caught));
+        setPhase("planned");
+        return;
+      }
+      if (runIdRef.current !== runId) return;
+    }
 
     let refFile: File;
     try {
@@ -724,7 +765,7 @@ export default function Studio() {
     }
     if (runIdRef.current !== runId) return;
 
-    const jobPlan = varyPlan(plan, variationRef.current);
+    const jobPlan = activePlan;
     // Show the storyboard right away; the first poll replaces it with the server's real state.
     const queuedView: SceneState[] = jobPlan.scenes.map((scene) => ({
       ...scene,
@@ -825,7 +866,9 @@ export default function Studio() {
       const response = await fetch("/api/jobs", { cache: "no-store" });
       if (!response.ok) return;
       const data = (await response.json()) as { jobs?: JobView[] };
-      const job = data.jobs && data.jobs.length > 0 ? data.jobs[0] : null;
+      // Only a render that is still active can be resumed. Old failed or cancelled jobs must never appear as a new result.
+      const job =
+        data.jobs?.find((item) => item.status === "queued" || item.status === "running" || item.status === "stitching") ?? null;
       if (!job) return;
       if (jobIdRef.current !== null || runIdRef.current !== 0) return;
       const runId = beginRun();
@@ -926,6 +969,8 @@ export default function Studio() {
     setCurrentTime(0);
     setVideoDuration(0);
     variationRef.current = 0;
+    planPromptRef.current = "";
+    planDurationRef.current = 0;
     setPhase("idle");
     setReference(INITIAL_REFERENCE);
     window.scrollTo({ top: 0, behavior: "auto" });

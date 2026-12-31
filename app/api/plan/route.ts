@@ -14,6 +14,8 @@ export async function POST(request: NextRequest) {
 
     const prompt = typeof body?.prompt === "string" ? body.prompt.trim() : "";
     const duration = body?.duration;
+    const variationRaw = (body as { variation?: unknown } | null)?.variation;
+    const variation = typeof variationRaw === "number" && Number.isFinite(variationRaw) ? Math.floor(variationRaw) : 0;
 
     if (prompt.length < 8) {
       throw new AppError(400, "Describe your story in at least 8 characters.");
@@ -25,7 +27,7 @@ export async function POST(request: NextRequest) {
       throw new AppError(400, "Choose a length from 8 to 120 seconds in steps of 4.");
     }
 
-    const result = await createFilmPlan({ prompt, duration });
+    const result = await createFilmPlan({ prompt, duration, variation });
     return NextResponse.json(result);
   } catch (error) {
     return errorResponse(error);
