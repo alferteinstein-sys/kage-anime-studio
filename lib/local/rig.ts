@@ -388,6 +388,18 @@ function computePose(action: AnimAction, t: number, duration: number, phase: num
   return p;
 }
 
+/** Extra expression marks drawn outside the head group (shock drop and burst lines). */
+function expressionMark(expr: Expr, r: number, t: number, ink: string, accent: string): string {
+  if (expr !== "surprised") return "";
+  const dy = Math.sin(t * 6) * 0.05 * r;
+  return (
+    `<path d="M ${n(1.02 * r)} ${n(-1.1 * r + dy)} q ${n(0.2 * r)} ${n(0.34 * r)} 0 ${n(0.44 * r)} q ${n(-0.2 * r)} ${n(-0.1 * r)} 0 ${n(-0.44 * r)} Z" fill="${accent}" stroke="${ink}" stroke-width="${n(0.03 * r)}"/>` +
+    `<line x1="${n(-1.02 * r)} ${n(-1.22 * r + dy)}" x2="${n(-1.16 * r)} ${n(-1.42 * r + dy)}" stroke="${accent}" stroke-width="${n(0.07 * r)}" stroke-linecap="round"/>` +
+    `<line x1="${n(-0.8 * r)} ${n(-1.42 * r + dy)}" x2="${n(-0.76 * r)} ${n(-1.66 * r + dy)}" stroke="${accent}" stroke-width="${n(0.07 * r)}" stroke-linecap="round"/>` +
+    `<line x1="${n(0.86 * r)} ${n(-1.3 * r + dy)}" x2="${n(1.06 * r)} ${n(-1.5 * r + dy)}" stroke="${accent}" stroke-width="${n(0.07 * r)}" stroke-linecap="round"/>`
+  );
+}
+
 /* ---------- drawing helpers (all coordinates in character-height units) ---------- */
 
 function line(p: Pt, q: Pt, w: number, color: string, opacity = 1): string {
@@ -436,11 +448,16 @@ function faceMarkup(
       return `<path d="M ${n(x - k)} ${n(ey - k)} L ${n(x + k)} ${n(ey + k)} M ${n(x + k)} ${n(ey - k)} L ${n(x - k)} ${n(ey + k)}" fill="none" stroke="${INK}" stroke-width="${n(0.055 * r)}" stroke-linecap="round"/>`;
     }
     const big = expr === "surprised" ? 1.15 : expr === "angry" ? 0.92 : 1;
+    const irx = rx * scale * big;
+    const iry = ry * big;
     return (
-      `<ellipse cx="${n(x)}" cy="${n(ey)}" rx="${n(rx * scale * big)}" ry="${n(ry * big)}" fill="${spec.eye}" stroke="${INK}" stroke-width="${n(0.02 * r)}"/>` +
-      `<ellipse cx="${n(x)}" cy="${n(ey + ry * 0.06)}" rx="${n(rx * 0.5 * scale)}" ry="${n(ry * 0.6)}" fill="${INK}"/>` +
-      `<circle cx="${n(x + rx * 0.28)}" cy="${n(ey - ry * 0.38)}" r="${n(rx * 0.3)}" fill="#ffffff" fill-opacity=".92"/>` +
-      `<circle cx="${n(x - rx * 0.18)}" cy="${n(ey + ry * 0.12)}" r="${n(rx * 0.12)}" fill="#ffffff" fill-opacity=".55"/>`
+      `<ellipse cx="${n(x)}" cy="${n(ey)}" rx="${n(irx)}" ry="${n(iry)}" fill="${spec.eye}" stroke="${INK}" stroke-width="${n(0.02 * r)}"/>` +
+      `<ellipse cx="${n(x)}" cy="${n(ey + iry * 0.42)}" rx="${n(irx * 0.52)}" ry="${n(iry * 0.34)}" fill="${shade(spec.eye, 1.5)}" fill-opacity=".8"/>` +
+      `<ellipse cx="${n(x)}" cy="${n(ey + iry * 0.08)}" rx="${n(irx * 0.48)}" ry="${n(iry * 0.62)}" fill="${INK}"/>` +
+      `<circle cx="${n(x + irx * 0.3)}" cy="${n(ey - iry * 0.4)}" r="${n(irx * 0.3)}" fill="#ffffff" fill-opacity=".94"/>` +
+      `<circle cx="${n(x - irx * 0.2)}" cy="${n(ey + iry * 0.12)}" r="${n(irx * 0.13)}" fill="#ffffff" fill-opacity=".6"/>` +
+      // Crisp upper lash line makes the anime eye shape read clearly.
+      `<path d="M ${n(x - irx * 1.12)} ${n(ey - iry * 0.68)} Q ${n(x)} ${n(ey - iry * 1.32)} ${n(x + irx * 1.12)} ${n(ey - iry * 0.64)}" fill="none" stroke="${INK}" stroke-width="${n(0.056 * r)}" stroke-linecap="round"/>`
     );
   };
 
@@ -845,6 +862,9 @@ function drawActor(o: ActorFrame): string {
   const blink = blinkPhase > 0.92 ? (blinkPhase - 0.92) / 0.08 : 0;
   headParts.push(faceMarkup(pose.expr, r, spec, style, mouthOpen, speaking, blink));
   if (style !== "stick") {
+    // Soft cel shading on the jaw and under the fringe gives the face more depth.
+    headParts.push(`<path d="M ${n(-0.62 * r)} ${n(0.58 * r)} Q ${n(0)} ${n(0.9 * r)} ${n(0.6 * r)} ${n(0.54 * r)}" fill="none" stroke="${ink}" stroke-opacity=".12" stroke-width="${n(0.11 * r)}" stroke-linecap="round"/>`);
+    headParts.push(`<path d="M ${n(-0.8 * r)} ${n(-0.36 * r)} Q ${n(0)} ${n(-0.6 * r)} ${n(0.8 * r)} ${n(-0.38 * r)}" fill="none" stroke="${ink}" stroke-opacity=".1" stroke-width="${n(0.13 * r)}" stroke-linecap="round"/>`);
     headParts.push(hairFrontMarkup(spec.hairStyle, r, paint(spec.hair), ink, ow, palette.highlight));
     headParts.push(accessoryOnHead(spec.accessory, r, spec.accent, ink, o.t));
   } else {
@@ -856,6 +876,10 @@ function drawActor(o: ActorFrame): string {
     front.push(line([shoulder[0], shoulder[1]], [headC[0] - up[0] * r * 0.5, headC[1] - up[1] * r * 0.5], 0.028, spec.skin));
   }
   front.push(`<g transform="translate(${n(headC[0])} ${n(headC[1])}) rotate(${n(headTilt)})">${headParts.join("")}</g>`);
+  if (style !== "stick") {
+    const mark = expressionMark(pose.expr, r, o.t, ink, spec.accent);
+    if (mark) front.push(`<g transform="translate(${n(headC[0])} ${n(headC[1])}) rotate(${n(headTilt)})">${mark}</g>`);
+  }
 
   // Weapon or staff follows the near hand.
   if (spec.accessory === "sword" || spec.accessory === "staff") {

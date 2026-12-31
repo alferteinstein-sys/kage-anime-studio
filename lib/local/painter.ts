@@ -1,6 +1,7 @@
 import sharp, { type OverlayOptions } from "sharp";
 import { PALETTES, type Palette } from "../style";
-import type { EnvironmentKey, FilmScene, WeatherKey } from "../types";
+import type { EnvironmentKey, FilmScene, PaletteKey, WeatherKey } from "../types";
+import { fetchPollinationsImage } from "./aiImage";
 import { makeRng } from "./random";
 
 
@@ -198,7 +199,6 @@ function pineTree(c: Ctx, x: number, ground: number, size: number, trunk: string
 function lamp(c: Ctx, x: number, ground: number, h: number, color: string, glow: string): string {
   return (
     `<rect x="${f(x - 3)}" y="${f(ground - h)}" width="6" height="${f(h)}" fill="${shade(color, 0.55)}"/>` +
-
     `<path d="M ${f(x)} ${f(ground - h)} Q ${f(x)} ${f(ground - h - 22)} ${f(x + 26)} ${f(ground - h - 18)}" fill="none" stroke="${shade(color, 0.55)}" stroke-width="5" stroke-linecap="round"/>` +
     `<ellipse cx="${f(x + 28)}" cy="${f(ground - h - 15)}" rx="11" ry="6" fill="${glow}"/>` +
     `<circle cx="${f(x + 28)}" cy="${f(ground - h - 15)}" r="42" fill="url(#lampGlow)"/>`
@@ -399,7 +399,6 @@ function paintSakuraSchool(c: Ctx): string {
   const bx = W * 0.26;
   const bw = W * 0.52;
   const bh = H * 0.36;
-
   const bottom = horizon + (H - horizon) * 0.16;
   const wall = shade(p.highlight, 0.86);
   parts.push(`<rect x="${f(bx)}" y="${f(bottom - bh)}" width="${f(bw)}" height="${f(bh)}" fill="${wall}" stroke="${shade(p.shadow, 1.4)}" stroke-width="4"/>`);
@@ -600,7 +599,6 @@ function paintDesertRuins(c: Ctx): string {
     parts.push(`<polygon points="${f(x - 26 * s)},${f(base)} ${f(x - 14 * s)},${f(base - h)} ${f(x)},${f(base - h - 24 * s)} ${f(x + 14 * s)},${f(base - h)} ${f(x + 26 * s)},${f(base)}" fill="${shade(p.skyBottom, 0.62)}" stroke="${shade(p.shadow, 0.9)}" stroke-width="4"/><line x1="${f(x)}" y1="${f(base - h * 0.86)}" x2="${f(x)}" y2="${f(base - h * 0.2)}" stroke="${p.glow}" stroke-opacity=".5" stroke-width="3"/>`);
   }
   // Sand ripples.
-
   for (let i = 0; i < 10; i += 1) {
     const y = H * (0.72 + c.rng() * 0.24);
     const x = c.rng() * W;
@@ -801,7 +799,6 @@ function weatherLayer(c: Ctx, weather: WeatherKey, amount: number): string {
 }
 
 function speedLines(c: Ctx, focusX: number, focusY: number, sceneId: number): string {
-
   const { W, H, p, rng } = c;
   const reach = Math.max(W, H);
   const cx = clamp(focusX, 0.32, 0.68) * W;
@@ -867,10 +864,99 @@ export interface PaintedKeyframeLayers {
 export interface PaintedKeyframe {
   /** Flat composite image kept for disk storage and previews. */
   image: Buffer;
-  /** Depth-separated layers used for real parallax compositing. */
-  layers: PaintedKeyframeLayers;
+  /** Depth-separated layers used for real parallax compositing. Missing when one AI image is used. */
+  layers?: PaintedKeyframeLayers;
   /** True when the background came from the free AI image service. */
   aiUsed?: boolean;
+  /** Background prompt used for the free AI image service (for logs and checks). */
+  prompt?: string;
+}
+
+/** Extra story details used to make each scene background match the user's prompt. */
+export interface PaintContext {
+  /** The user's story prompt (the plan logline). */
+  story?: string;
+  /** Main film mood (palette key). */
+  mood?: string;
+  /** Film title. */
+  title?: string;
+}
+
+const TIME_OF_DAY: Record<PaletteKey, string> = {
+  moonBlue: "night",
+  rainTeal: "rainy night",
+  ember: "dusk",
+  sakura: "spring evening",
+  frost: "cold winter day",
+  skyAzure: "bright daytime",
+  goldDawn: "early dawn",
+  stormViolet: "stormy night",
+};
+
+/** Short art direction for each painted world, written for a 2D anime background. */
+const ENV_ART: Record<EnvironmentKey, string> = {
+  stormCity: "stormy city avenue with dark towers, glowing windows and wet reflective road",
+  neonStreet: "narrow city shopping street at night with bright neon signs and glowing shop fronts",
+  snowVillage: "small snowy village with wooden cottages, snow covered pines and a frozen pond",
+  fireValley: "volcanic valley with a glowing lava river, dark rock spires and a red torii gate",
+  sakuraSchool: "japanese school building and courtyard framed by blooming cherry blossom trees",
+  moonRooftop: "city rooftop at night with a huge full moon, railings and a water tower",
+  skyHarbor: "harbor pier and airport runway at sunset with a sea horizon and distant airplane",
+  forest: "deep green forest with tall tree trunks, a winding dirt path and soft sunbeams",
+  spaceStation: "futuristic space station corridor with large windows looking out on stars and planets",
+  desertRuins: "ancient stone desert ruins with broken pillars, sand dunes and golden light",
+  trainingDojo: "traditional wooden martial arts dojo interior with paper screens and a polished floor",
+  meadowHill: "wide green meadow hill with wildflowers and soft clouds in a blue sky",
+  bridge: "long stone suspension bridge over a river valley with cables and lamps",
+};
+
+/** Builds a fresh, scene-specific background prompt. No text and no characters. */
+function backgroundPrompt(scene: FilmScene, context?: PaintContext): string {
+  const palette = PALETTES[scene.palette] ?? PALETTES.moonBlue;
+  const story = (context?.story || scene.storyBeat || scene.keyframePrompt || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 200);
+  const title = (context?.title || scene.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
+  const weather =
+    scene.weather === "clear" || scene.weatherAmount <= 0
+      ? ""
+      : `${scene.weather === "petals" ? "falling cherry petals" : scene.weather} weather`;
+  const mood = [palette.description, context?.mood ? `${context.mood} film mood` : ""].filter(Boolean).join(", ");
+  return [
+    `2D anime cartoon background painting of ${ENV_ART[scene.environment] ?? scene.environment}`,
+    `time of day: ${TIME_OF_DAY[scene.palette] ?? "day"}`,
+    `mood and light: ${mood}`,
+    weather,
+    title ? `scene \"${title}\"` : "",
+    story ? `story: ${story}` : "",
+    "clean line art, cel shading, rich detailed painted light, wide empty stage, no characters, no people, no text, no letters, no logo, no watermark, no border",
+  ]
+    .filter(Boolean)
+    .join(", ")
+    .slice(0, 800);
+}
+
+/** Fetches one anime background from the free image service. Returns null on any failure. */
+async function fetchAiBackground(
+  prompt: string,
+  width: number,
+  height: number,
+  seed: number,
+): Promise<Buffer | null> {
+  try {
+    const raw = await fetchPollinationsImage(prompt, width, height, seed, 25000);
+    if (!raw || raw.length < 1000) return null;
+    // Decode and normalize so a broken reply can never fail the render.
+    const normalized = await sharp(raw)
+      .rotate()
+      .resize(width, height, { fit: "cover" })
+      .jpeg({ quality: 92 })
+      .toBuffer();
+    return normalized.length > 1000 ? normalized : null;
+  } catch {
+    return null;
+  }
 }
 
 const ENV_PROMPT: Record<string, string> = {
@@ -893,9 +979,36 @@ export async function paintKeyframe(
   _reference: Buffer,
   scene: FilmScene,
   size: PaintSize,
+  context?: PaintContext,
 ): Promise<PaintedKeyframe> {
   const width = Math.max(64, Math.round(size.width));
   const height = Math.max(64, Math.round(size.height));
+  const paletteForGrade = PALETTES[scene.palette] ?? PALETTES.moonBlue;
+  const gradeOverlay: OverlayOptions = {
+    input: Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><linearGradient id="grade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${paletteForGrade.skyTop}" stop-opacity=".16"/><stop offset=".45" stop-color="${paletteForGrade.skyMid}" stop-opacity="0"/><stop offset="1" stop-color="${paletteForGrade.skyBottom}" stop-opacity=".14"/></linearGradient></defs><rect width="${width}" height="${height}" fill="url(#grade)"/></svg>`,
+    ),
+    blend: "soft-light",
+  };
+
+  // Try the free AI image service first. On any failure, fall back to the painted vector world.
+  if (process.env.KAGE_NO_AI_IMAGE !== "1") {
+    try {
+      const prompt = backgroundPrompt(scene, context);
+      const ai = await fetchAiBackground(prompt, width, height, scene.seed);
+      if (ai) {
+        const image = await sharp(ai)
+          .resize(width, height, { fit: "cover" })
+          .composite([gradeOverlay])
+          .jpeg({ quality: 93, chromaSubsampling: "4:4:4" })
+          .toBuffer();
+        return { image, aiUsed: true, prompt };
+      }
+    } catch {
+      // Fall back to the painted background below.
+    }
+  }
+
   const W = VIEW_W;
   const H = Math.round((VIEW_W * height) / width);
   const tall = H > W;
@@ -936,17 +1049,8 @@ export async function paintKeyframe(
   const midSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${defs}${env}</svg>`;
   const fgSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${defs}${finish}</svg>`;
 
-  const layers: OverlayOptions[] = [
-    {
-      input: Buffer.from(
-        `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><linearGradient id="grade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${palette.skyTop}" stop-opacity=".16"/><stop offset=".45" stop-color="${palette.skyMid}" stop-opacity="0"/><stop offset="1" stop-color="${palette.skyBottom}" stop-opacity=".14"/></linearGradient></defs><rect width="${width}" height="${height}" fill="url(#grade)"/></svg>`,
-      ),
-      blend: "soft-light",
-    },
-  ];
+  const layers: OverlayOptions[] = [gradeOverlay];
 
-  // All painting is local: build the background from the painted SVG so no
-  // network or cloud service is ever needed.
   const finishWithNote = finish;
 
   const svgWithFinish = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${sky}${skyExtras}${env}${finishWithNote}</svg>`;
