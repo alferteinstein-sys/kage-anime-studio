@@ -2,7 +2,10 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import "@fontsource-variable/bricolage-grotesque";
 import "@fontsource-variable/manrope";
-import "./globals.css";
+import "./g1.css";
+import "./g2.css";
+import "./g3.css";
+import "./g4.css";
 
 export const metadata: Metadata = {
   title: "KAGE — Local AI 2D Anime Film Studio",
