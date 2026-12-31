@@ -14,6 +14,11 @@ import { makeRng } from "./random";
 import { mergeCast, rigFrameSvg } from "./rig";
 import { getCharacterCutouts } from "./aiImage";
 
+// The render runs on small machines. Limit sharp's thread count and turn off its
+// operation cache so per-frame SVG work does not pile up native memory.
+sharp.cache(false);
+sharp.concurrency(1);
+
 export interface RenderClipInput {
   keyframe: Buffer;
   /** Optional depth-separated layers for real parallax. When present they are composited with different camera rates. */
@@ -45,17 +50,13 @@ export interface RenderedClip {
 const FFMPEG_BIN = process.env.FFMPEG_PATH?.trim() || ffmpegStatic || "ffmpeg";
 
 /**
- * How many shots the machine can render at the same time. Each shot already
- * overlaps its own frame drawing with video encoding, so two is the sweet spot
- * on four cores and four is the limit on big machines.
+ * How many shots this process renders at the same time. One at a time keeps
+ * peak memory low enough for a 512 MB machine; a small server must never run
+ * two shots together. KAGE_RENDER_CONCURRENCY can raise it on a big server.
  */
 export function renderConcurrency(): number {
   const override = Number(process.env.KAGE_RENDER_CONCURRENCY);
-  if (Number.isFinite(override) && override >= 1) return Math.floor(override);
-  const cores = cpus()?.length ?? 2;
-  const memMb = totalmem() / (1024 * 1024);
-  if (cores >= 8 && memMb >= 12000) return 4;
-  if (cores >= 4 && memMb >= 3500) return 2;
+  if (Number.isFinite(override) && override >= 1) return Math.min(4, Math.floor(override));
   return 1;
 }
 
@@ -383,12 +384,14 @@ export async function renderLocalClip(input: RenderClipInput): Promise<RenderedC
       "pipe:1",
       "-nostats",
     ];
+    // Each still image is read once; zoompan fills the shot length and sets the frame rate.
+    // This avoids a looping decoder queue and keeps ffmpeg memory flat.
     if (useLayers) {
       for (const p of [bgPath, midPath, fgPath]) {
-        inputArgs.push("-loop", "1", "-framerate", String(fps), "-i", p);
+        inputArgs.push("-i", p);
       }
     } else {
-      inputArgs.push("-loop", "1", "-framerate", String(fps), "-i", keyframePath);
+      inputArgs.push("-i", keyframePath);
     }
 
     const weatherSpec =
@@ -396,14 +399,20 @@ export async function renderLocalClip(input: RenderClipInput): Promise<RenderedC
         ? PARTICLE_SPEC[scene.weather as Exclude<WeatherKey, "clear">]
         : null;
 
+    // Characters and weather are drawn at 75% size and upscaled by ffmpeg. The
+    // vector art stays clean, and the per-frame buffers shrink by almost half,
+    // which keeps memory low on a 512 MB server. The output size is unchanged.
+    const ovW = Math.max(2, Math.round((width * 0.75) / 2) * 2);
+    const ovH = Math.max(2, Math.round((height * 0.75) / 2) * 2);
+
     // Weather is drawn into the same raw overlay layer as the cast, so ffmpeg only
     // composites one transparent stream instead of decoding a full-screen PNG per frame.
     let particleSheet: ParticleSheet | null = null;
     if (weatherSpec) {
       const sheet = particleSheetSvg(
         scene.weather as Exclude<WeatherKey, "clear">,
-        width,
-        height,
+        ovW,
+        ovH,
         scene.weatherAmount,
         scene.seed,
       );
@@ -411,7 +420,7 @@ export async function renderLocalClip(input: RenderClipInput): Promise<RenderedC
         .ensureAlpha()
         .raw()
         .toBuffer({ resolveWithObject: true });
-      particleSheet = { data: raw.data, speed: Math.round(weatherSpec.speed * (height / 720)) };
+      particleSheet = { data: raw.data, speed: Math.round(weatherSpec.speed * (ovH / 720)) };
     }
 
     const overlayFrames = actorFrames || particleSheet !== null;
@@ -423,7 +432,7 @@ export async function renderLocalClip(input: RenderClipInput): Promise<RenderedC
         "-pix_fmt",
         "rgba",
         "-s",
-        `${width}x${height}`,
+        `${ovW}x${ovH}`,
         "-framerate",
         String(fps),
         "-i",
@@ -431,8 +440,10 @@ export async function renderLocalClip(input: RenderClipInput): Promise<RenderedC
       );
     }
 
-    const bigW = Math.round((width * 1.5) / 2) * 2;
-    const bigH = Math.round((height * 1.5) / 2) * 2;
+    // 1.25x the output size is enough for the largest camera zoom (1.24) and
+    // uses about a third less filter memory than 1.5x on tall frames.
+    const bigW = Math.round((width * 1.25) / 2) * 2;
+    const bigH = Math.round((height * 1.25) / 2) * 2;
     const cam = cameraMotion(scene.cameraKey, frames, 1);
     // Parallax rates: background tracks the scene camera more slowly, foreground faster.
     const bgCam = cameraMotion(scene.cameraKey, frames, 0.4);
@@ -460,7 +471,7 @@ export async function renderLocalClip(input: RenderClipInput): Promise<RenderedC
 
     const overlayInputIndex = useLayers ? 3 : 1;
     if (overlayFrames) {
-      graph += `;${current}[${overlayInputIndex}:v]overlay=x=0:y=0:format=auto:shortest=1[cam]`;
+      graph += `;[${overlayInputIndex}:v]scale=${width}:${height}:flags=lanczos[ovl];${current}[ovl]overlay=x=0:y=0:format=auto:shortest=1[cam]`;
       current = "[cam]";
     }
 
@@ -484,15 +495,17 @@ export async function renderLocalClip(input: RenderClipInput): Promise<RenderedC
     }
 
     const cinematic = width >= 1920 || height >= 1920;
-    // Leave two encoder threads for each shot that runs at the same time.
+    // Keep encoder threads low on small servers; x264 thread buffers cost memory.
     const cores = cpus()?.length ?? 2;
-    const threads = Math.max(2, Math.floor(cores / Math.max(1, activeRenders || renderConcurrency())));
+    const threads = Math.max(1, Math.min(2, Math.floor(cores / 2) || 1));
     // Actor shots report progress on two fronts: drawing frames and encoding.
     const encodeBase = overlayFrames ? 46 : 3;
     const encodeSpan = overlayFrames ? 51 : 94;
 
     const args = [
       ...inputArgs,
+      "-filter_complex_threads",
+      "1",
       "-filter_complex",
       graph,
       "-map",
@@ -500,12 +513,14 @@ export async function renderLocalClip(input: RenderClipInput): Promise<RenderedC
       "-an",
       "-c:v",
       "libx264",
+      // ultrafast uses far less memory than veryfast, which matters on a 512 MB server.
+      // A short lookahead keeps the rest of the encoder buffers small too.
       "-preset",
-      "veryfast",
-      "-tune",
-      "animation",
+      "ultrafast",
+      "-x264-params",
+      "rc-lookahead=0:sync-lookahead=0",
       "-crf",
-      cinematic ? "18" : "19",
+      cinematic ? "17" : "18",
       "-profile:v",
       "high",
       "-pix_fmt",
@@ -535,7 +550,7 @@ export async function renderLocalClip(input: RenderClipInput): Promise<RenderedC
     let renderError: unknown = null;
     if (overlayFrames && proc.stdin) {
       const stdin = proc.stdin;
-      const frameBytes = width * height * 4;
+      const frameBytes = ovW * ovH * 4;
       const stage = actorFrames ? "Animating characters" : "Animating weather";
       try {
         const merged = actorFrames ? mergeCast(input.cast, input.refColors) : [];
@@ -547,8 +562,8 @@ export async function renderLocalClip(input: RenderClipInput): Promise<RenderedC
           let raw: Buffer;
           if (actorFrames) {
             const svg = rigFrameSvg({
-              width,
-              height,
+              width: ovW,
+              height: ovH,
               time: t,
               duration,
               scene,
@@ -563,11 +578,11 @@ export async function renderLocalClip(input: RenderClipInput): Promise<RenderedC
               throw new AppError(500, "The local motion engine could not draw this shot. Try again.");
             }
             if (particleSheet) {
-              blendOver(raw, particleSlice(particleSheet, i, fps, width, height), width * height);
+              blendOver(raw, particleSlice(particleSheet, i, fps, ovW, ovH), ovW * ovH);
             }
           } else {
             // Weather only: the transparent plate plus the particle window is the whole layer.
-            raw = Buffer.from(particleSlice(particleSheet as ParticleSheet, i, fps, width, height));
+            raw = Buffer.from(particleSlice(particleSheet as ParticleSheet, i, fps, ovW, ovH));
           }
           // If ffmpeg has already stopped reading, its exit code explains why.
           const accepted = await writeFrame(stdin, raw);

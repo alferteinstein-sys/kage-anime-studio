@@ -9,6 +9,7 @@ import { stitchClips } from "../stitch";
 import { isPaletteKey } from "../style";
 import type { AnimStyle, Aspect, FilmPlan, FilmScene, Quality } from "../types";
 import { extractReferenceColors } from "./colors";
+import { memoryAvailableMb, memoryLimitMb, shotMemoryBudgetMb, stitchMemoryBudgetMb } from "./memory";
 import { renderConcurrency, renderLocalClip } from "./motion";
 import { paintKeyframe } from "./painter";
 import { ANIM_STYLES, parseCast, parseScene } from "./validate";
@@ -256,12 +257,26 @@ function launchShot(job: Job, index: number): void {
         throw new AppError(500, "The reference image for this film is missing. Generate the film again.");
       });
       const target = videoTarget(job.aspect, job.quality);
+      // Never start a shot the machine cannot hold. Give a clear message instead of crashing.
+      if (
+        memoryLimitMb() <= 1200 &&
+        memoryAvailableMb() < shotMemoryBudgetMb(target.width, target.height) - 40
+      ) {
+        throw new AppError(
+          503,
+          "The server is short on memory right now. Use a shorter film or fewer shots, then try again.",
+        );
+      }
       timer = setTimeout(() => {
         controller.abort(new AppError(504, `Shot ${scene.id} took too long and was stopped. Retry the failed shots.`));
       }, shotTimeoutMs(scene, job.quality));
       timer.unref?.();
 
-      const painted = await paintKeyframe(reference, scene, { width: target.width, height: target.height });
+      const painted = await paintKeyframe(reference, scene, { width: target.width, height: target.height }, {
+        story: job.plan.logline || job.plan.title,
+        mood: job.plan.mood,
+        title: job.plan.title,
+      });
       if (controller.signal.aborted) throw controller.signal.reason ?? new AppError(499, "Render cancelled.");
       const keyframe = painted.image;
       await writeFile(jobKeyframePath(job.id, scene.id), keyframe);
@@ -339,6 +354,17 @@ function launchStitch(job: Job): void {
 
   const task = (async () => {
     try {
+      // Joining every clip at once needs room for the decoders and the encoder.
+      const target = videoTarget(job.aspect, job.quality);
+      if (
+        memoryLimitMb() <= 1200 &&
+        memoryAvailableMb() < stitchMemoryBudgetMb(target.width, target.height) - 40
+      ) {
+        throw new AppError(
+          503,
+          "The server is short on memory to join this film. Use a shorter film or fewer shots, then try again.",
+        );
+      }
       // The final cut must contain every planned scene, in order, all fully rendered.
       if (
         job.shots.length !== job.plan.scenes.length ||
@@ -485,6 +511,16 @@ export async function createJob(input: CreateJobInput): Promise<Job> {
   const totalSeconds = scenes.reduce((sum, scene) => sum + scene.duration, 0);
   if (totalSeconds <= 0 || totalSeconds > 120) {
     throw new AppError(400, "The final film must be no longer than 120 seconds.");
+  }
+  // Check the server memory before a job is queued, so an impossible size never starts a render.
+  const targetSize = videoTarget(input.aspect, input.quality);
+  const neededMb = shotMemoryBudgetMb(targetSize.width, targetSize.height);
+  const limitMb = memoryLimitMb();
+  if (limitMb <= neededMb + 40) {
+    throw new AppError(
+      413,
+      `This server has about ${limitMb} MB of memory. A ${targetSize.size} shot needs about ${neededMb} MB. Use standard quality, a shorter film or fewer shots, then try again.`,
+    );
   }
   const style: AnimStyle = (ANIM_STYLES as unknown[]).includes(raw.style) ? (raw.style as AnimStyle) : "anime";
   const plan: FilmPlan = {

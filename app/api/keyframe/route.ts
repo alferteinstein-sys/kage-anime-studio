@@ -39,10 +39,16 @@ export async function POST(request: NextRequest) {
     const scene = parseScene(form.get("scene"));
     const target = videoTarget(aspectField as Aspect, qualityField as Quality);
     const referenceBuffer = Buffer.from(await reference.arrayBuffer());
-    const painted = await paintKeyframe(referenceBuffer, scene, {
-      width: target.width,
-      height: target.height,
-    });
+    const painted = await paintKeyframe(
+      referenceBuffer,
+      scene,
+      { width: target.width, height: target.height },
+      {
+        story: formText(form, "story", 400),
+        mood: formText(form, "mood", 40),
+        title: formText(form, "title", 100),
+      },
+    );
     const frame = painted.image;
 
     return new NextResponse(new Uint8Array(frame), {

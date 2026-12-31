@@ -16,8 +16,8 @@ RUN apt-get update \
 WORKDIR /app
 
 # Install Node dependencies first (cached layer).
-COPY package*.json ./
-RUN npm install --no-audit --no-fund
+COPY package.json package-lock.json ./
+RUN npm ci
 
 # Copy the rest of the project.
 COPY . .
@@ -41,6 +41,10 @@ ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 ENV FFMPEG_PATH=/usr/bin/ffmpeg
+# Keep native memory low on the 512 MB free plan.
+ENV MALLOC_ARENA_MAX=1
+ENV MALLOC_TRIM_THRESHOLD_=131072
+ENV NODE_OPTIONS=--max-old-space-size=256
 
 EXPOSE 3000
 

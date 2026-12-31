@@ -15,7 +15,9 @@ export interface StitchSceneMeta {
   title: string;
   duration: number;
   shotType?: string;
+  /** Timed dialogue for this shot (drives voices). */
   lines?: DialogueLine[];
+  /** Animated actions in this shot (drive sound effects). */
   actors?: Array<{ char: number; action: string }>;
   weather?: string;
 }
@@ -46,6 +48,7 @@ export interface StitchResult {
 const FFMPEG_BIN = process.env.FFMPEG_PATH?.trim() || ffmpegStatic || "ffmpeg";
 const CLIP_ID = /^clip_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Transition names understood by ffmpeg's xfade filter. */
 const XFADE: Record<TransitionKey, string> = {
   fade: "fade",
   slide: "slideleft",
@@ -75,6 +78,7 @@ function runFfmpeg(args: string[]): Promise<FfmpegResult> {
   });
 }
 
+/** Reads size and length from ffmpeg's input report (ffprobe is not bundled). */
 async function probeVideo(filePath: string): Promise<{ width: number; height: number; duration: number } | null> {
   const result = await runFfmpeg(["-hide_banner", "-i", filePath]).catch(() => null);
   if (!result) return null;
@@ -93,6 +97,10 @@ function concatLine(filePath: string): string {
   return `file '${filePath.replace(/'/g, "'\\''")}'`;
 }
 
+/**
+ * Joins locally rendered shots, adds automatic scene transitions, synthesizes
+ * an original score and muxes both into one MP4. All work happens on this machine.
+ */
 export async function stitchClips(input: {
   videoIds: string[];
   title: string;
@@ -130,12 +138,14 @@ export async function stitchClips(input: {
 
     await mkdir(rendersDir, { recursive: true });
     const count = localClips.length;
+    // Probe every clip so the join uses the real on-disk durations and sizes.
     const probes = await Promise.all(localClips.map((file) => probeVideo(file)));
     const probe = probes[0];
     const width = probe?.width || (input.meta?.width ?? 1280);
     const height = probe?.height || (input.meta?.height ?? 720);
     const probedDurations = probes.map((p) => (p && p.duration > 0 ? p.duration : 0));
 
+    // Quality control before export: every shot must exist, decode, and carry its duration.
     if (probes.some((p) => !p || p.duration <= 0)) {
       throw new AppError(400, "A rendered shot could not be read. Retry the failed shot, then join again.");
     }
@@ -145,6 +155,7 @@ export async function stitchClips(input: {
     })) {
       console.warn("[kage] shot duration differs from plan by more than 1.5s");
     }
+    // Detect duplicate dialogue across shots.
     const allLines = (input.scenes ?? []).flatMap((s) => s.lines ?? []);
     const seen = new Set<string>();
     let duplicates = 0;
@@ -157,6 +168,7 @@ export async function stitchClips(input: {
     if (duplicates > 0) {
       console.warn(`[kage] ${duplicates} duplicate dialogue line(s) detected across shots`);
     }
+
 
     const plannedDurations =
       Array.isArray(input.durations) &&
@@ -173,6 +185,8 @@ export async function stitchClips(input: {
         ? Math.min(1.2, Math.max(0.2, input.transitionSeconds))
         : 0.5;
 
+    // Build the whole soundtrack: music, per-character voices fitted to each line
+    // window, and action sound effects placed at the real scene start times.
     const sceneDurations = input.scenes && input.scenes.length === count ? input.scenes.map((s) => s.duration) : plannedDurations;
     const sceneStarts: number[] = [];
     let cursor = 0;
@@ -202,76 +216,120 @@ export async function stitchClips(input: {
     let mode: "copy" | "reencode" | "xfade" = "reencode";
     let ok = false;
 
+    // Durations used to place the cross-fades: the real clip lengths on disk, so
+    // the fade offsets match what ffmpeg actually decodes (not the requested scene lengths).
     const joinDurations =
       probedDurations.length === count && probedDurations.every((d) => d > 0)
         ? probedDurations
         : plannedDurations;
 
+    // Preferred path: cross-fade every boundary, one pair of clips per pass, then
+    // mux the score. Joining two clips at a time keeps ffmpeg memory low enough
+    // for a 512 MB server; five decoders in one graph used too much.
     if (count > 1 && joinDurations) {
-      const filters: string[] = [];
-      const inputs: string[] = ["-y", "-hide_banner", "-loglevel", "error"];
-      localClips.forEach((file) => inputs.push("-i", file));
-      inputs.push("-i", scorePath);
-      localClips.forEach((_, i) => {
-        filters.push(`[${i}:v]setpts=PTS-STARTPTS,fps=${FPS},format=yuv420p[v${i}]`);
-      });
-
-      let acc = "v0";
+      let accPath = localClips[0];
       let cumulative = joinDurations[0];
+      let xfadeOk = true;
       for (let i = 1; i < count; i += 1) {
+        const stepOut = path.join(workDir, `xf${i}.mp4`);
         const offset = Math.max(0, cumulative - overlap);
         const transition = XFADE[transitions[i - 1] ?? "fade"];
-        filters.push(`[${acc}][v${i}]xfade=transition=${transition}:duration=${overlap}:offset=${offset.toFixed(3)}[x${i}]`);
-        acc = `x${i}`;
+        // setpts first resets the timestamps; fps after it restores the constant rate xfade needs.
+        const result = await runFfmpeg([
+          "-y",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-filter_threads",
+          "1",
+          "-filter_complex_threads",
+          "1",
+          "-threads",
+          "1",
+          "-i",
+          accPath,
+          "-threads",
+          "1",
+          "-i",
+          localClips[i],
+          "-filter_complex",
+          `[0:v]setpts=PTS-STARTPTS,fps=${FPS},format=yuv420p[v0];` +
+            `[1:v]setpts=PTS-STARTPTS,fps=${FPS},format=yuv420p[v1];` +
+            `[v0][v1]xfade=transition=${transition}:duration=${overlap}:offset=${offset.toFixed(3)}[x]`,
+          "-map",
+          "[x]",
+          "-an",
+          "-c:v",
+          "libx264",
+          "-preset",
+          "ultrafast",
+          "-x264-params",
+          "rc-lookahead=0:sync-lookahead=0",
+          "-crf",
+          "17",
+          "-profile:v",
+          "high",
+          "-pix_fmt",
+          "yuv420p",
+          "-threads",
+          "1",
+          "-r",
+          String(FPS),
+          stepOut,
+        ]);
+        const stepInfo = result.code === 0 ? await stat(stepOut).catch(() => null) : null;
+        if (result.code !== 0 || !stepInfo || stepInfo.size === 0) {
+          xfadeOk = false;
+          console.warn("[kage] transition join failed, falling back to straight join", result.stderr.slice(-500));
+          await rm(stepOut, { force: true });
+          break;
+        }
+        accPath = stepOut;
+        // Track the running output length (each transition overlaps by `overlap` seconds).
         cumulative = cumulative + joinDurations[i] - overlap;
       }
-      const args = [
-        ...inputs,
-        "-filter_complex",
-        filters.join(";"),
-        "-map",
-        `[${acc}]`,
-        "-map",
-        `${count}:a:0`,
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-tune",
-        "animation",
-        "-crf",
-        "19",
-        "-profile:v",
-        "high",
-        "-pix_fmt",
-        "yuv420p",
-        "-r",
-        String(FPS),
-        "-c:a",
-        "aac",
-        "-b:a",
-        "192k",
-        "-ar",
-        "44100",
-        "-ac",
-        "2",
-        "-t",
-        input.totalSeconds.toFixed(3),
-        "-movflags",
-        "+faststart",
-        outputPath,
-      ];
-      const result = await runFfmpeg(args);
-      const info = result.code === 0 ? await stat(outputPath).catch(() => null) : null;
-      if (result.code === 0 && info && info.size > 0) {
-        ok = true;
-        mode = "xfade";
-      } else {
-        console.warn("[kage] transition join failed, falling back to straight join", result.stderr.slice(-500));
-        await rm(outputPath, { force: true });
+      if (xfadeOk) {
+        const result = await runFfmpeg([
+          "-y",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-i",
+          accPath,
+          "-i",
+          scorePath,
+          "-map",
+          "0:v:0",
+          "-map",
+          "1:a:0",
+          "-c:v",
+          "copy",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "192k",
+          "-ar",
+          "44100",
+          "-ac",
+          "2",
+          "-t",
+          input.totalSeconds.toFixed(3),
+          "-movflags",
+          "+faststart",
+          outputPath,
+        ]);
+        const info = result.code === 0 ? await stat(outputPath).catch(() => null) : null;
+        if (result.code === 0 && info && info.size > 0) {
+          ok = true;
+          mode = "xfade";
+        } else {
+          console.warn("[kage] final mux after transitions failed, falling back to straight join", result.stderr.slice(-500));
+          await rm(outputPath, { force: true });
+        }
       }
     }
 
+    // Fallback: straight stream-copy join, then add the score.
     if (!ok) {
       const listPath = path.join(workDir, "clips.txt");
       await writeFile(listPath, `${localClips.map(concatLine).join("\n")}\n`, "utf8");
@@ -301,11 +359,15 @@ export async function stitchClips(input: {
           "-c:v",
           "libx264",
           "-preset",
-          "veryfast",
+          "ultrafast",
+          "-x264-params",
+          "rc-lookahead=0:sync-lookahead=0",
           "-crf",
           "20",
           "-pix_fmt",
           "yuv420p",
+          "-threads",
+          "2",
           joinedPath,
         ]);
         joinedSize = result.code === 0 ? (await stat(joinedPath).catch(() => null))?.size ?? 0 : 0;
@@ -319,6 +381,8 @@ export async function stitchClips(input: {
         "-hide_banner",
         "-loglevel",
         "error",
+        "-filter_complex_threads",
+        "1",
         "-i",
         joinedPath,
         "-i",

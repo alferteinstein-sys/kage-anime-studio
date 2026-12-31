@@ -31,11 +31,13 @@ export async function fetchPollinationsImage(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, { signal: controller.signal });
+    const response = await fetch(url, { signal: controller.signal, headers: { accept: "image/*" } });
     if (!response.ok) return null;
+    const type = response.headers.get("content-type") || "";
+    if (type && !type.startsWith("image/")) return null;
     const arrayBuffer = await response.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
-    if (buffer.length < 1000) return null;
+    if (buffer.length < 1000 || buffer.length > 12 * 1024 * 1024) return null;
     mkdirSync(CACHE_DIR, { recursive: true });
     try {
       writeFileSync(file, buffer);
@@ -79,9 +81,11 @@ async function removeGreenBackground(input: Buffer): Promise<Buffer> {
     const r = out[i];
     const g = out[i + 1];
     const b = out[i + 2];
+    // Green screen key: green channel clearly dominates.
     if (g > 140 && g > r + 40 && g > b + 40) {
       out[i + 3] = 0;
     } else if (g > 120 && g > r + 25 && g > b + 25) {
+      // Soft edge.
       const factor = Math.min(1, (g - 120) / 60);
       out[i + 3] = Math.round(out[i + 3] * (1 - factor));
     }
@@ -94,5 +98,7 @@ async function removeGreenBackground(input: Buffer): Promise<Buffer> {
 const charImageCache = new Map<number, string>();
 
 export async function getCharacterCutouts(_cast: CharacterSpec[]): Promise<Record<number, string>> {
+  // All character drawing is done by the local 2D rig, so no cloud image
+  // service is used. Returning an empty map keeps the render fully local.
   return {};
 }
