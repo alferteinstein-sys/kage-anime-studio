@@ -1,0 +1,586 @@
+import { randomUUID } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import sharp from "sharp";
+import { AppError } from "../errors";
+import { FPS, TRANSITION_SECONDS, videoTarget } from "../models";
+import { stitchClips } from "../stitch";
+import { isPaletteKey } from "../style";
+import type { AnimStyle, Aspect, FilmPlan, FilmScene, Quality } from "../types";
+import { extractReferenceColors } from "./colors";
+import { renderConcurrency, renderLocalClip } from "./motion";
+import { paintKeyframe } from "./painter";
+import { ANIM_STYLES, parseCast, parseScene } from "./validate";
+
+export type JobStatus = "queued" | "running" | "stitching" | "done" | "error" | "cancelled";
+export type JobShotStatus = "queued" | "keyframe" | "rendering" | "done" | "error";
+
+export interface JobShot {
+  id: number;
+  status: JobShotStatus;
+  progress: number;
+  stage?: string;
+  error?: string;
+  clipId?: string;
+  keyframe: boolean;
+  attempts: number;
+}
+
+export interface JobFinalVideo {
+  id: string;
+  url: string;
+  downloadUrl: string;
+  totalSeconds: number;
+  title: string;
+  width: number;
+  height: number;
+  scenes: Array<{ id?: number; title: string; duration: number; shotType?: string }>;
+}
+
+export interface Job {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  status: JobStatus;
+  error?: string;
+  plan: FilmPlan;
+  aspect: Aspect;
+  quality: Quality;
+  shots: JobShot[];
+  renderId?: string;
+  finalVideo?: JobFinalVideo;
+}
+
+interface JobsRuntime {
+  loaded: boolean;
+  pumpScheduled: boolean;
+  jobs: Map<string, Job>;
+  active: Map<string, Promise<void>>;
+  controllers: Map<string, AbortController>;
+  persistTimer: Map<string, NodeJS.Timeout>;
+  persistChain: Promise<void>;
+}
+
+const JOB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UNFINISHED: JobStatus[] = ["queued", "running", "stitching", "error", "cancelled"];
+
+function shotTimeoutMs(scene: FilmScene, quality: Quality): number {
+  const factor = quality === "cinematic" ? 16 : 9;
+  return Math.max(150_000, Math.round((scene.duration + 1.5) * factor * 1000 + 90_000));
+}
+
+function runtime(): JobsRuntime {
+  const g = globalThis as unknown as { __kageJobsRuntime?: JobsRuntime };
+  if (!g.__kageJobsRuntime) {
+    g.__kageJobsRuntime = {
+      loaded: false,
+      pumpScheduled: false,
+      jobs: new Map(),
+      active: new Map(),
+      controllers: new Map(),
+      persistTimer: new Map(),
+      persistChain: Promise.resolve(),
+    };
+  }
+  return g.__kageJobsRuntime;
+}
+
+const jobsDir = () => path.join(process.cwd(), ".data", "jobs");
+const clipsDir = () => path.join(process.cwd(), ".data", "clips");
+const jobFile = (id: string) => path.join(jobsDir(), `${id}.json`);
+const jobRefFile = (id: string) => path.join(jobsDir(), `${id}.ref.jpg`);
+export const jobKeyframePath = (id: string, shotId: number) => path.join(jobsDir(), `${id}.kf-${shotId}.jpg`);
+
+function clean(value: unknown, max: number): string {
+  return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
+}
+
+function errorText(error: unknown, fallback: string): string {
+  if (error instanceof AppError) return error.message;
+  if (error instanceof Error && error.message) return error.message.slice(0, 300);
+  return fallback;
+}
+
+function persist(job: Job): void {
+  const rt = runtime();
+  job.updatedAt = new Date().toISOString();
+  const snapshot = JSON.stringify(job, null, 2);
+  const file = jobFile(job.id);
+  const tmp = `${file}.tmp`;
+  rt.persistChain = rt.persistChain
+    .then(async () => {
+      await mkdir(jobsDir(), { recursive: true });
+      await writeFile(tmp, snapshot, "utf8");
+      await rename(tmp, file);
+    })
+    .catch((error) => {
+      console.error("[kage] could not save job", job.id, error);
+    });
+}
+
+function persistSoon(job: Job): void {
+  const rt = runtime();
+  if (rt.persistTimer.has(job.id)) return;
+  const timer = setTimeout(() => {
+    rt.persistTimer.delete(job.id);
+    persist(job);
+  }, 600);
+  timer.unref?.();
+  rt.persistTimer.set(job.id, timer);
+}
+
+function schedulePump(): void {
+  const rt = runtime();
+  if (rt.pumpScheduled) return;
+  rt.pumpScheduled = true;
+  const timer = setTimeout(pump, 10);
+  timer.unref?.();
+}
+
+export function ensureJobs(): void {
+  const rt = runtime();
+  if (rt.loaded) return;
+  rt.loaded = true;
+  let resumed = 0;
+  try {
+    for (const name of readdirSync(jobsDir())) {
+      if (!name.endsWith(".json")) continue;
+      try {
+        const job = JSON.parse(readFileSync(path.join(jobsDir(), name), "utf8")) as Job;
+        if (!job || typeof job.id !== "string" || !JOB_ID.test(job.id) || !Array.isArray(job.shots)) continue;
+        if (!job.plan || !Array.isArray(job.plan.scenes)) continue;
+        let changed = false;
+        for (const shot of job.shots) {
+          if (shot.status === "keyframe" || shot.status === "rendering") {
+            shot.status = "queued";
+            shot.progress = 0;
+            shot.stage = undefined;
+            changed = true;
+          }
+        }
+        if (job.status === "stitching" && job.renderId) {
+          job.status = "done";
+          changed = true;
+        }
+        rt.jobs.set(job.id, job);
+        if (changed) persist(job);
+        if (job.status === "queued" || job.status === "running" || job.status === "stitching") resumed += 1;
+      } catch {
+        // Skip a broken record; other jobs still load.
+      }
+    }
+  } catch {
+    // No jobs saved yet.
+  }
+  if (resumed > 0) {
+    console.log(`[kage] resuming ${resumed} unfinished film job(s) from local storage`);
+    schedulePump();
+  }
+}
+
+function nextQueuedShot(): { job: Job; index: number } | null {
+  const rt = runtime();
+  const jobs = [...rt.jobs.values()].sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+  for (const job of jobs) {
+    if (job.status !== "queued" && job.status !== "running") continue;
+    const index = job.shots.findIndex((shot) => shot.status === "queued");
+    if (index >= 0) return { job, index };
+  }
+  return null;
+}
+
+function settleJob(job: Job): void {
+  const rt = runtime();
+  if ([...rt.active.keys()].some((key) => key.startsWith(`${job.id}:`))) return;
+  if (job.status === "cancelled") return;
+  if (job.shots.every((shot) => shot.status === "done")) {
+    if (job.status !== "stitching" || !job.renderId) {
+      if (job.status !== "done" && !job.renderId) {
+        job.status = "stitching";
+        job.error = undefined;
+        persist(job);
+        schedulePump();
+      }
+    }
+    return;
+  }
+  const failed = job.shots.filter((shot) => shot.status === "error");
+  const queued = job.shots.some((shot) => shot.status === "queued");
+  if (failed.length > 0 && !queued && job.status !== "error") {
+    job.status = "error";
+    job.error =
+      failed.length === 1
+        ? `Shot ${failed[0].id} could not be rendered. ${failed[0].error || "Try again."}`
+        : `${failed.length} shots could not be rendered. ${failed[0].error || "Try again."}`;
+    persist(job);
+  }
+}
+
+function launchShot(job: Job, index: number): void {
+  const rt = runtime();
+  const shot = job.shots[index];
+  const scene = job.plan.scenes[index];
+  if (!shot || !scene) return;
+
+  shot.status = "keyframe";
+  shot.progress = 0;
+  shot.stage = "Painting frame";
+  shot.error = undefined;
+  shot.clipId = undefined;
+  shot.keyframe = false;
+  shot.attempts += 1;
+  job.status = "running";
+  job.error = undefined;
+  persist(job);
+
+  const key = `${job.id}:${index}`;
+  const controller = new AbortController();
+  rt.controllers.set(key, controller);
+
+  const task = (async () => {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const reference = await readFile(jobRefFile(job.id)).catch(() => {
+        throw new AppError(500, "The reference image for this film is missing. Generate the film again.");
+      });
+      const target = videoTarget(job.aspect, job.quality);
+      timer = setTimeout(() => {
+        controller.abort(new AppError(504, `Shot ${scene.id} took too long and was stopped. Retry the failed shots.`));
+      }, shotTimeoutMs(scene, job.quality));
+      timer.unref?.();
+
+      const painted = await paintKeyframe(reference, scene, { width: target.width, height: target.height });
+      if (controller.signal.aborted) throw controller.signal.reason ?? new AppError(499, "Render cancelled.");
+      const keyframe = painted.image;
+      await writeFile(jobKeyframePath(job.id, scene.id), keyframe);
+      shot.keyframe = true;
+      shot.status = "rendering";
+      shot.progress = 15;
+      shot.stage = "Animating characters";
+      persist(job);
+
+      const refColors = await extractReferenceColors(reference);
+      const result = await renderLocalClip({
+        keyframe,
+        layers: painted.layers,
+        scene,
+        cast: job.plan.cast,
+        refColors,
+        style: job.plan.style,
+        width: target.width,
+        height: target.height,
+        fps: FPS,
+        isFirst: index === 0,
+        isLast: index === job.shots.length - 1,
+        tailPad: index === 0 ? 0 : TRANSITION_SECONDS,
+        outputDir: clipsDir(),
+        signal: controller.signal,
+        onProgress: (progress, stage) => {
+          if (shot.status !== "rendering") return;
+          shot.progress = Math.min(99, Math.max(15, Math.round(15 + progress * 0.85)));
+          shot.stage = stage;
+          persistSoon(job);
+        },
+      });
+      shot.status = "done";
+      shot.progress = 100;
+      shot.clipId = result.id;
+      shot.stage = "Shot ready";
+      shot.error = undefined;
+    } catch (error) {
+      const reason = controller.signal.aborted ? controller.signal.reason : null;
+      if (job.status === "cancelled") {
+        shot.status = "queued";
+        shot.progress = 0;
+        shot.stage = undefined;
+        shot.error = undefined;
+      } else if (reason instanceof AppError) {
+        shot.status = "error";
+        shot.error = reason.message;
+        shot.stage = undefined;
+      } else {
+        shot.status = "error";
+        shot.error = errorText(error, "The local engine could not render this shot. Try again.");
+        shot.stage = undefined;
+        console.error("[kage] job shot failed", job.id, scene.id, error);
+      }
+    } finally {
+      if (timer) clearTimeout(timer);
+      rt.controllers.delete(key);
+      rt.active.delete(key);
+      persist(job);
+      settleJob(job);
+      schedulePump();
+    }
+  })();
+  rt.active.set(key, task);
+}
+
+function launchStitch(job: Job): void {
+  const rt = runtime();
+  const key = `${job.id}:stitch`;
+  if (rt.active.has(key)) return;
+  job.status = "stitching";
+  job.error = undefined;
+  persist(job);
+
+  const task = (async () => {
+    try {
+      const totalSeconds = job.plan.scenes.reduce((sum, scene) => sum + scene.duration, 0);
+      const result = await stitchClips({
+        videoIds: job.shots.map((shot) => shot.clipId as string),
+        title: job.plan.title,
+        totalSeconds,
+        mood: job.plan.mood,
+        transitions: job.plan.scenes.slice(1).map((scene) => scene.transition),
+        durations: job.plan.scenes.map((scene) => scene.duration),
+        transitionSeconds: TRANSITION_SECONDS,
+        scenes: job.plan.scenes.map((scene) => ({
+          title: scene.title,
+          duration: scene.duration,
+          shotType: scene.shotType,
+          lines: scene.lines ?? [],
+          actors: scene.actors.map((actor) => ({ char: actor.char, action: actor.action })),
+          weather: scene.weather,
+        })),
+        meta: {
+          aspect: job.aspect,
+          quality: job.quality,
+          style: job.plan.style,
+          genre: job.plan.genre,
+          cast: job.plan.cast.map((member) => ({ name: member.name, role: member.role, voice: member.voice })),
+        },
+      });
+      job.renderId = result.id;
+      job.finalVideo = {
+        id: result.id,
+        url: result.url,
+        downloadUrl: `${result.url}?download=1`,
+        totalSeconds: result.totalSeconds,
+        title: result.title,
+        width: result.width,
+        height: result.height,
+        scenes: result.scenes,
+      };
+      job.status = "done";
+      job.error = undefined;
+    } catch (error) {
+      job.status = "error";
+      job.error = `Could not join the shots into the final film. ${errorText(error, "Press Join final cut to try again.")}`;
+      console.error("[kage] job stitch failed", job.id, error);
+    } finally {
+      rt.active.delete(key);
+      persist(job);
+      schedulePump();
+    }
+  })();
+  rt.active.set(key, task);
+}
+
+function pump(): void {
+  const rt = runtime();
+  rt.pumpScheduled = false;
+  try {
+    if (!rt.loaded) ensureJobs();
+    const limit = Math.max(1, Math.floor(renderConcurrency() || 1));
+    for (;;) {
+      if (rt.active.size >= limit) break;
+      const next = nextQueuedShot();
+      if (next) {
+        launchShot(next.job, next.index);
+        continue;
+      }
+      const stitchJob = [...rt.jobs.values()].find(
+        (job) => job.status === "stitching" && !job.renderId && !rt.active.has(`${job.id}:stitch`),
+      );
+      if (stitchJob) {
+        launchStitch(stitchJob);
+        continue;
+      }
+      break;
+    }
+    for (const job of rt.jobs.values()) settleJob(job);
+  } catch (error) {
+    console.error("[kage] job pump error", error);
+  }
+}
+
+function findJob(id: string): Job {
+  ensureJobs();
+  if (!JOB_ID.test(id)) throw new AppError(400, "Invalid job id.");
+  const job = runtime().jobs.get(id);
+  if (!job) throw new AppError(404, "This render job was not found. Plan the film again.");
+  return job;
+}
+
+function pruneJobs(): void {
+  try {
+    const rt = runtime();
+    const jobs = [...rt.jobs.values()].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+    const names = readdirSync(jobsDir());
+    for (let i = 20; i < jobs.length; i += 1) {
+      const job = jobs[i];
+      if (job.status === "queued" || job.status === "running" || job.status === "stitching") continue;
+      rt.jobs.delete(job.id);
+      for (const name of names) {
+        if (name.startsWith(job.id)) void rm(path.join(jobsDir(), name), { force: true }).catch(() => undefined);
+      }
+    }
+  } catch {
+    // Pruning is best effort.
+  }
+}
+
+export interface CreateJobInput {
+  plan: unknown;
+  aspect: unknown;
+  quality: unknown;
+  reference: Buffer;
+}
+
+export async function createJob(input: CreateJobInput): Promise<Job> {
+  ensureJobs();
+  if (input.aspect !== "16:9" && input.aspect !== "9:16") {
+    throw new AppError(400, "Aspect ratio must be 16:9 or 9:16.");
+  }
+  if (input.quality !== "standard" && input.quality !== "cinematic") {
+    throw new AppError(400, "Quality must be standard or cinematic.");
+  }
+  if (!input.plan || typeof input.plan !== "object") {
+    throw new AppError(400, "The film plan is missing. Plan the film again.");
+  }
+  const raw = input.plan as Record<string, unknown>;
+  const rawScenes = Array.isArray(raw.scenes) ? raw.scenes : [];
+  if (rawScenes.length < 1 || rawScenes.length > 10) {
+    throw new AppError(400, "A film needs between 1 and 10 shots.");
+  }
+  const scenes: FilmScene[] = rawScenes.map((scene, index) => ({ ...parseScene(scene), id: index + 1 }));
+  const totalSeconds = scenes.reduce((sum, scene) => sum + scene.duration, 0);
+  if (totalSeconds <= 0 || totalSeconds > 120) {
+    throw new AppError(400, "The final film must be no longer than 120 seconds.");
+  }
+  const style: AnimStyle = (ANIM_STYLES as unknown[]).includes(raw.style) ? (raw.style as AnimStyle) : "anime";
+  const plan: FilmPlan = {
+    title: clean(raw.title, 100) || "KAGE film",
+    logline: clean(raw.logline, 400),
+    styleBible: clean(raw.styleBible, 2000),
+    characterSheet: clean(raw.characterSheet, 2000),
+    mood: isPaletteKey(raw.mood) ? raw.mood : "moonBlue",
+    style,
+    genre: clean(raw.genre, 60) || "Story",
+    cast: parseCast(raw.cast),
+    scenes,
+  };
+
+  let reference: Buffer;
+  try {
+    reference = await sharp(input.reference)
+      .rotate()
+      .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 92 })
+      .toBuffer();
+  } catch {
+    throw new AppError(400, "The reference image could not be read. Use a PNG, JPG or WebP file.");
+  }
+
+  const now = new Date().toISOString();
+  const job: Job = {
+    id: randomUUID(),
+    createdAt: now,
+    updatedAt: now,
+    status: "queued",
+    plan,
+    aspect: input.aspect,
+    quality: input.quality,
+    shots: scenes.map((scene) => ({
+      id: scene.id,
+      status: "queued",
+      progress: 0,
+      keyframe: false,
+      attempts: 0,
+    })),
+  };
+
+  await mkdir(jobsDir(), { recursive: true });
+  await writeFile(jobRefFile(job.id), reference);
+  runtime().jobs.set(job.id, job);
+  persist(job);
+  pruneJobs();
+  schedulePump();
+  return job;
+}
+
+export function listJobs(): Job[] {
+  ensureJobs();
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  return [...runtime().jobs.values()]
+    .filter((job) => UNFINISHED.includes(job.status) && Date.parse(job.createdAt) >= cutoff)
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+    .slice(0, 6);
+}
+
+export function getJob(id: string): Job {
+  return findJob(id);
+}
+
+export function retryJob(id: string): Job {
+  const job = findJob(id);
+  if (job.status === "done") return job;
+  const allDone = job.shots.every((shot) => shot.status === "done");
+  if (allDone) {
+    if (!job.renderId) job.status = "stitching";
+    job.error = undefined;
+    persist(job);
+    schedulePump();
+    return job;
+  }
+  for (const shot of job.shots) {
+    if (shot.status === "error") {
+      shot.status = "queued";
+      shot.progress = 0;
+      shot.error = undefined;
+      shot.stage = undefined;
+    }
+  }
+  if (job.status === "error" || job.status === "cancelled") {
+    job.status = "queued";
+    job.error = undefined;
+  }
+  persist(job);
+  schedulePump();
+  return job;
+}
+
+export function cancelJob(id: string): Job {
+  const rt = runtime();
+  const job = findJob(id);
+  if (job.status === "done") return job;
+  job.status = "cancelled";
+  for (const shot of job.shots) {
+    if (shot.status === "keyframe" || shot.status === "rendering") {
+      shot.status = "queued";
+      shot.progress = 0;
+      shot.stage = undefined;
+    }
+  }
+  for (const [key, controller] of rt.controllers) {
+    if (key.startsWith(`${job.id}:`)) controller.abort();
+  }
+  persist(job);
+  return job;
+}
+
+export async function clearFinishedJobs(): Promise<void> {
+  ensureJobs();
+  const rt = runtime();
+  for (const job of [...rt.jobs.values()]) {
+    if (job.status === "done" || job.status === "error" || job.status === "cancelled") {
+      rt.jobs.delete(job.id);
+      const names = await readdir(jobsDir()).catch(() => [] as string[]);
+      for (const name of names) {
+        if (name.startsWith(job.id)) await rm(path.join(jobsDir(), name), { force: true }).catch(() => undefined);
+      }
+    }
+  }
+}
