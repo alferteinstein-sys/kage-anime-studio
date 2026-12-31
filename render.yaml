@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: kage-anime-studio
+    runtime: docker
+    plan: free
+    region: oregon
+    healthCheckPath: /
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      - key: FFMPEG_PATH
+        value: /usr/bin/ffmpeg
+      - key: HOSTNAME
+        value: 0.0.0.0
