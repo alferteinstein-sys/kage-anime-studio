@@ -611,6 +611,28 @@ const FIGHT_BEATS: Array<{ title: string; role: string; sound: string }> = [
   { title: "Final Strike", role: "One last exchange of weapon swings decides the friendly duel.", sound: "Huge cartoon impact, bright chord, held drum" },
 ];
 
+/** Short cartoon duel lines for fight scenes: one for the hero, one for the rival. No gore. */
+const FIGHT_HERO_LINES: string[] = [
+  "My {hgear} is ready, {rival}! Let us go!",
+  "Too slow, {rival}! Try again!",
+  "Nice block! Now block this one!",
+  "My {hgear} is shining bright today!",
+  "Here comes my big swing, {rival}!",
+  "En garde, {rival}! Here I come!",
+  "Ha! Is that all you have got?",
+  "Hold still, {rival}! I am just warming up!",
+];
+const FIGHT_RIVAL_LINES: string[] = [
+  "Cool off, {hero}! My {rgear} says no!",
+  "Is that all you have got, {hero}?",
+  "You swing wide, {hero}! I will not miss!",
+  "My {rgear} is just warming up!",
+  "Nice try, {hero}! Watch this!",
+  "Clang! Again, {hero}! Let us dance!",
+  "Not bad! But I am faster!",
+  "My turn, {hero}! Dodge this!",
+];
+
 /** Builds a fresh locked cast for this prompt. Names, looks, voices and traits come from the prompt and a per-plan seed. */
 function buildCast(
   idea: string,
@@ -1127,10 +1149,16 @@ function resolveText(
   const fallback = cast[0]?.name ?? "Lead";
   const ally = cast.find((c) => c.role === "ally")?.name ?? fallback;
   const rival = cast.find((c) => c.role === "rival")?.name ?? fallback;
+  const gearOf = (role: CharacterSpec["role"]) => {
+    const c = cast.find((x) => x.role === role);
+    return c?.weapon && c?.element ? `${c.element} ${c.weapon}` : "weapon";
+  };
   const values: Record<string, string> = {
     hero: names.hero ?? fallback,
     ally,
     rival,
+    hgear: gearOf("hero"),
+    rgear: gearOf("rival"),
     friend: names.friend ?? ally,
     mentor: names.mentor ?? rival,
     obj: facts.objectPhrase,
@@ -1238,12 +1266,48 @@ function buildLines(
   sceneIndex: number,
   usedLines: Set<string>,
   rng: () => number,
+  fight = false,
 ): DialogueLine[] {
-  const bank = LINE_TEMPLATES[beat.kind] ?? LINE_TEMPLATES.setup;
-  const count = duration >= 12 ? 4 : duration >= 8 ? 3 : 1;
   const inShot = actors.map((a) => a.char);
   const usedSpeakers: number[] = [];
   const lines: DialogueLine[] = [];
+  if (fight) {
+    // Fight scenes get short cartoon duel lines: one for the hero and one for the rival.
+    const heroIdx = cast.findIndex((c) => c.role === "hero");
+    const rivalIdx = cast.findIndex((c) => c.role === "rival");
+    const hIdx = heroIdx >= 0 ? heroIdx : inShot[0] ?? 0;
+    const rIdx = rivalIdx >= 0 ? rivalIdx : inShot.find((c) => c !== hIdx) ?? hIdx;
+    const count = duration >= 8 ? 2 : 1;
+    const speakers = count === 2 ? [hIdx, rIdx] : [sceneIndex % 2 === 0 ? hIdx : rIdx];
+    const slot = (duration - 0.9) / count;
+    for (let i = 0; i < count; i += 1) {
+      const speaker = speakers[i] ?? hIdx;
+      const bank = speaker === hIdx ? FIGHT_HERO_LINES : FIGHT_RIVAL_LINES;
+      let chosenText: string | null = null;
+      for (const seed of shuffle(rng, bank)) {
+        const text = resolveText(seed, cast, facts, sceneIndex + i).slice(0, 110);
+        const key = text.toLowerCase();
+        if (usedLines.has(key)) continue;
+        chosenText = text;
+        usedLines.add(key);
+        break;
+      }
+      if (!chosenText) continue;
+      const words = chosenText.split(/\s+/).filter(Boolean).length;
+      const start = Number((0.55 + i * slot).toFixed(2));
+      const windowEnd = Math.min(duration - 0.35, 0.55 + i * slot + slot * 0.9);
+      const speech = Math.min(windowEnd - start, 0.38 + words * 0.33);
+      lines.push({
+        char: speaker,
+        text: chosenText,
+        start,
+        end: Number((start + Math.max(0.55, speech)).toFixed(2)),
+      });
+    }
+    return lines;
+  }
+  const bank = LINE_TEMPLATES[beat.kind] ?? LINE_TEMPLATES.setup;
+  const count = duration >= 12 ? 4 : duration >= 8 ? 3 : 1;
   const slot = (duration - 0.9) / count;
   const candidates = shuffle(rng, bank);
 
@@ -1411,7 +1475,7 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
     const transition = index === 0 ? "fade" : pick(rng, beat.transitions);
     const { actors, heroAction } = composeActors(beat, cast, genre, index, previousHeroAction, rng, style);
     previousHeroAction = heroAction;
-    const lines = buildLines(beat, cast, actors, facts, duration, index, usedLines, rng);
+    const lines = buildLines(beat, cast, actors, facts, duration, index, usedLines, rng, fightPlan);
     const dialogue = lines.map((line) => `${cast[line.char]?.name ?? "Lead"}: ${line.text}`).join(" ");
 
     let title = fillTitle(pick(rng, fightBeat ? [fightBeat.title] : beat.title), facts, cast);

@@ -9,6 +9,7 @@ import type {
   CharacterSpec,
   CharacterVoice,
   DialogueLine,
+  ElementKey,
   EnvironmentKey,
   FilmScene,
   HairStyle,
@@ -17,8 +18,13 @@ import type {
   SceneDuration,
   ShotKey,
   TransitionKey,
+  WeaponKind,
   WeatherKey,
 } from "../types";
+
+/** Fantasy weapons and elements a stick fighter can carry. */
+const WEAPON_KEYS: WeaponKind[] = ["sword", "blade", "staff", "hammer"];
+const ELEMENT_KEYS: ElementKey[] = ["fire", "ice", "lightning", "wind", "earth"];
 
 export const SHOT_KEYS: ShotKey[] = [
   "wide",
@@ -368,6 +374,10 @@ function parseOneCharacter(raw: unknown, index: number): CharacterSpec {
   const c = raw as Record<string, unknown>;
   const build =
     typeof c.build === "number" && Number.isFinite(c.build) ? Math.min(1.15, Math.max(0.85, c.build)) : base.build;
+  // Fight gear must survive validation: the rig needs it to draw the weapon and element.
+  const weapon = (WEAPON_KEYS as unknown[]).includes(c.weapon) ? (c.weapon as WeaponKind) : undefined;
+  const element = (ELEMENT_KEYS as unknown[]).includes(c.element) ? (c.element as ElementKey) : undefined;
+  const gear = weapon && element ? { weapon, element } : {};
   return {
     name: text(c.name, 24) || base.name,
     role,
@@ -383,6 +393,7 @@ function parseOneCharacter(raw: unknown, index: number): CharacterSpec {
     hairStyle: pick(c.hairStyle, HAIR_STYLES, base.hairStyle),
     accessory: pick(c.accessory, ACCESSORIES, base.accessory),
     build,
+    ...gear,
   };
 }
 

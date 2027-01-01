@@ -236,7 +236,7 @@ export const FIGHT_POSES: Record<string, Pose> = {
     head: -0.2,
     hipShift: 0,
     bob: 0,
-    lift: 0.04,
+    lift: 0.012,
     thighA: 0.35,
     kneeA: 0.5,
     thighB: 0.12,
@@ -567,6 +567,13 @@ export function fightPose(
     // The shield glow of a block follows the block key window.
     if (pose.blockGlow > 0.05) {
       pose.blockGlow *= 0.85 + 0.15 * Math.sin(t * 30);
+    }
+    // The defender also sparks at each landed clash, in its own element (fire flare vs ice crystals).
+    for (const strike of script.strikes) {
+      const age = t - strike.impact;
+      if (age >= -0.035 && age <= 0.18) {
+        pose.spark = Math.max(pose.spark, clamp(1 - Math.max(0, age) / 0.18, 0, 1));
+      }
     }
   }
   return pose;

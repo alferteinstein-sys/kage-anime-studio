@@ -615,6 +615,8 @@ interface ActorFrame {
   slotX: number;
   size: number;
   groundY: number;
+  /** Element of the other fighter in the scene, used for two-colour clash sparks. */
+  otherElement?: ElementKey;
 }
 
 /** Mouth opening 0..1 for a spoken sentence. Vowel groups set the syllable rhythm. */
@@ -725,9 +727,7 @@ function drawActor(o: ActorFrame): string {
   };
   const legA = leg(pose.thighA, pose.kneeA);
   const legB = leg(pose.thighB, pose.kneeB);
-  const lowest = Math.max(legA.a[1], legB.a[1]) + m.ankle;
   const hipX = pose.hipShift;
-  const hipY = -(lowest) + pose.bob - pose.lift;
 
   const shoulder: Pt = [up[0] * m.torso, up[1] * m.torso];
   const shA: Pt = [shoulder[0] + perp[0] * 0.014, shoulder[1] + perp[1] * 0.014];
@@ -935,32 +935,44 @@ function drawActor(o: ActorFrame): string {
 
   // Fantasy elemental weapon for the stick-fighter look, held in the near hand.
   const elemPal = spec.element ? ELEMENT_COLORS[spec.element] : null;
+  const clashPal = o.otherElement && o.otherElement !== spec.element ? ELEMENT_COLORS[o.otherElement] : elemPal;
   const weaponFx: string[] = [];
+  let weaponTip: Pt | null = null;
   if (style === "fight" && spec.weapon && elemPal) {
     const dirAngle = armA.fa;
     const dir: Pt = [Math.sin(dirAngle), Math.cos(dirAngle)];
     const perpW: Pt = [Math.cos(dirAngle), -Math.sin(dirAngle)];
     const hand = armA.h;
-    const glow = 0.78 + 0.22 * Math.sin(o.t * 9 + o.phase);
-    const spawn = (from: Pt, len: number, s = 0.012) => {
-      const at: Pt = [from[0] + dir[0] * len, from[1] + dir[1] * len];
-      weaponFx.push(`<circle cx="${n(at[0])}" cy="${n(at[1])}" r="${n(s * 1.7)}" fill="${elemPal.main}" opacity="${n(0.7 * glow)}"/>`);
-      weaponFx.push(`<circle cx="${n(at[0])}" cy="${n(at[1])}" r="${n(s * 0.75)}" fill="${elemPal.glow}"/>`);
+    const glow = 0.8 + 0.2 * Math.sin(o.t * 9 + o.phase);
+    // Point in the hand frame: b across the weapon, l along it toward the tip.
+    const P = (b: number, l: number): Pt => [hand[0] + perpW[0] * b + dir[0] * l, hand[1] + perpW[1] * b + dir[1] * l];
+    const poly = (pts: Pt[]): string => pts.map((q) => `${n(q[0])},${n(q[1])}`).join(" ");
+    const tipSparkle = (tip: Pt) => {
+      const s = 0.03 + 0.012 * Math.sin(o.t * 12 + o.phase);
+      weaponFx.push(`<circle cx="${n(tip[0])}" cy="${n(tip[1])}" r="${n(s * 1.7)}" fill="${elemPal.main}" opacity="${n(0.6 * glow)}"/>`);
+      weaponFx.push(`<circle cx="${n(tip[0])}" cy="${n(tip[1])}" r="${n(s * 0.75)}" fill="${elemPal.glow}"/>`);
+      for (let i = 0; i < 4; i += 1) {
+        const a = (i / 4) * TAU + o.t * 2.4;
+        const L = s * (i % 2 === 0 ? 2.3 : 1.4);
+        weaponFx.push(line([tip[0] + Math.cos(a) * s * 0.5, tip[1] + Math.sin(a) * s * 0.5], [tip[0] + Math.cos(a) * L, tip[1] + Math.sin(a) * L], 0.013, elemPal.glow, 0.9));
+      }
     };
     if (spec.weapon === "staff") {
-      const top: Pt = [hand[0] - dir[0] * 0.3, hand[1] - dir[1] * 0.3];
-      const base: Pt = [hand[0] + dir[0] * 0.34, hand[1] + dir[1] * 0.34];
-      front.push(line(top, base, 0.048 + ow * 1.6, ink));
-      front.push(line(top, base, 0.034, "#d9b877"));
-      front.push(`<circle cx="${n(top[0])}" cy="${n(top[1])}" r="${n(0.09)}" fill="${elemPal.main}" opacity="${n(0.4 * glow)}"/>`);
-      front.push(`<circle cx="${n(top[0])}" cy="${n(top[1])}" r="${n(0.058)}" fill="${elemPal.bright}" stroke="${ink}" stroke-width="${n(ow * 1.4)}"/>`);
-      front.push(`<circle cx="${n(top[0] - 0.016)}" cy="${n(top[1] - 0.018)}" r="${n(0.02)}" fill="${elemPal.glow}"/>`);
-      spawn(top, 0, 0.014);
+      const top = P(0, -0.3);
+      const base = P(0, 0.3);
+      weaponTip = top;
+      front.push(line(top, base, 0.046 + ow * 1.7, ink));
+      front.push(line(top, base, 0.032, "#d9b877"));
+      front.push(`<circle cx="${n(top[0])}" cy="${n(top[1])}" r="${n(0.095)}" fill="${elemPal.main}" opacity="${n(0.42 * glow)}"/>`);
+      front.push(`<circle cx="${n(top[0])}" cy="${n(top[1])}" r="${n(0.06)}" fill="${elemPal.bright}" stroke="${ink}" stroke-width="${n(ow * 1.5)}"/>`);
+      front.push(`<circle cx="${n(top[0] - 0.016)}" cy="${n(top[1] - 0.018)}" r="${n(0.022)}" fill="${elemPal.glow}"/>`);
+      tipSparkle(top);
     } else if (spec.weapon === "hammer") {
-      const tail: Pt = [hand[0] - dir[0] * 0.08, hand[1] - dir[1] * 0.08];
-      const headC: Pt = [hand[0] + dir[0] * 0.32, hand[1] + dir[1] * 0.32];
-      front.push(line(tail, headC, 0.046 + ow * 1.6, ink));
-      front.push(line(tail, headC, 0.034, "#b9854a"));
+      const tail = P(0, -0.09);
+      const headC = P(0, 0.3);
+      weaponTip = P(0, 0.39);
+      front.push(line(tail, headC, 0.046 + ow * 1.7, ink));
+      front.push(line(tail, headC, 0.032, "#b9854a"));
       const hw = 0.15;
       const hh = 0.12;
       const corners: Pt[] = [
@@ -969,35 +981,89 @@ function drawActor(o: ActorFrame): string {
         [headC[0] - perpW[0] * hw + dir[0] * hh, headC[1] - perpW[1] * hw + dir[1] * hh],
         [headC[0] - perpW[0] * hw, headC[1] - perpW[1] * hw],
       ];
-      front.push(`<polygon points="${corners.map((q) => `${n(q[0])},${n(q[1])}`).join(" ")}" fill="${elemPal.main}" stroke="${ink}" stroke-width="${n(ow * 1.8)}" stroke-linejoin="round"/>`);
-      front.push(`<polygon points="${corners.map((q) => `${n((q[0] + headC[0]) / 2)},${n((q[1] + headC[1]) / 2)}`).join(" ")}" fill="${elemPal.bright}" opacity=".8"/>`);
-      spawn(headC, 0.02, 0.016);
+      front.push(`<polygon points="${poly(corners)}" fill="${elemPal.main}" stroke="${ink}" stroke-width="${n(ow * 1.8)}" stroke-linejoin="round"/>`);
+      front.push(`<polygon points="${poly(corners.map((q): Pt => [(q[0] + headC[0]) / 2, (q[1] + headC[1]) / 2]))}" fill="${elemPal.bright}" opacity=".8"/>`);
+      tipSparkle(weaponTip);
     } else {
-      const len = spec.weapon === "blade" ? 0.38 : 0.36;
-      const hilt: Pt = [hand[0] - dir[0] * 0.07, hand[1] - dir[1] * 0.07];
-      const tip: Pt = [hand[0] + dir[0] * len, hand[1] + dir[1] * len];
-      const gA: Pt = [hand[0] + perpW[0] * 0.07, hand[1] + perpW[1] * 0.07];
-      const gB: Pt = [hand[0] - perpW[0] * 0.07, hand[1] - perpW[1] * 0.07];
-      front.push(line(gA, gB, 0.036, ink));
-      front.push(line(gA, gB, 0.022, elemPal.main));
-      front.push(line(hilt, tip, 0.1, elemPal.main, 0.32 * glow));
-      front.push(line(hilt, tip, 0.064 + ow * 1.2, ink));
-      front.push(line(hilt, tip, 0.046, elemPal.bright));
-      front.push(line([lerp(hilt[0], tip[0], 0.12), lerp(hilt[1], tip[1], 0.12)], [lerp(hilt[0], tip[0], 0.8), lerp(hilt[1], tip[1], 0.8)], 0.018, elemPal.glow));
-      spawn(hilt, len * 0.55, 0.012);
-      spawn(hilt, len * 0.95, 0.014);
+      // Sword or blade: a bold cartoon blade, a little shorter than the arm reach.
+      const len = spec.weapon === "blade" ? 0.31 : 0.3;
+      const tip = P(0, len);
+      weaponTip = tip;
+      const bw = 0.052;
+      // Soft element halo behind the blade.
+      front.push(line(P(0, 0.03), P(0, len), 0.15, elemPal.main, 0.2 * glow));
+      // Grip and cross guard sit in the hand.
+      front.push(line(P(0, -0.06), P(0, 0.035), 0.05 + ow * 1.5, ink));
+      front.push(line(P(0, -0.06), P(0, 0.035), 0.034, "#5c3b26"));
+      front.push(line(P(-0.085, 0.04), P(0.085, 0.04), 0.05 + ow * 1.5, ink));
+      front.push(line(P(-0.085, 0.04), P(0.085, 0.04), 0.034, elemPal.main));
+      // Leaf-shaped blade: ink outline, element fill, bright edge and white-hot core.
+      const outline: Pt[] = [P(-bw * 0.62, 0.055), P(-bw, len * 0.22), P(-bw * 0.82, len * 0.7), tip, P(bw * 0.82, len * 0.7), P(bw, len * 0.22), P(bw * 0.62, 0.055)];
+      front.push(`<polygon points="${poly(outline)}" fill="${elemPal.main}" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`);
+      front.push(`<polygon points="${poly([P(0, 0.075), P(bw * 0.52, len * 0.26), P(0, len * 0.93), P(-bw * 0.52, len * 0.26)])}" fill="${elemPal.bright}"/>`);
+      front.push(`<polygon points="${poly([P(0, 0.11), P(bw * 0.24, len * 0.3), P(0, len * 0.84), P(-bw * 0.12, len * 0.32)])}" fill="${elemPal.glow}" opacity=".95"/>`);
+      if (spec.element === "fire") {
+        // Flame tongues licking off both edges of the blade.
+        for (let i = 0; i < 4; i += 1) {
+          const k = 0.2 + i * 0.18;
+          const flick = 0.5 + 0.5 * Math.sin(o.t * 13 + o.phase + i * 1.7);
+          const h = 0.034 + 0.02 * flick;
+          for (const side of [-1, 1]) {
+            const back = P(side * bw * 0.55, len * (k + 0.02));
+            const peak = P(side * (bw * 0.72 + h), len * (k + 0.12));
+            const next = P(side * bw * 0.72, len * (k + 0.2));
+            front.push(`<path d="M ${n(back[0])} ${n(back[1])} Q ${n(peak[0])} ${n(peak[1])} ${n(next[0])} ${n(next[1])} Q ${n(lerp(peak[0], back[0], 0.7))} ${n(lerp(peak[1], back[1], 0.55))} ${n(back[0])} ${n(back[1])} Z" fill="${i % 2 === 0 ? elemPal.main : elemPal.bright}" stroke="${ink}" stroke-width="${n(ow * 1.1)}" stroke-linejoin="round"/>`);
+          }
+        }
+      } else if (spec.element === "ice") {
+        // Frost shards: pale blue diamond crystals growing out of both edges.
+        for (let i = 0; i < 3; i += 1) {
+          const k = 0.24 + i * 0.2;
+          const s = 0.036 + 0.012 * (i % 2);
+          for (const side of [-1, 1]) {
+            const shard: Pt[] = [
+              P(side * bw * 0.8, len * (k - 0.04)),
+              P(side * (bw * 0.8 + s), len * (k + 0.06)),
+              P(side * bw * 0.8, len * (k + 0.16)),
+              P(side * bw * 0.62, len * (k + 0.055)),
+            ];
+            front.push(`<polygon points="${poly(shard)}" fill="${i % 2 === 0 ? elemPal.glow : elemPal.bright}" stroke="${ink}" stroke-width="${n(ow * 1.1)}" stroke-linejoin="round"/>`);
+          }
+        }
+      } else {
+        // Small element pips on the edges for the other elements.
+        for (let i = 0; i < 3; i += 1) {
+          const k = 0.26 + i * 0.2;
+          for (const side of [-1, 1]) {
+            const at = P(side * (bw * 0.8 + 0.022), len * k);
+            front.push(`<circle cx="${n(at[0])}" cy="${n(at[1])}" r="${n(0.022)}" fill="${elemPal.bright}" stroke="${ink}" stroke-width="${n(ow)}"/>`);
+          }
+        }
+      }
+      tipSparkle(tip);
     }
-    // Element trail arcs behind fast swings and clashes.
+    // Element ribbon trail arcs behind the moving blade and follows the arm.
     const swing = Math.max(pose.fast, pose.slash);
-    if (swing > 0.04) {
+    if (swing > 0.04 && weaponTip) {
       const pivot: Pt = [shoulder[0], shoulder[1]];
-      const R = spec.weapon === "staff" || spec.weapon === "hammer" ? 0.52 : 0.48;
-      const sweep = clamp(swing, 0.05, 1);
-      const a0 = -2.3;
-      const a1 = a0 + 2.7 * sweep;
-      weaponFx.push(`<path d="${arcPath(pivot, R, a0, a1)}" fill="none" stroke="${elemPal.main}" stroke-width=".1" stroke-linecap="round" opacity="${n(0.55 * sweep)}"/>`);
-      weaponFx.push(`<path d="${arcPath(pivot, R, a0 + 0.18, a1)}" fill="none" stroke="${elemPal.bright}" stroke-width=".05" stroke-linecap="round" opacity="${n(0.9 * sweep)}"/>`);
-      weaponFx.push(`<path d="${arcPath(pivot, R, a0 + 0.35, a1)}" fill="none" stroke="${elemPal.glow}" stroke-width=".018" stroke-linecap="round" opacity="${n(0.95 * sweep)}"/>`);
+      const dx = weaponTip[0] - pivot[0];
+      const dy = weaponTip[1] - pivot[1];
+      const R = Math.max(0.3, Math.hypot(dx, dy));
+      const gamma = Math.atan2(dx, dy);
+      const sweep = clamp(swing, 0.08, 1) * 1.5;
+      const a0 = gamma - sweep;
+      const a1 = gamma;
+      weaponFx.push(`<path d="${arcPath(pivot, R * 0.88, a0, a1)}" fill="none" stroke="${elemPal.main}" stroke-width=".12" stroke-linecap="round" opacity="${n(0.5 * swing)}"/>`);
+      weaponFx.push(`<path d="${arcPath(pivot, R * 0.84, a0 + sweep * 0.12, a1)}" fill="none" stroke="${elemPal.bright}" stroke-width=".07" stroke-linecap="round" opacity="${n(0.92 * swing)}"/>`);
+      weaponFx.push(`<path d="${arcPath(pivot, R * 0.8, a0 + sweep * 0.24, a1)}" fill="none" stroke="${elemPal.glow}" stroke-width=".028" stroke-linecap="round" opacity="${n(0.98 * swing)}"/>`);
+      // Little element drops thrown off the ribbon.
+      for (let i = 0; i < 4; i += 1) {
+        const aa = a0 + ((i + 0.5) / 4) * sweep;
+        const rr = R * (0.9 + 0.06 * Math.sin(i * 2.3 + o.t * 14));
+        const px = pivot[0] + Math.sin(aa) * rr;
+        const py = pivot[1] + Math.cos(aa) * rr;
+        weaponFx.push(`<circle cx="${n(px)}" cy="${n(py)}" r="${n(0.018 + 0.008 * (i % 2))}" fill="${i % 2 === 0 ? elemPal.bright : elemPal.main}" opacity="${n(0.9 * swing)}"/>`);
+      }
     }
   }
 
@@ -1020,35 +1086,111 @@ function drawActor(o: ActorFrame): string {
     fx.push(`<circle cx="0" cy="${n(-0.42)}" r="${n(0.46 * pulse)}" fill="none" stroke="${palette.highlight}" stroke-width=".011" opacity="${n(0.34 * pose.aura)}"/>`);
   }
   if (pose.blockGlow > 0.01) {
-    const bx = armA.h[0] + 0.1;
-    const by = armA.h[1] - 0.02;
+    // A block holds the weapon or fist in front; the clash glow sits on it.
+    const guard: Pt = style === "fight" && weaponTip ? weaponTip : [armA.h[0] + 0.1, armA.h[1] - 0.02];
+    const bx = guard[0];
+    const by = guard[1];
     fx.push(`<circle cx="${n(bx)}" cy="${n(by)}" r="${n(0.17)}" fill="url(#rigAura)" opacity="${n(0.7 * pose.blockGlow)}"/>`);
     fx.push(`<circle cx="${n(bx)}" cy="${n(by)}" r="${n(0.15 + 0.01 * Math.sin(o.t * 18))}" fill="none" stroke="${palette.highlight}" stroke-width=".013" opacity="${n(0.6 * pose.blockGlow)}"/>`);
+    if (style === "fight" && elemPal) {
+      // Clash sparks of both fighters' elements alternate around the guard.
+      const otherPal = clashPal && clashPal !== elemPal ? clashPal : elemPal;
+      for (let i = 0; i < 10; i += 1) {
+        const a = (i / 10) * TAU + o.t * 3;
+        const r0 = 0.1;
+        const r1 = (i % 2 === 0 ? 0.27 : 0.2) * (0.75 + 0.25 * pose.blockGlow);
+        const pal = i % 2 === 0 ? elemPal : otherPal;
+        const p0: Pt = [bx + Math.cos(a) * r0, by + Math.sin(a) * r0];
+        const p1: Pt = [bx + Math.cos(a) * r1, by + Math.sin(a) * r1];
+        fx.push(line(p0, p1, 0.026, ink, pose.blockGlow));
+        fx.push(line(p0, p1, 0.017, i % 2 === 0 ? pal.bright : pal.main, pose.blockGlow));
+      }
+    }
   }
-  // Hit spark at the point of contact (punching hand or kicking foot).
+  // Hit spark at the point of contact: weapon tip when a fighter holds a weapon, else hand or foot.
   if (pose.spark > 0.01) {
     const onFoot = pose.sparkLeg > 0.5;
-    const origin: Pt = onFoot ? legA.toe : armA.h;
-    const pulse = 0.75 + 0.45 * pose.spark;
-    // Fighters spark in their own element, so a clash shows both elements at once.
-    const sparkMain = style === "fight" && elemPal ? elemPal.main : "#ffd23f";
-    const sparkBright = style === "fight" && elemPal ? elemPal.bright : "#fff8d6";
-    const sparkCore = style === "fight" && elemPal ? elemPal.glow : "#ffe45c";
-    const rays: string[] = [];
-    for (let i = 0; i < 10; i += 1) {
-      const a = (i / 10) * TAU + o.t * 2.2;
-      const inner = 0.03 * pulse;
-      const outer = (i % 2 === 0 ? 0.12 : 0.075) * pulse;
-      rays.push(
-        `<line x1="${n(origin[0] + Math.cos(a) * inner)}" y1="${n(origin[1] + Math.sin(a) * inner)}" x2="${n(origin[0] + Math.cos(a) * outer)}" y2="${n(origin[1] + Math.sin(a) * outer)}" stroke="${ink}" stroke-width=".034" stroke-linecap="round"/>` +
-          `<line x1="${n(origin[0] + Math.cos(a) * inner)}" y1="${n(origin[1] + Math.sin(a) * inner)}" x2="${n(origin[0] + Math.cos(a) * outer)}" y2="${n(origin[1] + Math.sin(a) * outer)}" stroke="${i % 2 === 0 ? sparkMain : sparkBright}" stroke-width=".02" stroke-linecap="round"/>`,
+    // The attacker sparks at the blade tip; the defender sparks on the chest where the blow lands.
+    const chest: Pt = [shoulder[0] + up[0] * 0.1, shoulder[1] + up[1] * 0.1];
+    const defenderHit = style === "fight" && actor.action === "fight" && spec.role === "rival";
+    const origin: Pt = defenderHit ? chest : style === "fight" && weaponTip ? weaponTip : onFoot ? legA.toe : armA.h;
+    const pulse = 0.78 + 0.42 * pose.spark;
+    const mine = style === "fight" && elemPal ? elemPal : null;
+    if (mine) {
+      const other = clashPal && clashPal !== mine ? clashPal : null;
+      const pts = (q: Pt[]): string => q.map((v) => `${n(v[0])},${n(v[1])}`).join(" ");
+      const petal = (a: number, ri: number, ro: number, w: number): Pt[] => {
+        const cs = Math.cos(a);
+        const sn = Math.sin(a);
+        const mx = origin[0] + cs * ((ri + ro) / 2);
+        const my = origin[1] + sn * ((ri + ro) / 2);
+        return [
+          [origin[0] + cs * ri, origin[1] + sn * ri],
+          [mx - sn * w, my + cs * w],
+          [origin[0] + cs * ro, origin[1] + sn * ro],
+          [mx + sn * w, my - cs * w],
+        ];
+      };
+      // One clash burst: petal sparks alternate between this fighter's element and the other fighter's.
+      const petals = 10;
+      for (let i = 0; i < petals; i += 1) {
+        const a = (i / petals) * TAU + o.t * 0.9;
+        const split = other !== null && i % 2 === 1;
+        const pal = split ? (other as NonNullable<typeof other>) : mine;
+        const ro = (split ? 0.13 : 0.19) * pulse;
+        fx.push(`<polygon points="${pts(petal(a, 0.035 * pulse, ro, 0.032 * pulse))}" fill="${split ? pal.bright : pal.main}" stroke="${ink}" stroke-width=".02" stroke-linejoin="round"/>`);
+      }
+      fx.push(`<circle cx="${n(origin[0])}" cy="${n(origin[1])}" r="${n(0.07 * pulse)}" fill="${mine.glow}" stroke="${ink}" stroke-width=".022"/>`);
+      fx.push(`<circle cx="${n(origin[0])}" cy="${n(origin[1])}" r="${n(0.038 * pulse)}" fill="#ffffff" opacity="${n(pose.spark)}"/>`);
+      if (spec.element === "fire") {
+        // Short orange flare where the fire hit lands.
+        for (let i = 0; i < 5; i += 1) {
+          const a = (i / 5) * TAU + 0.4 + o.t * 0.6;
+          const inner = 0.07 * pulse;
+          const outer = (0.24 + 0.05 * (i % 2)) * pulse;
+          const s0: Pt = [origin[0] + Math.cos(a - 0.3) * inner, origin[1] + Math.sin(a - 0.3) * inner];
+          const ctrl: Pt = [origin[0] + Math.cos(a) * outer * 1.15, origin[1] + Math.sin(a) * outer * 1.15];
+          const tip: Pt = [origin[0] + Math.cos(a) * (outer + 0.05 * pulse), origin[1] + Math.sin(a) * (outer + 0.05 * pulse)];
+          const ctrl2: Pt = [origin[0] + Math.cos(a + 0.35) * outer * 0.6, origin[1] + Math.sin(a + 0.35) * outer * 0.6];
+          const s1: Pt = [origin[0] + Math.cos(a + 0.3) * inner, origin[1] + Math.sin(a + 0.3) * inner];
+          fx.push(`<path d="M ${n(s0[0])} ${n(s0[1])} Q ${n(ctrl[0])} ${n(ctrl[1])} ${n(tip[0])} ${n(tip[1])} Q ${n(ctrl2[0])} ${n(ctrl2[1])} ${n(s1[0])} ${n(s1[1])} Z" fill="${i % 2 === 0 ? "#ff8a2a" : "#ffd23f"}" opacity="${n(0.85 * pose.spark)}"/>`);
+        }
+      } else if (spec.element === "ice") {
+        // Pale blue crystals and frost where the ice hit lands.
+        for (let i = 0; i < 7; i += 1) {
+          const a = (i / 7) * TAU + 0.2;
+          const L = (i % 2 === 0 ? 0.13 : 0.085) * pulse;
+          const cs = Math.cos(a);
+          const sn = Math.sin(a);
+          const w = 0.03 * pulse;
+          const mid = 0.07 * pulse + L * 0.5;
+          const crystal: Pt[] = [
+            [origin[0] + cs * 0.07 * pulse, origin[1] + sn * 0.07 * pulse],
+            [origin[0] + cs * mid - sn * w, origin[1] + sn * mid + cs * w],
+            [origin[0] + cs * (0.07 * pulse + L), origin[1] + sn * (0.07 * pulse + L)],
+            [origin[0] + cs * mid + sn * w, origin[1] + sn * mid - cs * w],
+          ];
+          fx.push(`<polygon points="${pts(crystal)}" fill="${i % 2 === 0 ? mine.bright : mine.glow}" stroke="${i % 2 === 0 ? mine.main : "#ffffff"}" stroke-width=".014" stroke-linejoin="round" opacity="${n(Math.max(0.5, pose.spark))}"/>`);
+        }
+      }
+    } else {
+      // Plain hit spark for non-elemental scenes (pale yellow burst).
+      const rays: string[] = [];
+      for (let i = 0; i < 10; i += 1) {
+        const a = (i / 10) * TAU + o.t * 2.2;
+        const inner = 0.03 * pulse;
+        const outer = (i % 2 === 0 ? 0.12 : 0.075) * pulse;
+        rays.push(
+          `<line x1="${n(origin[0] + Math.cos(a) * inner)}" y1="${n(origin[1] + Math.sin(a) * inner)}" x2="${n(origin[0] + Math.cos(a) * outer)}" y2="${n(origin[1] + Math.sin(a) * outer)}" stroke="${ink}" stroke-width=".034" stroke-linecap="round"/>` +
+            `<line x1="${n(origin[0] + Math.cos(a) * inner)}" y1="${n(origin[1] + Math.sin(a) * inner)}" x2="${n(origin[0] + Math.cos(a) * outer)}" y2="${n(origin[1] + Math.sin(a) * outer)}" stroke="${i % 2 === 0 ? "#ffd23f" : "#fff8d6"}" stroke-width=".02" stroke-linecap="round"/>`,
+        );
+      }
+      fx.push(
+        `<circle cx="${n(origin[0])}" cy="${n(origin[1])}" r="${n(0.075 * pulse)}" fill="#ffe45c" stroke="${ink}" stroke-width=".022"/>` +
+          `<circle cx="${n(origin[0])}" cy="${n(origin[1])}" r="${n(0.04 * pulse)}" fill="#ffffff" opacity="${n(pose.spark)}"/>` +
+          rays.join(""),
       );
     }
-    fx.push(
-      `<circle cx="${n(origin[0])}" cy="${n(origin[1])}" r="${n(0.075 * pulse)}" fill="${sparkCore}" stroke="${ink}" stroke-width=".022"/>` +
-        `<circle cx="${n(origin[0])}" cy="${n(origin[1])}" r="${n(0.04 * pulse)}" fill="#ffffff" opacity="${n(pose.spark)}"/>` +
-        rays.join(""),
-    );
   }
   // Speed lines trailing the fast striking limb.
   const streak = Math.max(0, (pose.fast - 0.35) / 0.65);
@@ -1092,16 +1234,53 @@ function drawActor(o: ActorFrame): string {
     }
   }
 
+  // Ground contact: rotate the body points by the fall tilt and drop the body so its
+  // lowest point (the feet, or the fallen back) always rests on the ground line.
+  const tiltRad = -pose.rootTilt;
+  const cosT = Math.cos(tiltRad);
+  const sinT = Math.sin(tiltRad);
+  const contactPts: Pt[] = [
+    legA.k, legA.a, legA.toe, legB.k, legB.a, legB.toe,
+    armA.e, armA.h, armB.e, armB.h,
+    [headC[0], headC[1] - r * 1.12], [headC[0] - r, headC[1]], [headC[0] + r, headC[1]],
+    shoulder,
+  ];
+  let lowestPt = 0;
+  for (const p of contactPts) {
+    const yy = p[0] * sinT + p[1] * cosT;
+    if (yy > lowestPt) lowestPt = yy;
+  }
+  const hipY = -(lowestPt + m.limb * 0.5) - pose.lift;
+
   // Root transform: hip position, lift and fall tilt.
   const tiltDeg = -pose.rootTilt * (180 / Math.PI);
 
   // Ground shadow stays on the floor even when the body is in the air.
   const shadowLift = Math.max(0, pose.lift);
   const shadowScale = clamp(1 - shadowLift * 1.4, 0.45, 1);
-  const bodyCx = o.slotX * o.width + pose.drift * o.size * 0.6;
+  let bodyCx = o.slotX * o.width + pose.drift * o.size * 0.6;
+  if (o.style === "fight" && actor.action === "fight") {
+    // Keep both fighters fully inside the frame with a small margin, even at full knock-back.
+    const margin = o.width * 0.03;
+    const reach = o.size * 0.82;
+    const lo = margin + reach;
+    const hi = o.width - margin - reach;
+    bodyCx = lo <= hi ? clamp(bodyCx, lo, hi) : o.width / 2;
+  }
+  // A fallen body lies to one side, so the floor shadow follows its middle and widens to match.
+  const tilted = Math.abs(pose.rootTilt) > 0.15;
+  let shadowCx = bodyCx + hipX * o.size;
+  if (tilted) {
+    const midPts: Pt[] = [[0, 0], headC, legA.a, legB.a, armA.h];
+    let meanX = 0;
+    for (const q of midPts) meanX += q[0] * cosT - q[1] * sinT;
+    meanX /= midPts.length;
+    shadowCx = bodyCx + facing * o.size * (hipX + meanX);
+  }
+  const shadowWide = 1 + Math.abs(pose.rootTilt) * 0.55;
   const outer: string[] = [];
-  outer.push(`<ellipse cx="${n(bodyCx + hipX * o.size)}" cy="${n(o.groundY + o.size * 0.012)}" rx="${n(o.size * 0.21 * shadowScale)}" ry="${n(o.size * 0.036 * shadowScale)}" fill="#000000" opacity="${n(0.42 * shadowScale)}"/>`);
-  outer.push(`<ellipse cx="${n(bodyCx + hipX * o.size)}" cy="${n(o.groundY + o.size * 0.012)}" rx="${n(o.size * 0.34 * shadowScale)}" ry="${n(o.size * 0.06 * shadowScale)}" fill="#000000" opacity="${n(0.16 * shadowScale)}"/>`);
+  outer.push(`<ellipse cx="${n(shadowCx)}" cy="${n(o.groundY)}" rx="${n(o.size * 0.21 * shadowScale * shadowWide)}" ry="${n(o.size * 0.036 * shadowScale)}" fill="#000000" opacity="${n(0.42 * shadowScale)}"/>`);
+  outer.push(`<ellipse cx="${n(shadowCx)}" cy="${n(o.groundY)}" rx="${n(o.size * 0.34 * shadowScale * shadowWide)}" ry="${n(o.size * 0.06 * shadowScale)}" fill="#000000" opacity="${n(0.16 * shadowScale)}"/>`);
 
   if (pose.aura > 0.01) {
     outer.push(`<circle cx="${n(bodyCx)}" cy="${n(o.groundY - o.size * (0.44 + poselift(pose)))}" r="${n(o.size * 0.62)}" fill="url(#rigAura)" opacity="${n(0.38 * pose.aura)}"/>`);
@@ -1201,13 +1380,36 @@ export function rigFrameSvg(o: RigFrameOptions): string {
           : count === 4
             ? portrait ? 0.3 : 0.225
             : portrait ? 0.255 : 0.21;
-  // Close and medium views draw the cast larger inside the same frame.
-  const viewSize = view === "closeup" ? 1.36 : view === "medium" ? 1.12 : 1;
-  const styleSize = o.style === "fight" || o.style === "kids" ? 1.06 : 1;
-  const maxByWidth = width * widthFactor * viewSize;
-  const baseSize = Math.min(height * layout.size, maxByWidth) * styleSize;
   // Fight clips keep the two fighters closer together so punches and kicks visibly connect.
   const fightMode = scene.actors.some((a) => a.action === "fight");
+  // Close and medium views draw the cast larger inside the same frame.
+  const viewSize = fightMode
+    ? view === "closeup" ? 1.16 : view === "medium" ? 1.06 : view === "action" ? 1.08 : 1
+    : view === "closeup" ? 1.36 : view === "medium" ? 1.12 : 1;
+  const styleSize = o.style === "fight" || o.style === "kids" ? 1.06 : 1;
+  const maxByWidth = width * widthFactor * viewSize;
+  // Fight clips keep the feet above the bottom edge and the whole pair inside the frame.
+  const fightGroundFrac = Math.min(layout.ground, 0.9);
+  const fightPull = view === "closeup" ? 0.72 : view === "medium" ? 0.74 : 0.7;
+  let fightCap = Infinity;
+  if (fightMode) {
+    const marginX = width * 0.045;
+    const groundPx = height * fightGroundFrac;
+    // Head room for the tallest pose (a jump or raised weapon is about 1.42 fighter heights).
+    fightCap = (groundPx - height * 0.04) / 1.42;
+    // Horizontal room from each fighter's slot centre: arm, blade, hair and knock-back drift.
+    for (const actor of scene.actors) {
+      const slot = 0.5 + ((SLOTS[actor.slot] ?? 0.5) - 0.5) * fightPull;
+      const dx = Math.abs(slot - 0.5) * width;
+      fightCap = Math.min(fightCap, (width / 2 - marginX - dx) / 1.0);
+    }
+  }
+  if (Number.isFinite(fightCap)) {
+    // Each fighter is drawn bigger by build and by the style scale, so cap the base size for that.
+    const maxGrow = Math.max(...scene.actors.map((a) => ((cast[a.char] ?? cast[0])?.build || 1) * METRICS[o.style].scale), 1);
+    fightCap = fightCap / maxGrow;
+  }
+  const baseSize = Math.max(1, Math.min(height * layout.size, maxByWidth, fightCap) * styleSize);
 
   const defs = `<defs><radialGradient id="rigAura" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="${o.palette.glow}" stop-opacity=".9"/><stop offset=".45" stop-color="${o.palette.accent}" stop-opacity=".42"/><stop offset="1" stop-color="${o.palette.accent}" stop-opacity="0"/></radialGradient></defs>`;
 
@@ -1218,9 +1420,7 @@ export function rigFrameSvg(o: RigFrameOptions): string {
     const size = baseSize * (spec.build || 1) * METRICS[o.style].scale;
     let slotX = SLOTS[actor.slot] ?? 0.5;
     if (fightMode) {
-      // Center pull for the two fighters, tighter on close views.
-      const pull = view === "closeup" ? 0.8 : view === "medium" ? 0.76 : 0.7;
-      slotX = 0.5 + (slotX - 0.5) * pull;
+      slotX = 0.5 + (slotX - 0.5) * fightPull;
     } else if (view === "closeup") {
       slotX = 0.5 + (slotX - 0.5) * 0.8;
     } else if (view === "medium") {
@@ -1229,6 +1429,13 @@ export function rigFrameSvg(o: RigFrameOptions): string {
     // If two actors share a slot, nudge them apart so they stay readable.
     const sameSlotBefore = scene.actors.slice(0, index).filter((a) => a.slot === actor.slot).length;
     const x = clamp(slotX + sameSlotBefore * 0.06, 0.08, 0.92);
+    // The other fighter's element colours this fighter's clash sparks.
+    const otherSpec = fightMode
+      ? scene.actors
+          .filter((_, i) => i !== index)
+          .map((a) => cast[a.char] ?? cast[0])
+          .find((s) => s && s.element && s.element !== spec.element)
+      : undefined;
     groups.push(
       drawActor({
         scene,
@@ -1244,7 +1451,8 @@ export function rigFrameSvg(o: RigFrameOptions): string {
         index,
         slotX: x,
         size,
-        groundY: height * layout.ground,
+        groundY: height * (fightMode ? fightGroundFrac : layout.ground),
+        otherElement: otherSpec?.element,
       }),
     );
   });

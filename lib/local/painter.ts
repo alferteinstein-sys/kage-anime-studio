@@ -1028,8 +1028,14 @@ async function fetchAiBackground(
     const raw = await fetchPollinationsImage(prompt, width, height, seed, 25000);
     if (!raw || raw.length < 1000) return null;
     // Decode and normalize so a broken reply can never fail the render.
-    const normalized = await sharp(raw)
-      .rotate()
+    const upright = await sharp(raw).rotate().toBuffer({ resolveWithObject: true });
+    const sw = upright.info.width;
+    const sh = upright.info.height;
+    if (sw < 32 || sh < 32) return null;
+    // Trim the bottom-right corner (14% of the width, 12% of the height) so the free
+    // image service's small corner watermark falls outside the painted frame.
+    const normalized = await sharp(upright.data)
+      .extract({ left: 0, top: 0, width: Math.max(8, Math.round(sw * 0.86)), height: Math.max(8, Math.round(sh * 0.88)) })
       .resize(width, height, { fit: "cover" })
       .jpeg({ quality: 92 })
       .toBuffer();
