@@ -199,12 +199,13 @@ export async function warmFilmVoices(input: FilmAudioInput): Promise<void> {
   }
 }
 
-type LineEmotion = "shout" | "question" | "soft" | "calm";
+type LineEmotion = "shout" | "excited" | "question" | "soft" | "calm";
 
 /** Reads the feeling of a spoken line from its words and punctuation. */
 export function lineEmotion(text: string): LineEmotion {
   const t = text.trim();
-  if (/!/.test(t) || /\b[A-Z]{2,}\b/.test(t)) return "shout";
+  if (/!!/.test(t) || /\b[A-Z]{2,}\b/.test(t)) return "shout";
+  if (/!/.test(t)) return "excited";
   if (/\?/.test(t)) return "question";
   if (/\b(softly|quietly|whisper\w*|sadly|low)\b/i.test(t)) return "soft";
   return "calm";
@@ -212,7 +213,8 @@ export function lineEmotion(text: string): LineEmotion {
 
 /** How each feeling changes the performance: pitch, bend across the line, gain and grit. */
 const EMOTION_STYLE: Record<LineEmotion, { pitch: number; bend: number; wobble: number; gain: number; grit: number }> = {
-  shout: { pitch: 1.1, bend: -0.05, wobble: 0.012, gain: 1.32, grit: 1.5 },
+  shout: { pitch: 1.12, bend: -0.06, wobble: 0.014, gain: 1.4, grit: 1.9 },
+  excited: { pitch: 1.06, bend: -0.02, wobble: 0.007, gain: 1.22, grit: 0.7 },
   question: { pitch: 1.03, bend: 0.08, wobble: 0.004, gain: 1.05, grit: 0 },
   soft: { pitch: 0.94, bend: -0.02, wobble: 0.006, gain: 0.86, grit: 0 },
   calm: { pitch: 1.0, bend: 0, wobble: 0, gain: 1.08, grit: 0 },
