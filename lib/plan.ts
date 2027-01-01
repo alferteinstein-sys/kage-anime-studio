@@ -10,6 +10,7 @@ import type {
   CharacterSpec,
   CharacterVoice,
   DialogueLine,
+  ElementKey,
   EnvironmentKey,
   FilmPlan,
   FilmScene,
@@ -21,6 +22,7 @@ import type {
   ShotKey,
   TransitionKey,
   WeatherKey,
+  WeaponKind,
 } from "./types";
 
 type GenreKey = "fight" | "comedy" | "adventure" | "gentle";
@@ -68,6 +70,7 @@ const ENV_LABEL: Record<EnvironmentKey, string> = {
   trainingDojo: "mountain dojo courtyard with lanterns",
   meadowHill: "green meadow hills with a windmill",
   bridge: "suspension bridge over a river city",
+  sunnyPark: "sunny green park with round trees, a bench and a winding path",
 };
 
 const ENV_TITLE: Record<EnvironmentKey, string> = {
@@ -84,6 +87,7 @@ const ENV_TITLE: Record<EnvironmentKey, string> = {
   trainingDojo: "Mountain Dojo",
   meadowHill: "Meadow Hills",
   bridge: "River Bridge",
+  sunnyPark: "Sunny Park",
 };
 
 const ENV_CUES: Record<EnvironmentKey, RegExp> = {
@@ -100,6 +104,7 @@ const ENV_CUES: Record<EnvironmentKey, RegExp> = {
   trainingDojo: /\b(dojo|martial|training|monk|temple|shrine|master|sensei|kung|karate|samurai|ninja)\b/i,
   meadowHill: /\b(meadow|hill|hills|field|grass|grassland|windmill|countryside|farm|garden|valley)\b/i,
   bridge: /\b(bridge|river|canyon|crossing|overpass|viaduct)\b/i,
+  sunnyPark: /\b(park|parks|playground|picnic|lawn|bench|benches)\b/i,
 };
 
 const PALETTE_CUES: Record<PaletteKey, RegExp> = {
@@ -127,6 +132,7 @@ const ENV_PALETTE: Record<EnvironmentKey, PaletteKey> = {
   trainingDojo: "goldDawn",
   meadowHill: "skyAzure",
   bridge: "skyAzure",
+  sunnyPark: "skyAzure",
 };
 
 const ENV_WEATHER: Record<EnvironmentKey, WeatherKey> = {
@@ -143,6 +149,7 @@ const ENV_WEATHER: Record<EnvironmentKey, WeatherKey> = {
   trainingDojo: "petals",
   meadowHill: "petals",
   bridge: "wind",
+  sunnyPark: "clear",
 };
 
 const ALL_ENVS = Object.keys(ENV_LABEL) as EnvironmentKey[];
@@ -281,8 +288,8 @@ function weatherText(weather: WeatherKey, amount: number): string {
 
 function pickStyle(idea: string): AnimStyle {
   if (/\b(roblox|blocky|blocks|noob|obby|voxel)\b/i.test(idea)) return "blocky";
-  if (/\b(stick ?man|stick ?men|stick ?figure|stick ?figures|stickman|火柴)\b/i.test(idea)) return "fight";
-  if (/\b(fight|fights|fighting|battle|duel|boxing|punch|punches|kick|kicks|kung ?fu|karate|brawl|clash|showdown|sparring)\b/i.test(idea)) return "fight";
+  if (/\b(stick ?man|stick ?men|stick ?figure|stick ?figures|stickman)\b/i.test(idea)) return "fight";
+  if (/\b(fight|fights|fighting|battle|battles|duel|duels|versus|vs|box|boxes|boxing|punch|punches|punching|kick|kicks|kung ?fu|karate|brawl|clash|clashes|showdown|sparring|sword|swords|swordfight|weapon|weapons|blade|blades|saber|sabers|katana|katanas|fighters?|warriors?)\b/i.test(idea)) return "fight";
   if (/\b(kids?|child|children|cartoon|chibi|kawaii|cute|funny|silly|comedy|puppy|kitten|fairy ?tale|preschool)\b/i.test(idea)) return "kids";
   return "anime";
 }
@@ -293,7 +300,7 @@ export function isBrightStyle(style: AnimStyle | undefined): boolean {
 }
 
 function pickGenre(idea: string): GenreKey {
-  if (/\b(fight|fights|fighting|battle|duel|versus|vs|combat|punch|punching|kick|kicks|sword|swords|saber|katana|ninja|samurai|kung|boxing|clash|war|brawl|beat|enemy|monster|boss)\b/i.test(idea)) {
+  if (/\b(fight|fights|fighting|battle|battles|duel|duels|versus|vs|combat|punch|punching|kick|kicks|sword|swords|swordfight|weapon|weapons|blade|blades|saber|katana|ninja|samurai|kung|box|boxes|boxing|clash|clashes|war|brawl|beat|enemy|monster|boss|fighters?|warriors?)\b/i.test(idea)) {
     return "fight";
   }
   if (/\b(comedy|funny|silly|prank|joke|chaos|dance|party|meme|goofy|laugh|hilarious|festival)\b/i.test(idea)) {
@@ -547,6 +554,63 @@ function castCues(idea: string): CastCues {
   };
 }
 
+/* ---------- fantasy weapons and elements for stick-fighter plans ---------- */
+
+/** Element words in a prompt, each with its default weapon when no weapon is named. */
+const ELEMENT_CUES: Array<{ key: ElementKey; weapon: WeaponKind; re: RegExp }> = [
+  { key: "fire", weapon: "sword", re: /\b(fire|fires|flame|flames|flaming|burning|ember|embers|blaze|inferno|lava|magma)\b/i },
+  { key: "ice", weapon: "blade", re: /\b(ice|icy|frost|frozen|freeze|freezing|snow|snowy|cold|glacier|blizzard|crystal)\b/i },
+  { key: "lightning", weapon: "staff", re: /\b(lightning|thunder|storm|storms|electric|electricity|volt|shock|zap)\b/i },
+  { key: "wind", weapon: "blade", re: /\b(wind|windy|gale|air|breeze|tornado|cyclone|tempest)\b/i },
+  { key: "earth", weapon: "hammer", re: /\b(earth|rock|rocks|stone|stones|ground|quake|mountain|boulder|mud)\b/i },
+];
+
+/** Picks a weapon and an element for each of the two fighters from the prompt words. */
+function fighterGear(idea: string): Array<{ element: ElementKey; weapon: WeaponKind }> {
+  const elements: ElementKey[] = [];
+  for (const cue of ELEMENT_CUES) if (cue.re.test(idea) && !elements.includes(cue.key)) elements.push(cue.key);
+  const weaponCues: Array<{ key: WeaponKind; re: RegExp }> = [
+    { key: "sword", re: /\b(sword|swords|saber|sabers|katana|katanas|rapier|excalibur)\b/i },
+    { key: "blade", re: /\b(blade|blades|dagger|daggers|scimitar)\b/i },
+    { key: "staff", re: /\b(staff|staffs|staves|spear|spears|wand|wands|rod|rods|scepter)\b/i },
+    { key: "hammer", re: /\b(hammer|hammers|mace|maces|axe|axes|maul)\b/i },
+  ];
+  const weapons: WeaponKind[] = [];
+  for (const w of weaponCues) if (w.re.test(idea) && !weapons.includes(w.key)) weapons.push(w.key);
+  const defaultWeapon = (e: ElementKey): WeaponKind => ELEMENT_CUES.find((c) => c.key === e)?.weapon ?? "sword";
+  const fallback: ElementKey[] = ["fire", "ice", "lightning", "wind", "earth"];
+  const picks: ElementKey[] = [];
+  for (const e of [...elements, ...fallback]) {
+    if (picks.length < 2 && !picks.includes(e)) picks.push(e);
+  }
+  return [0, 1].map((i) => {
+    const element = picks[i];
+    const weapon =
+      weapons.length === 0 ? defaultWeapon(element) : weapons.length === 1 ? weapons[0] : weapons[i % weapons.length];
+    return { element, weapon };
+  });
+}
+
+/** Readable weapon label for prompts, for example "fire sword". */
+function gearLabel(spec: CharacterSpec): string {
+  if (!spec.weapon || !spec.element) return "";
+  return `${spec.element} ${spec.weapon}`;
+}
+
+/** Adds a or an in front of a weapon label. */
+function withArticle(label: string): string {
+  return `${/^[aeiou]/i.test(label) ? "an" : "a"} ${label}`;
+}
+
+/** Fight-scene beats: every scene is a real exchange of blows, never standing around. */
+const FIGHT_BEATS: Array<{ title: string; role: string; sound: string }> = [
+  { title: "First Clash", role: "The two stick fighters rush in and trade their first big blows.", sound: "Fast drums, weapon whoosh, sharp cartoon impact" },
+  { title: "Blade Against Blade", role: "The fighters clash weapon on weapon and sparks of both elements fly.", sound: "Metal clang, element burst, driving drums" },
+  { title: "No Give", role: "Blow after blow lands as each fighter dodges, blocks and strikes back.", sound: "Snapping punches, quick footsteps, rising strings" },
+  { title: "Power Surge", role: "Both fighters charge their element and swing with everything they have.", sound: "Elemental roar, big impact, cymbal crash" },
+  { title: "Final Strike", role: "One last exchange of weapon swings decides the friendly duel.", sound: "Huge cartoon impact, bright chord, held drum" },
+];
+
 /** Builds a fresh locked cast for this prompt. Names, looks, voices and traits come from the prompt and a per-plan seed. */
 function buildCast(
   idea: string,
@@ -705,6 +769,18 @@ function buildCast(
     accessory: "staff",
     build: 0.95,
   };
+
+  // Fight plans are always exactly two stick fighters, each with a fantasy weapon and element.
+  if (style === "fight") {
+    const gear = fighterGear(idea);
+    hero.weapon = gear[0].weapon;
+    hero.element = gear[0].element;
+    rival.weapon = gear[1].weapon;
+    rival.element = gear[1].element;
+    hero.personality = `A brave ${facts.subject} who fights with ${withArticle(gearLabel(hero))}.`;
+    rival.personality = `A proud rival who fights with ${withArticle(gearLabel(rival))}.`;
+    return [hero, rival];
+  }
 
   const cast: CharacterSpec[] = [hero, ally, rival];
   if (count >= 4) cast.push(friend);
@@ -1229,9 +1305,11 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
   const style = styleOverride ?? pickStyle(idea);
   const genre = pickGenre(idea);
   const bright = isBrightStyle(style);
+  const fightPlan = style === "fight";
   const rawEnvRank = rankEnvironments(idea, rng);
-  // Bright cartoon looks use sunny, simple places first: meadow, school yard, dojo, bridge, forest.
+  // Bright cartoon looks: the place named in the prompt comes first, then sunny simple places.
   const BRIGHT_ENVS: EnvironmentKey[] = [
+    "sunnyPark",
     "meadowHill",
     "sakuraSchool",
     "trainingDojo",
@@ -1242,22 +1320,56 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
     "snowVillage",
     "neonStreet",
   ];
+  // Element words in a fight prompt ("fire sword") describe weapons, not the place or the weather.
+  const placeIdea = idea.replace(
+    /\b(fire|fires|flame|flames|flaming|burning|ember|embers|blaze|inferno|lava|magma|ice|icy|frost|frozen|freeze|freezing|snow|snowy|cold|glacier|blizzard|crystal|lightning|thunder|storm|storms|electric|electricity|volt|shock|zap|wind|windy|gale|breeze|tornado|cyclone|tempest|earth|rock|rocks|stone|stones|quake|boulder|mud)\b/gi,
+    " ",
+  );
+  const promptEnvs = bright
+    ? scorePatterns<EnvironmentKey>(placeIdea, ENV_CUES)
+        .filter((s) => s.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .map((s) => s.key)
+    : [];
   const envRank = bright
-    ? [...BRIGHT_ENVS, ...rawEnvRank.filter((e) => !BRIGHT_ENVS.includes(e))]
+    ? [
+        ...promptEnvs,
+        ...BRIGHT_ENVS.filter((e) => !promptEnvs.includes(e)),
+        ...rawEnvRank.filter((e) => !promptEnvs.includes(e) && !BRIGHT_ENVS.includes(e)),
+      ]
     : rawEnvRank;
   const facts = analyzePrompt(idea, rng, envRank);
   const explicitNames = extractNames(idea);
   let primaryPalette = pickPalette(idea, facts.env, rng);
-  // Bright cartoon styles always use the sunny daylight palette (sakura and goldDawn are dusk/night moods).
-  if (bright) primaryPalette = "skyAzure";
+  // Bright cartoon looks follow the prompt mood: sunny day by default, warm dusk or a moonlit night when asked.
+  if (bright) {
+    primaryPalette = /\b(sunset|sunrise|dawn|dusk|golden|gold|evening)\b/i.test(placeIdea)
+      ? "goldDawn"
+      : /\b(night|midnight|moon|moonlit|starry)\b/i.test(placeIdea)
+        ? "moonBlue"
+        : "skyAzure";
+  }
   let weatherKey = pickWeather(idea, facts.env);
   if (bright) {
-    weatherKey = facts.env === "sakuraSchool" || /\b(sakura|blossom|petals?|spring)\b/i.test(idea) ? "petals" : "clear";
+    weatherKey = /\b(rain|rainy|stormy|monsoon)\b/i.test(placeIdea)
+      ? "rain"
+      : /\b(snow|winter|blizzard|snowfall)\b/i.test(placeIdea)
+        ? "snow"
+        : facts.env === "sakuraSchool" || /\b(sakura|blossom|petals?|spring)\b/i.test(idea)
+          ? "petals"
+          : "clear";
   }
   const snippet = shortIdea(idea, 12);
   const totalSeconds = durations.reduce((sum, d) => sum + d, 0);
   const cast = buildCast(idea, facts, style, totalSeconds, genre, rng, explicitNames);
   const beats = beatSequence(durations.length, genre, rng);
+  // Fight plans use fight beats in every shot: the first shot always opens with the clash.
+  const fightBeatBag = fightPlan ? shuffle(rng, FIGHT_BEATS.slice(1)) : [];
+  const fightBeatAt = (index: number): { title: string; role: string; sound: string } | null => {
+    if (!fightPlan) return null;
+    if (index === 0) return FIGHT_BEATS[0];
+    return fightBeatBag[(index - 1) % fightBeatBag.length] ?? FIGHT_BEATS[1];
+  };
 
   const usedEnvironments = new Set<EnvironmentKey>();
   const usedTitles = new Set<string>();
@@ -1268,13 +1380,15 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
   const scenes: FilmScene[] = durations.map((duration, index) => {
     const beatKind = beats[index] ?? (index === durations.length - 1 ? "finale" : "journey");
     const beat = BEATS[beatKind];
+    const fightBeat = fightBeatAt(index);
+    const sceneRole = fightBeat?.role ?? beat.role;
 
     // Each scene gets its own environment, starting with the place named in the prompt.
     let environment = envRank.find((env) => !usedEnvironments.has(env)) ?? envRank[index % envRank.length];
     usedEnvironments.add(environment);
 
     const paletteKey: PaletteKey = bright
-      ? "skyAzure"
+      ? primaryPalette
       : beatKind === "dawn" || beatKind === "finale"
         ? "goldDawn"
         : index > 0 && index % 4 === 3
@@ -1300,18 +1414,22 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
     const lines = buildLines(beat, cast, actors, facts, duration, index, usedLines, rng);
     const dialogue = lines.map((line) => `${cast[line.char]?.name ?? "Lead"}: ${line.text}`).join(" ");
 
-    let title = fillTitle(pick(rng, beat.title), facts, cast);
+    let title = fillTitle(pick(rng, fightBeat ? [fightBeat.title] : beat.title), facts, cast);
     if (usedTitles.has(title.toLowerCase())) title = `${title} ${index + 1}`;
     usedTitles.add(title.toLowerCase());
 
     const castNames = actors
-      .map((a) => `${cast[a.char]?.name ?? "Lead"} (${cast[a.char]?.role ?? "cast"}, ${a.action})`)
+      .map((a) => {
+        const spec = cast[a.char];
+        const gear = spec ? gearLabel(spec) : "";
+        return `${spec?.name ?? "Lead"} (${spec?.role ?? "cast"}, ${a.action}${gear ? `, ${gear}` : ""})`;
+      })
       .join(", ");
-    const soundDesign = pick(rng, beat.sounds);
+    const soundDesign = fightBeat?.sound ?? pick(rng, beat.sounds);
     const shotType = SHOT_LABEL[shotKey];
     const cameraMove = CAMERA_LABEL[cameraKey];
 
-    const keyframePrompt = `2D ${STYLE_LABEL[style].toLowerCase()} animation keyframe, ${shotType.toLowerCase()}${index % 2 === 1 ? ", mirrored camera angle" : ""}. ${beat.role} Painted background: ${ENV_LABEL[environment]}, ${palette.description}. Weather: ${weatherText(weather, weatherAmount)}. Characters: ${castNames}. Script: ${dialogue}`.slice(0, 390);
+    const keyframePrompt = `2D ${STYLE_LABEL[style].toLowerCase()} animation keyframe, ${shotType.toLowerCase()}${index % 2 === 1 ? ", mirrored camera angle" : ""}. ${sceneRole} Painted background: ${ENV_LABEL[environment]}, ${palette.description}. Weather: ${weatherText(weather, weatherAmount)}. Characters: ${castNames}. Script: ${dialogue}`.slice(0, 390);
     const motionPrompt = `${cameraMove} across the painted ${ENV_LABEL[environment]} while ${castNames || "the cast"} animates, speaks and reacts as ${weatherText(weather, weatherAmount)} moves through the scene. Hold the emotion of "${title}". Story: "${snippet}".`.slice(0, 390);
 
     let seed = (baseHash + index * 131 + beatKind.length * 977 + environment.length * 43 + Math.floor(rng() * 900000)) % 1000000;
@@ -1322,7 +1440,7 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
       id: index + 1,
       duration,
       title,
-      storyBeat: `${beat.role} In your story: ${snippet}.`.slice(0, 390),
+      storyBeat: `${sceneRole} In your story: ${snippet}.`.slice(0, 390),
       shotType,
       cameraMove,
       keyframePrompt,
@@ -1345,24 +1463,29 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
   });
 
   const castLine = cast
-    .map((c) =>
-      c.role === "hero"
-        ? `${c.name} (lead, colors and face locked from the reference image, ${c.hairStyle} hair, ${c.accessory === "none" ? "no prop" : c.accessory}, voice ${c.voice.variant})`
-        : `${c.name} (${c.role}, ${c.personality} ${c.hairStyle} hair, ${c.accessory === "none" ? "no prop" : c.accessory}, voice ${c.voice.variant})`,
-    )
+    .map((c) => {
+      const gear = gearLabel(c);
+      return c.role === "hero"
+        ? `${c.name} (lead, colors and face locked from the reference image, ${c.hairStyle} hair, ${c.accessory === "none" ? "no prop" : c.accessory}${gear ? `, wields ${withArticle(gear)}` : ""}, voice ${c.voice.variant})`
+        : `${c.name} (${c.role}, ${c.personality} ${c.hairStyle} hair, ${c.accessory === "none" ? "no prop" : c.accessory}${gear ? `, wields ${withArticle(gear)}` : ""}, voice ${c.voice.variant})`;
+    })
     .join("; ");
 
   const mainPalette = PALETTES[primaryPalette];
   const lookLine =
     style === "fight"
-      ? "Stick-fighter fight scene: bold clean stick figures with bright flat kid-cartoon backgrounds, thick outlines, slow wind-ups and fast snapping punches, kicks, blocks, dodges, knockdowns and get-ups, with hit sparks, speed lines, screen shake and quick flashes. The camera cuts between wide, medium and close views inside each shot."
+      ? "Stick-fighter fight scene: exactly two bold ink-outlined stick fighters, big and centred, feet on the ground and faces to camera, with bright flat kid-cartoon backgrounds and thick outlines. Slow wind-ups and fast snapping weapon swings, punches, kicks, blocks, dodges, knockdowns and get-ups, with glowing elemental weapon trails, hit sparks of each fighter's element, speed lines, screen shake and quick flashes. Cartoon action only: no blood, no gore, no dead bodies, safe for kids. The camera cuts between wide, medium and close views inside each shot."
       : style === "kids"
         ? "Bright flat kids-cartoon look: light blue skies, green grass, simple houses and props, thick clean outlines and big clear characters with simple readable faces. The camera cuts between wide, medium and close views inside each shot."
         : `${STYLE_LABEL[style]} look with clean outlines, cel shading and painted light.`;
+  const fightTitle =
+    fightPlan && cast[0]?.element && cast[0]?.weapon && cast[1]?.element && cast[1]?.weapon
+      ? `${cap(cast[0].element)} ${cap(cast[0].weapon)} vs ${cap(cast[1].element)} ${cap(cast[1].weapon)}`
+      : facts.title;
   return {
-    title: facts.title,
+    title: fightTitle,
     logline: idea.length > 300 ? `${idea.slice(0, 297)}…` : idea,
-    styleBible: `${lookLine} ${mainPalette.description}; the final shots turn toward ${PALETTES.goldDawn.description}. Every scene paints its own background from scratch, then the local 2D rig animates the cast frame by frame on top with timed dialogue, voices and sound effects. Story focus: ${facts.goal}.`,
+    styleBible: `${lookLine} ${mainPalette.description}${bright ? "." : `; the final shots turn toward ${PALETTES.goldDawn.description}.`} Every scene paints its own background from scratch, then the local 2D rig animates the cast frame by frame on top with timed dialogue, voices and sound effects. Story focus: ${facts.goal}.`,
     characterSheet: `Cast locked (${cast.length} characters): ${castLine}. Colors, hair, outfit, voice and build stay identical in every shot.`,
     mood: primaryPalette,
     style,

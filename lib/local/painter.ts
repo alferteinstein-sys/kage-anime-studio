@@ -685,6 +685,49 @@ function paintMeadowHill(c: Ctx): string {
   return parts.join("");
 }
 
+function paintSunnyPark(c: Ctx): string {
+  const { W, H, horizon, p } = c;
+  const parts: string[] = [];
+  parts.push(sunOrMoon(c, W * 0.78, horizon * 0.28, W * 0.06, false));
+  parts.push(ridge(c, horizon + 8, horizon * 0.3, mix(p.skyMid, p.skyBottom, 0.62), 4));
+  parts.push(ground(c, p.skyBottom, p.shadow));
+  // Bright green lawn band.
+  parts.push(`<path d="M 0 ${f(horizon + H * 0.08)} Q ${f(W * 0.3)} ${f(horizon + H * 0.02)} ${f(W * 0.6)} ${f(horizon + H * 0.1)} T ${f(W)} ${f(horizon + H * 0.06)} L ${f(W)} ${f(H)} L 0 ${f(H)} Z" fill="#4fae4a"/>`);
+  // Winding park path.
+  parts.push(`<path d="M ${f(W * 0.5)} ${f(horizon + H * 0.1)} C ${f(W * 0.36)} ${f(H * 0.58)} ${f(W * 0.64)} ${f(H * 0.7)} ${f(W * 0.42)} ${f(H)} L ${f(W * 0.66)} ${f(H)} C ${f(W * 0.8)} ${f(H * 0.7)} ${f(W * 0.54)} ${f(H * 0.56)} ${f(W * 0.54)} ${f(horizon + H * 0.1)} Z" fill="${shade(p.highlight, 0.82)}" fill-opacity=".8"/>`);
+  // Round cartoon trees left and right.
+  const trees: Array<[number, number, number]> = [[0.12, 0.95, 1], [0.26, 0.78, 0.72], [0.86, 0.92, 0.95], [0.72, 0.74, 0.66], [0.06, 0.7, 0.6]];
+  for (const [fx, fs, s] of trees) {
+    const tx = W * fx;
+    const base = horizon + (H - horizon) * 0.3 * fs + H * 0.02;
+    const th = H * 0.2 * s;
+    const tr = H * 0.13 * s;
+    parts.push(`<rect x="${f(tx - 10 * s)}" y="${f(base - th)}" width="${f(20 * s)}" height="${f(th)}" fill="#8a5a36" stroke="${shade(p.shadow, 0.9)}" stroke-width="4"/>`);
+    parts.push(`<circle cx="${f(tx)}" cy="${f(base - th - tr * 0.55)}" r="${f(tr)}" fill="#3f9e4a" stroke="${shade(p.shadow, 0.85)}" stroke-width="4"/>`);
+    parts.push(`<circle cx="${f(tx - tr * 0.6)}" cy="${f(base - th - tr * 0.2)}" r="${f(tr * 0.62)}" fill="#58b85a"/>`);
+    parts.push(`<circle cx="${f(tx + tr * 0.55)}" cy="${f(base - th - tr * 0.9)}" r="${f(tr * 0.5)}" fill="#7fd06a"/>`);
+  }
+  // Park bench beside the path.
+  const bx = W * 0.3;
+  const by = H * 0.76;
+  parts.push(`<rect x="${f(bx - 70)}" y="${f(by - 34)}" width="140" height="18" rx="5" fill="#c98a4a" stroke="${shade(p.shadow, 1.2)}" stroke-width="4"/><rect x="${f(bx - 70)}" y="${f(by - 78)}" width="140" height="16" rx="5" fill="#d99a58" stroke="${shade(p.shadow, 1.2)}" stroke-width="4"/><rect x="${f(bx - 62)}" y="${f(by - 62)}" width="12" height="34" fill="#a86a36"/><rect x="${f(bx + 50)}" y="${f(by - 62)}" width="12" height="34" fill="#a86a36"/><rect x="${f(bx - 66)}" y="${f(by - 16)}" width="12" height="34" fill="#8a5a36"/><rect x="${f(bx + 54)}" y="${f(by - 16)}" width="12" height="34" fill="#8a5a36"/>`);
+  // Flowers and grass tufts.
+  for (let i = 0; i < 40; i += 1) {
+    const x = c.rng() * W;
+    const y = H * (0.68 + c.rng() * 0.3);
+    const col = [p.accent, p.highlight, "#ffb3d1", "#ffe08a"][i % 4];
+    const s = 4 + c.rng() * 5;
+    parts.push(`<line x1="${f(x)}" y1="${f(y + s * 3)}" x2="${f(x)}" y2="${f(y)}" stroke="${shade("#3f9e4a", 0.6)}" stroke-width="2"/><circle cx="${f(x)}" cy="${f(y)}" r="${f(s)}" fill="${col}" fill-opacity=".9"/><circle cx="${f(x)}" cy="${f(y)}" r="${f(s * 0.35)}" fill="${p.glow}"/>`);
+  }
+  // Birds in the blue sky.
+  for (let i = 0; i < 3; i += 1) {
+    const bx2 = W * (0.36 + i * 0.08);
+    const by2 = horizon * (0.28 + i * 0.07);
+    parts.push(`<path d="M ${f(bx2 - 14)} ${f(by2)} q 7 -9 14 0 q 7 -9 14 0" fill="none" stroke="${shade(p.shadow, 1.4)}" stroke-width="3" stroke-linecap="round" opacity=".7"/>`);
+  }
+  return parts.join("");
+}
+
 function paintBridge(c: Ctx): string {
   const { W, H, horizon, p } = c;
   const parts: string[] = [];
@@ -750,6 +793,7 @@ const ENVIRONMENTS: Record<EnvironmentKey, (c: Ctx) => string> = {
   trainingDojo: paintTrainingDojo,
   meadowHill: paintMeadowHill,
   bridge: paintBridge,
+  sunnyPark: paintSunnyPark,
 };
 
 /* ---------- weather, light and finishing layers ---------- */
@@ -910,6 +954,7 @@ const ENV_ART: Record<EnvironmentKey, string> = {
   trainingDojo: "traditional wooden martial arts dojo interior with paper screens and a polished floor",
   meadowHill: "wide green meadow hill with wildflowers and soft clouds in a blue sky",
   bridge: "long stone suspension bridge over a river valley with cables and lamps",
+  sunnyPark: "sunny green city park with round leafy trees, a winding path, a wooden bench and flower beds under a bright blue sky",
 };
 
 /** Bright, simple scenery for the flat kids-cartoon and stick-fighter fight looks. */
@@ -927,6 +972,7 @@ const ENV_KIDS_ART: Record<EnvironmentKey, string> = {
   trainingDojo: "bright cartoon martial arts dojo with a wooden floor, paper screens and red pillars",
   meadowHill: "bright cartoon green meadow hill with wildflowers, a few round trees and fluffy white clouds in a light blue sky",
   bridge: "sunny cartoon stone bridge over a sparkling blue river with green hills",
+  sunnyPark: "bright cartoon sunny green park with round leafy trees, a winding path, a wooden bench and colorful flowers under a light blue sky with fluffy white clouds and a happy sun",
 };
 
 /** Builds a fresh, scene-specific background prompt. No text and no characters. */
@@ -1025,6 +1071,7 @@ const ENV_PROMPT: Record<string, string> = {
   trainingDojo: "traditional martial arts dojo interior",
   meadowHill: "green meadow hill under blue sky with clouds",
   bridge: "stone bridge over a river in a valley",
+  sunnyPark: "sunny green park with trees, a path and a bench under blue sky",
 };
 
 export async function paintKeyframe(

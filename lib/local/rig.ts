@@ -6,6 +6,7 @@ import type {
   AnimStyle,
   CharacterSpec,
   DialogueLine,
+  ElementKey,
   FilmScene,
   HairStyle,
   ShotKey,
@@ -20,6 +21,15 @@ type Expr = "neutral" | "determined" | "angry" | "happy" | "surprised" | "dizzy"
 const n = (v: number) => Number(v.toFixed(4));
 const INK = "#0c0a18";
 const TAU = Math.PI * 2;
+
+/** Glow colors of each elemental weapon: body, bright edge and white-hot core. */
+const ELEMENT_COLORS: Record<ElementKey, { main: string; bright: string; glow: string }> = {
+  fire: { main: "#ff6a1f", bright: "#ffd23f", glow: "#fff3c4" },
+  ice: { main: "#3fb8ff", bright: "#c9f3ff", glow: "#ffffff" },
+  lightning: { main: "#ffe23f", bright: "#b79bff", glow: "#fffbe0" },
+  wind: { main: "#3fd9a8", bright: "#dcfff2", glow: "#ffffff" },
+  earth: { main: "#c98a4a", bright: "#8be06a", glow: "#ffe9b8" },
+};
 
 interface Metrics {
   headR: number;
@@ -923,6 +933,74 @@ function drawActor(o: ActorFrame): string {
     }
   }
 
+  // Fantasy elemental weapon for the stick-fighter look, held in the near hand.
+  const elemPal = spec.element ? ELEMENT_COLORS[spec.element] : null;
+  const weaponFx: string[] = [];
+  if (style === "fight" && spec.weapon && elemPal) {
+    const dirAngle = armA.fa;
+    const dir: Pt = [Math.sin(dirAngle), Math.cos(dirAngle)];
+    const perpW: Pt = [Math.cos(dirAngle), -Math.sin(dirAngle)];
+    const hand = armA.h;
+    const glow = 0.78 + 0.22 * Math.sin(o.t * 9 + o.phase);
+    const spawn = (from: Pt, len: number, s = 0.012) => {
+      const at: Pt = [from[0] + dir[0] * len, from[1] + dir[1] * len];
+      weaponFx.push(`<circle cx="${n(at[0])}" cy="${n(at[1])}" r="${n(s * 1.7)}" fill="${elemPal.main}" opacity="${n(0.7 * glow)}"/>`);
+      weaponFx.push(`<circle cx="${n(at[0])}" cy="${n(at[1])}" r="${n(s * 0.75)}" fill="${elemPal.glow}"/>`);
+    };
+    if (spec.weapon === "staff") {
+      const top: Pt = [hand[0] - dir[0] * 0.3, hand[1] - dir[1] * 0.3];
+      const base: Pt = [hand[0] + dir[0] * 0.34, hand[1] + dir[1] * 0.34];
+      front.push(line(top, base, 0.048 + ow * 1.6, ink));
+      front.push(line(top, base, 0.034, "#d9b877"));
+      front.push(`<circle cx="${n(top[0])}" cy="${n(top[1])}" r="${n(0.09)}" fill="${elemPal.main}" opacity="${n(0.4 * glow)}"/>`);
+      front.push(`<circle cx="${n(top[0])}" cy="${n(top[1])}" r="${n(0.058)}" fill="${elemPal.bright}" stroke="${ink}" stroke-width="${n(ow * 1.4)}"/>`);
+      front.push(`<circle cx="${n(top[0] - 0.016)}" cy="${n(top[1] - 0.018)}" r="${n(0.02)}" fill="${elemPal.glow}"/>`);
+      spawn(top, 0, 0.014);
+    } else if (spec.weapon === "hammer") {
+      const tail: Pt = [hand[0] - dir[0] * 0.08, hand[1] - dir[1] * 0.08];
+      const headC: Pt = [hand[0] + dir[0] * 0.32, hand[1] + dir[1] * 0.32];
+      front.push(line(tail, headC, 0.046 + ow * 1.6, ink));
+      front.push(line(tail, headC, 0.034, "#b9854a"));
+      const hw = 0.15;
+      const hh = 0.12;
+      const corners: Pt[] = [
+        [headC[0] + perpW[0] * hw, headC[1] + perpW[1] * hw],
+        [headC[0] + perpW[0] * hw + dir[0] * hh, headC[1] + perpW[1] * hw + dir[1] * hh],
+        [headC[0] - perpW[0] * hw + dir[0] * hh, headC[1] - perpW[1] * hw + dir[1] * hh],
+        [headC[0] - perpW[0] * hw, headC[1] - perpW[1] * hw],
+      ];
+      front.push(`<polygon points="${corners.map((q) => `${n(q[0])},${n(q[1])}`).join(" ")}" fill="${elemPal.main}" stroke="${ink}" stroke-width="${n(ow * 1.8)}" stroke-linejoin="round"/>`);
+      front.push(`<polygon points="${corners.map((q) => `${n((q[0] + headC[0]) / 2)},${n((q[1] + headC[1]) / 2)}`).join(" ")}" fill="${elemPal.bright}" opacity=".8"/>`);
+      spawn(headC, 0.02, 0.016);
+    } else {
+      const len = spec.weapon === "blade" ? 0.38 : 0.36;
+      const hilt: Pt = [hand[0] - dir[0] * 0.07, hand[1] - dir[1] * 0.07];
+      const tip: Pt = [hand[0] + dir[0] * len, hand[1] + dir[1] * len];
+      const gA: Pt = [hand[0] + perpW[0] * 0.07, hand[1] + perpW[1] * 0.07];
+      const gB: Pt = [hand[0] - perpW[0] * 0.07, hand[1] - perpW[1] * 0.07];
+      front.push(line(gA, gB, 0.036, ink));
+      front.push(line(gA, gB, 0.022, elemPal.main));
+      front.push(line(hilt, tip, 0.1, elemPal.main, 0.32 * glow));
+      front.push(line(hilt, tip, 0.064 + ow * 1.2, ink));
+      front.push(line(hilt, tip, 0.046, elemPal.bright));
+      front.push(line([lerp(hilt[0], tip[0], 0.12), lerp(hilt[1], tip[1], 0.12)], [lerp(hilt[0], tip[0], 0.8), lerp(hilt[1], tip[1], 0.8)], 0.018, elemPal.glow));
+      spawn(hilt, len * 0.55, 0.012);
+      spawn(hilt, len * 0.95, 0.014);
+    }
+    // Element trail arcs behind fast swings and clashes.
+    const swing = Math.max(pose.fast, pose.slash);
+    if (swing > 0.04) {
+      const pivot: Pt = [shoulder[0], shoulder[1]];
+      const R = spec.weapon === "staff" || spec.weapon === "hammer" ? 0.52 : 0.48;
+      const sweep = clamp(swing, 0.05, 1);
+      const a0 = -2.3;
+      const a1 = a0 + 2.7 * sweep;
+      weaponFx.push(`<path d="${arcPath(pivot, R, a0, a1)}" fill="none" stroke="${elemPal.main}" stroke-width=".1" stroke-linecap="round" opacity="${n(0.55 * sweep)}"/>`);
+      weaponFx.push(`<path d="${arcPath(pivot, R, a0 + 0.18, a1)}" fill="none" stroke="${elemPal.bright}" stroke-width=".05" stroke-linecap="round" opacity="${n(0.9 * sweep)}"/>`);
+      weaponFx.push(`<path d="${arcPath(pivot, R, a0 + 0.35, a1)}" fill="none" stroke="${elemPal.glow}" stroke-width=".018" stroke-linecap="round" opacity="${n(0.95 * sweep)}"/>`);
+    }
+  }
+
   // Near arm and hand.
   front.push(limbDraw(shA, armA.e, limbW, style === "blocky" ? spec.top : spec.top, true));
   front.push(limbDraw(armA.e, armA.h, limbW * 0.86, style === "stick" ? stickLine : spec.skin, true));
@@ -936,6 +1014,7 @@ function drawActor(o: ActorFrame): string {
 
   // Aura, slash, shield and dust effects (in body space so they follow the owner).
   const fx: string[] = [];
+  fx.push(...weaponFx);
   if (pose.aura > 0.01) {
     const pulse = 1 + 0.07 * Math.sin(o.t * 11);
     fx.push(`<circle cx="0" cy="${n(-0.42)}" r="${n(0.46 * pulse)}" fill="none" stroke="${palette.highlight}" stroke-width=".011" opacity="${n(0.34 * pose.aura)}"/>`);
@@ -951,6 +1030,10 @@ function drawActor(o: ActorFrame): string {
     const onFoot = pose.sparkLeg > 0.5;
     const origin: Pt = onFoot ? legA.toe : armA.h;
     const pulse = 0.75 + 0.45 * pose.spark;
+    // Fighters spark in their own element, so a clash shows both elements at once.
+    const sparkMain = style === "fight" && elemPal ? elemPal.main : "#ffd23f";
+    const sparkBright = style === "fight" && elemPal ? elemPal.bright : "#fff8d6";
+    const sparkCore = style === "fight" && elemPal ? elemPal.glow : "#ffe45c";
     const rays: string[] = [];
     for (let i = 0; i < 10; i += 1) {
       const a = (i / 10) * TAU + o.t * 2.2;
@@ -958,11 +1041,11 @@ function drawActor(o: ActorFrame): string {
       const outer = (i % 2 === 0 ? 0.12 : 0.075) * pulse;
       rays.push(
         `<line x1="${n(origin[0] + Math.cos(a) * inner)}" y1="${n(origin[1] + Math.sin(a) * inner)}" x2="${n(origin[0] + Math.cos(a) * outer)}" y2="${n(origin[1] + Math.sin(a) * outer)}" stroke="${ink}" stroke-width=".034" stroke-linecap="round"/>` +
-          `<line x1="${n(origin[0] + Math.cos(a) * inner)}" y1="${n(origin[1] + Math.sin(a) * inner)}" x2="${n(origin[0] + Math.cos(a) * outer)}" y2="${n(origin[1] + Math.sin(a) * outer)}" stroke="${i % 2 === 0 ? "#ffd23f" : "#fff8d6"}" stroke-width=".02" stroke-linecap="round"/>`,
+          `<line x1="${n(origin[0] + Math.cos(a) * inner)}" y1="${n(origin[1] + Math.sin(a) * inner)}" x2="${n(origin[0] + Math.cos(a) * outer)}" y2="${n(origin[1] + Math.sin(a) * outer)}" stroke="${i % 2 === 0 ? sparkMain : sparkBright}" stroke-width=".02" stroke-linecap="round"/>`,
       );
     }
     fx.push(
-      `<circle cx="${n(origin[0])}" cy="${n(origin[1])}" r="${n(0.075 * pulse)}" fill="#ffe45c" stroke="${ink}" stroke-width=".022"/>` +
+      `<circle cx="${n(origin[0])}" cy="${n(origin[1])}" r="${n(0.075 * pulse)}" fill="${sparkCore}" stroke="${ink}" stroke-width=".022"/>` +
         `<circle cx="${n(origin[0])}" cy="${n(origin[1])}" r="${n(0.04 * pulse)}" fill="#ffffff" opacity="${n(pose.spark)}"/>` +
         rays.join(""),
     );

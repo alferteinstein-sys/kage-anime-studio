@@ -48,10 +48,17 @@ export type EnvironmentKey =
   | "desertRuins"
   | "trainingDojo"
   | "meadowHill"
-  | "bridge";
+  | "bridge"
+  | "sunnyPark";
 
 /** Look of the animated characters. */
 export type AnimStyle = "anime" | "cartoon" | "chibi" | "stick" | "blocky" | "fight" | "kids";
+
+/** Fantasy weapon carried by a stick fighter. */
+export type WeaponKind = "sword" | "blade" | "staff" | "hammer";
+
+/** Elemental power of a fighter and their weapon. */
+export type ElementKey = "fire" | "ice" | "lightning" | "wind" | "earth";
 
 /** Character animation clips played by the local 2D rig. */
 export type AnimAction =
@@ -123,6 +130,9 @@ export interface CharacterSpec {
   hairStyle: HairStyle;
   accessory: Accessory;
   build: number;
+  /** Fight scenes: fantasy weapon and element carried by this fighter. */
+  weapon?: WeaponKind;
+  element?: ElementKey;
 }
 
 /** One character that appears in a shot, with the clip it plays. */
