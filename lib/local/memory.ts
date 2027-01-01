@@ -63,6 +63,25 @@ export function stitchMemoryBudgetMb(width: number, height: number): number {
   return Math.round(150 + megapixels * 95);
 }
 
+/** Ring buffer of memory readings, newest last, kept so a job can show where memory goes. */
+const trace: Array<{ label: string; usedMb: number; availableMb: number; at: string }> = [];
+
+/** Records the memory now in use under a short label. Cheap, for diagnosing leaks. */
+export function noteMemory(label: string): void {
+  trace.push({
+    label,
+    usedMb: memoryUsedMb(),
+    availableMb: memoryAvailableMb(),
+    at: new Date().toISOString(),
+  });
+  if (trace.length > 40) trace.splice(0, trace.length - 40);
+}
+
+/** The memory readings taken since the server started, newest last. */
+export function memoryTrace(): Array<{ label: string; usedMb: number; availableMb: number; at: string }> {
+  return trace.slice();
+}
+
 let forcedGc: (() => void) | null = null;
 
 /**
