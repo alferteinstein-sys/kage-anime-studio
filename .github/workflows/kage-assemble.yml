@@ -1,0 +1,26 @@
+name: kage-assemble
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: |
+          set -e
+          cat .kage-up2/q-*.b64 | tr -d '\n\r ' | base64 -d | xz -d | tar -xf -
+          chk() { test "$(git hash-object "$1")" = "$2" || { echo "bad $1"; exit 1; }; }
+          chk lib/types.ts 8c9089f4f06bb29355c06a6e32c8b949f20b939c
+          chk lib/local/validate.ts ad03e50882fa43665ffcb6dedf685346a823bb37
+          chk lib/plan.ts b678a76299f0307c225a878ba9ab6d01b9ef270a
+          chk lib/local/rig.ts 3c33b561d77f2803698edbd41dc4395c4f5c5336
+          chk lib/local/painter.ts bc46d8ffec6c0440a5679003d2e71dc148b18b92
+          rm -rf .kage-up2 .github/workflows/kage-assemble.yml
+          git config user.name kage-bot
+          git config user.email kage-bot@users.noreply.github.com
+          git add -A
+          git commit -m "Give fight prompts two elemental stick fighters and a prompt-matched sunny place"
+          git push origin HEAD:main
