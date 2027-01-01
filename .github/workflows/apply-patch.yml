@@ -1,0 +1,36 @@
+name: apply-patch
+
+on:
+  push:
+    paths:
+      - kage-patch.diff
+      - kage-patch2.diff
+      - kage-patch3.diff
+      - kage-patch4.diff
+      - .github/workflows/apply-patch.yml
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply the patches
+        run: |
+          for p in kage-patch.diff kage-patch2.diff kage-patch3.diff kage-patch4.diff; do
+            git apply --check "$p"
+            git apply "$p"
+          done
+      - name: Commit the patched files
+        run: |
+          git config user.name "Kage-Bot"
+          git config user.email "kage-bot@users.noreply.github.com"
+          git add lib/local/fight.ts lib/local/motion.ts lib/local/score.ts lib/local/rig.ts
+          git commit -m "Duels now jump and lunge, the score hits harder and swords and axes look sharper"
+          git rm kage-patch.diff kage-patch2.diff kage-patch3.diff kage-patch4.diff .github/workflows/apply-patch.yml
+          git commit -m "Remove the patch helper files"
+          git push
