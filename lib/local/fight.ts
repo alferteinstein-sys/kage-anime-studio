@@ -349,12 +349,6 @@ function evalKeys(keys: Key[], t: number): Pose {
 
 type Reaction = "hit" | "block" | "knockdown";
 
-interface Move {
-  kind: string;
-  dur: number;
-  reaction?: Reaction;
-}
-
 interface Strike {
   start: number;
   end: number;
@@ -368,44 +362,8 @@ interface FightScript {
   attacker: Key[];
   defender: Key[];
   strikes: Strike[];
-}
-
-const M = (kind: string, dur: number, reaction?: Reaction): Move => ({ kind, dur, reaction });
-
-/**
- * Move lists for a 4 s, 8 s and 12 s fight. Wind-ups are slow (about a third of
- * a second) and strikes are fast (3 to 4 frames at 24 fps), which is what makes
- * a cartoon punch feel like it snaps out and back.
- */
-function moveList(duration: number): Move[] {
-  if (duration >= 10) {
-    return [
-      M("guard", 0.8), M("windup", 0.42), M("punch", 0.13, "hit"), M("recover", 0.22),
-      M("windup", 0.34), M("punch", 0.13, "block"), M("recover", 0.35),
-      M("kickWind", 0.38), M("kick", 0.17, "hit"), M("recover", 0.3),
-      M("dodge", 0.32), M("windup", 0.36), M("punch", 0.13, "hit"), M("recover", 0.3),
-      M("jump", 0.42), M("punch", 0.13, "hit"), M("recover", 0.4), M("guard", 0.3),
-      M("kickWind", 0.34), M("kick", 0.17, "block"), M("recover", 0.4),
-      M("block", 0.35), M("windup", 0.3), M("punch", 0.13, "hit"), M("recover", 0.32),
-      M("windup", 0.3), M("punch", 0.13, "hit"), M("recover", 0.25),
-      M("kickWind", 0.32), M("kick", 0.17, "hit"), M("recover", 0.5), M("guard", 0.3),
-      M("bigWindup", 0.6), M("punch", 0.15, "knockdown"), M("recover", 0.3), M("guard", 0.4),
-    ];
-  }
-  if (duration >= 6) {
-    return [
-      M("guard", 0.5), M("windup", 0.42), M("punch", 0.13, "hit"), M("recover", 0.25),
-      M("kickWind", 0.4), M("kick", 0.17, "hit"), M("recover", 0.3),
-      M("dodge", 0.34), M("windup", 0.36), M("punch", 0.13, "hit"), M("recover", 0.35),
-      M("block", 0.35), M("kickWind", 0.34), M("kick", 0.17, "block"), M("recover", 0.3),
-      M("guard", 0.25), M("bigWindup", 0.55), M("punch", 0.15, "knockdown"), M("recover", 0.3), M("guard", 0.3),
-    ];
-  }
-  return [
-    M("guard", 0.4), M("windup", 0.4), M("punch", 0.13, "hit"), M("recover", 0.22),
-    M("kickWind", 0.36), M("kick", 0.17, "block"), M("recover", 0.25),
-    M("dodge", 0.32), M("windup", 0.3), M("punch", 0.13, "hit"), M("recover", 0.2), M("guard", 0.1),
-  ];
+  /** Strikes landed by the defender (the rival), so both fighters attack. */
+  defenderStrikes: Strike[];
 }
 
 const MOVE_POSE: Record<string, string> = {
@@ -445,75 +403,74 @@ function buildScript(rawDuration: number): FightScript {
   const cached = scriptCache.get(duration);
   if (cached) return cached;
 
-  const moves = moveList(duration);
-  const used = moves.reduce((sum, m) => sum + m.dur, 0);
-  const victoryAt = Math.max(0.6, Math.min(duration - 0.35, Math.max(used + 0.05, duration - 1.0)));
-
-  // Timeline of the attacker: one key per move, plus a guard hold and the victory pose.
+  // Both fighters attack. Each turn one of them throws a punch or a kick, the
+  // other one blocks or takes the hit, and the next turn belongs to the other
+  // fighter, so the fight is a real back-and-forth. The last turn is a big
+  // knockdown, then the winner cheers.
+  const victoryAt = Math.max(1.0, Math.min(duration - 0.35, duration - 1.0));
   const attacker: Key[] = [{ t: 0, pose: FIGHT_POSES.guard, ease: "linear" }];
-  const strikes: Strike[] = [];
-  let cursor = 0;
-  const pushMove = (move: Move) => {
-    const start = cursor;
-    const end = Math.min(duration, start + move.dur);
-    if (end <= start + 0.001) return;
-    const poseName = MOVE_POSE[move.kind] ?? "guard";
-    const pose = FIGHT_POSES[poseName] ?? FIGHT_POSES.guard;
-    attacker.push({ t: end, pose, ease: MOVE_EASE[move.kind] ?? "inout" });
-    if (move.reaction && (move.kind === "punch" || move.kind === "kick")) {
-      const impact = start + (end - start) * 0.85;
-      strikes.push({ start, end, impact, reaction: move.reaction, leg: move.kind === "kick" });
-    }
-    cursor = end;
-  };
-  for (const move of moves) {
-    if (cursor >= victoryAt - 0.02) break;
-    pushMove(move);
-  }
-  if (victoryAt > cursor + 0.02) {
-    attacker.push({ t: victoryAt, pose: FIGHT_POSES.guard, ease: "inout" });
-  }
-  const victoryEnd = Math.min(duration, victoryAt + Math.max(0.5, Math.min(1.0, duration - victoryAt)));
-  attacker.push({ t: victoryEnd, pose: FIGHT_POSES.victory, ease: "out" });
-  if (victoryEnd < duration) {
-    attacker.push({ t: duration, pose: FIGHT_POSES.victory, ease: "linear" });
-  }
-
-  // Defender: reacts to each landed hit, block or knockdown, then gets back up.
   const defender: Key[] = [{ t: 0, pose: FIGHT_POSES.guard, ease: "linear" }];
-  let lastT = 0;
-  const addKey = (t: number, pose: Pose, ease: Ease) => {
-    const at = Math.min(duration, Math.max(t, lastT + 0.02));
-    defender.push({ t: at, pose, ease });
-    lastT = at;
+  const strikes: Strike[] = [];
+  const defenderStrikes: Strike[] = [];
+  const lastT: [number, number] = [0, 0];
+  const addKey = (side: 0 | 1, t: number, pose: Pose, ease: Ease) => {
+    const keys = side === 0 ? attacker : defender;
+    const at = Math.min(duration, Math.max(t, lastT[side] + 0.02));
+    keys.push({ t: at, pose, ease });
+    lastT[side] = at;
+    return at;
   };
-  for (const strike of strikes) {
-    const impact = strike.impact;
-    if (strike.reaction === "block") {
-      addKey(impact - 0.1, FIGHT_POSES.block, "out");
-      addKey(impact + 0.22, FIGHT_POSES.block, "linear");
-      addKey(impact + 0.48, FIGHT_POSES.guard, "inout");
-    } else if (strike.reaction === "knockdown") {
-      addKey(impact + 0.05, FIGHT_POSES.hit, "out");
-      addKey(impact + 0.24, FIGHT_POSES.fall, "in");
-      addKey(impact + 0.6, FIGHT_POSES.fall, "linear");
-      const getupEnd = Math.min(duration - 0.05, impact + 1.62);
-      const getupStart = Math.max(impact + 0.7, getupEnd - 0.55);
-      if (getupStart > lastT + 0.02 && getupStart < getupEnd - 0.05) {
-        addKey(getupStart, FIGHT_POSES.getup, "out");
-        addKey(getupEnd, FIGHT_POSES.guard, "inout");
-      }
+
+  let cursor = 0.2;
+  let turn = 0;
+  let winner: 0 | 1 = 0;
+  for (;;) {
+    const side = (turn % 2) as 0 | 1;
+    const final = cursor + 1.35 >= victoryAt;
+    const kind: "punch" | "kick" | "big" = final ? "big" : turn % 4 === 1 ? "kick" : "punch";
+    const reaction: Reaction = final ? "knockdown" : turn % 5 === 4 ? "block" : "hit";
+    const wind = kind === "kick" ? 0.4 : kind === "big" ? 0.55 : 0.36;
+    const strikeT = kind === "kick" ? 0.17 : 0.15;
+    const recover = 0.3;
+    const impact = cursor + wind + strikeT * 0.85;
+
+    addKey(side, cursor + wind, FIGHT_POSES[kind === "kick" ? "kickWind" : kind === "big" ? "bigWindup" : "windup"], "inout");
+    addKey(side, cursor + wind + strikeT, FIGHT_POSES[kind === "kick" ? "kick" : "punch"], "back");
+    addKey(side, cursor + wind + strikeT + recover, FIGHT_POSES.guard, "inout");
+    const strike: Strike = { start: cursor + wind, end: cursor + wind + strikeT, impact, reaction, leg: kind === "kick" };
+    if (side === 0) strikes.push(strike);
+    else defenderStrikes.push(strike);
+
+    const other = (1 - side) as 0 | 1;
+    if (reaction === "block") {
+      addKey(other, impact - 0.1, FIGHT_POSES.block, "out");
+      addKey(other, impact + 0.22, FIGHT_POSES.block, "linear");
+      addKey(other, impact + 0.48, FIGHT_POSES.guard, "inout");
+    } else if (reaction === "knockdown") {
+      addKey(other, impact + 0.05, FIGHT_POSES.hit, "out");
+      addKey(other, impact + 0.24, FIGHT_POSES.fall, "in");
+      addKey(other, impact + 0.75, FIGHT_POSES.fall, "linear");
+      winner = side;
+      break;
     } else {
-      addKey(impact + 0.05, FIGHT_POSES.hit, "out");
-      addKey(impact + 0.28, FIGHT_POSES.hit, "linear");
-      addKey(impact + 0.58, FIGHT_POSES.guard, "inout");
+      addKey(other, impact + 0.05, FIGHT_POSES.hit, "out");
+      addKey(other, impact + 0.28, FIGHT_POSES.hit, "linear");
+      addKey(other, impact + 0.58, FIGHT_POSES.guard, "inout");
     }
-  }
-  if (lastT < duration) {
-    defender.push({ t: duration, pose: defender[defender.length - 1].pose, ease: "linear" });
+    cursor += 1.2;
+    turn += 1;
   }
 
-  const script: FightScript = { duration, attacker, defender, strikes };
+  // The winner raises both fists once the loser is down; the loser stays down.
+  const winnerKeys = winner === 0 ? attacker : defender;
+  const winAt = Math.min(duration - 0.05, lastT[winner] + 0.45);
+  addKey(winner, winAt, FIGHT_POSES.victory, "out");
+  if (winAt < duration) winnerKeys.push({ t: duration, pose: FIGHT_POSES.victory, ease: "linear" });
+  const loser = (1 - winner) as 0 | 1;
+  const loserKeys = loser === 0 ? attacker : defender;
+  loserKeys.push({ t: duration, pose: loserKeys[loserKeys.length - 1].pose, ease: "linear" });
+
+  const script: FightScript = { duration, attacker, defender, strikes, defenderStrikes };
   scriptCache.set(duration, script);
   return script;
 }
@@ -547,34 +504,34 @@ export function fightPose(
   facing: 1 | -1,
 ): Pose {
   const script = buildScript(duration);
-  const keys = role === "attacker" ? script.attacker : script.defender;
+  const isHero = role === "attacker";
+  const keys = isHero ? script.attacker : script.defender;
+  const ownStrikes = isHero ? script.strikes : script.defenderStrikes;
   const pose = reactAndBounce(evalKeys(keys, t), script, t, phase, facing);
 
-  if (role === "attacker") {
-    // Hit spark and speed lines ride on the attacker's strike windows.
-    for (const strike of script.strikes) {
-      if (t >= strike.start && t <= strike.end + 0.02) {
-        pose.fast = clamp((t - strike.start) / Math.max(0.04, strike.impact - strike.start), 0, 1);
-        pose.fastLeg = strike.leg ? 1 : 0;
-      }
-      const age = t - strike.impact;
-      if (age >= -0.035 && age <= 0.18) {
-        pose.spark = clamp(1 - Math.max(0, age) / 0.18, 0, 1);
-        pose.sparkLeg = strike.leg ? 1 : 0;
-      }
+  // Hit sparks and speed lines ride on this fighter's own strike windows, so
+  // both fighters get them when they attack.
+  for (const strike of ownStrikes) {
+    if (t >= strike.start && t <= strike.end + 0.02) {
+      pose.fast = clamp((t - strike.start) / Math.max(0.04, strike.impact - strike.start), 0, 1);
+      pose.fastLeg = strike.leg ? 1 : 0;
     }
-  } else {
-    // The shield glow of a block follows the block key window.
-    if (pose.blockGlow > 0.05) {
-      pose.blockGlow *= 0.85 + 0.15 * Math.sin(t * 30);
+    const age = t - strike.impact;
+    if (age >= -0.035 && age <= 0.18) {
+      pose.spark = clamp(1 - Math.max(0, age) / 0.18, 0, 1);
+      pose.sparkLeg = strike.leg ? 1 : 0;
     }
-    // The defender also sparks at each landed clash, in its own element (fire flare vs ice crystals).
-    for (const strike of script.strikes) {
-      const age = t - strike.impact;
-      if (age >= -0.035 && age <= 0.18) {
-        pose.spark = Math.max(pose.spark, clamp(1 - Math.max(0, age) / 0.18, 0, 1));
-      }
+  }
+  // A clash also sparks on the fighter who took it, in its own element.
+  for (const strike of isHero ? script.defenderStrikes : script.strikes) {
+    const age = t - strike.impact;
+    if (age >= -0.08 && age <= 0.18) {
+      pose.spark = Math.max(pose.spark, clamp(1 - Math.max(0, age) / 0.18, 0, 1));
     }
+  }
+  // The shield glow of a block follows the block key window.
+  if (pose.blockGlow > 0.05) {
+    pose.blockGlow *= 0.85 + 0.15 * Math.sin(t * 30);
   }
   return pose;
 }
@@ -582,7 +539,9 @@ export function fightPose(
 /** Impact times (seconds) of one fight clip, used for the screen shake and flash. */
 export function fightImpactTimes(duration: number): Array<{ t: number; reaction: Reaction }> {
   const script = buildScript(duration);
-  return script.strikes.map((s) => ({ t: s.impact, reaction: s.reaction }));
+  return [...script.strikes, ...script.defenderStrikes]
+    .map((s) => ({ t: s.impact, reaction: s.reaction }))
+    .sort((a, b) => a.t - b.t);
 }
 
 /* ---------- single action clips (punch, kick, dodge, hit, getup, victory) ---------- */
