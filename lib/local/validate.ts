@@ -74,6 +74,7 @@ export const ANIM_ACTIONS: AnimAction[] = [
   "talk",
   "point",
   "interact",
+  "door",
   "fight",
   "punch",
   "kick",
@@ -83,7 +84,8 @@ export const ANIM_ACTIONS: AnimAction[] = [
   "victory",
 ];
 
-export const TRANSITION_KEYS: TransitionKey[] = ["fade", "slide", "wipe", "zoom", "circle"];
+export const TRANSITION_KEYS: TransitionKey[] = ["cut", "fade"];
+const ENTRANCE_KEYS = ["none", "left", "right", "door"] as const;
 
 export const ANIM_STYLES: AnimStyle[] = ["anime", "cartoon", "chibi", "stick", "blocky", "fight", "kids"];
 
@@ -169,6 +171,8 @@ function parseActors(raw: unknown): SceneActor[] {
       action: pick(actor.action, ANIM_ACTIONS, "idle"),
       slot: pick(actor.slot, SLOTS, "center"),
       facing: actor.facing === "left" ? "left" : "right",
+      enter: pick(actor.enter, ENTRANCE_KEYS as unknown as string[], "none") as SceneActor["enter"],
+      leave: pick(actor.leave, ENTRANCE_KEYS as unknown as string[], "none") as SceneActor["leave"],
     });
   }
   return actors;
@@ -254,6 +258,7 @@ export function parseScene(raw: unknown): FilmScene {
     lines,
     soundDesign: text(scene.soundDesign, 240),
     environment: isEnvKey(scene.environment) ? scene.environment : fallbackEnvironment,
+    entrance: Boolean(scene.entrance),
     shotKey: scene.shotKey,
     cameraKey: scene.cameraKey,
     palette: scene.palette as PaletteKey,
@@ -262,7 +267,8 @@ export function parseScene(raw: unknown): FilmScene {
     speedLines: Boolean(scene.speedLines),
     mirror: Boolean(scene.mirror),
     actors,
-    transition: pick(scene.transition, TRANSITION_KEYS, "fade"),
+    // Old plans used slide, wipe, zoom and circle; films now use a hard cut (or a fade for a time change).
+    transition: scene.transition === "fade" ? "fade" : "cut",
     seed,
   };
 }

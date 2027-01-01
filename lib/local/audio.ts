@@ -6,6 +6,7 @@ import { decodeWav, resampleLinear, synthesizeSpeech } from "./speech";
 const SAMPLE_RATE = 44100;
 
 export interface AudioScene {
+  /** Start of the scene on the final timeline, in seconds. */
   start: number;
   duration: number;
   lines?: DialogueLine[];
@@ -31,6 +32,7 @@ function addAt(mix: Float32Array, start: number, samples: Float32Array, gain: nu
   }
 }
 
+/** Short noise burst with a simple exponential envelope (footsteps, slashes, whooshes). */
 function noiseBurst(duration: number, gain: number, decay: number, rng: () => number, smooth = 0): Float32Array {
   const length = Math.max(1, Math.round(duration * SAMPLE_RATE));
   const out = new Float32Array(length);
@@ -45,6 +47,7 @@ function noiseBurst(duration: number, gain: number, decay: number, rng: () => nu
   return out;
 }
 
+/** Sine/thump hit whose pitch falls or rises over time. */
 function sweep(duration: number, gain: number, f0: number, f1: number, decay: number, shape: "sine" | "bell" = "sine"): Float32Array {
   const length = Math.max(1, Math.round(duration * SAMPLE_RATE));
   const out = new Float32Array(length);
@@ -60,16 +63,23 @@ function sweep(duration: number, gain: number, f0: number, f1: number, decay: nu
   return out;
 }
 
+/** Adds sound effects that match what the characters do on screen. */
 function addSceneEffects(sfx: Float32Array, scenes: AudioScene[], rng: () => number): void {
   scenes.forEach((scene, sceneIndex) => {
     const base = scene.start;
     const dur = Math.max(0.5, scene.duration);
+    // A soft whoosh marks each cut.
     if (sceneIndex > 0) addAt(sfx, base - 0.22, noiseBurst(0.5, 0.22, 5, rng, 0.8), 1);
     for (const actor of scene.actors ?? []) {
       const action = actor.action;
-      if (action === "walk") {
+      if (action === "walk" || action === "door") {
         for (let t = 0.25; t < dur - 0.2; t += 0.43) {
           addAt(sfx, base + t, sweep(0.09, 0.18, 120, 55, 34), 1);
+        }
+        if (action === "door") {
+          // Soft door creak and click when the character reaches the door.
+          addAt(sfx, base + Math.max(0.2, dur - 0.7), sweep(0.35, 0.1, 260, 190, 8, "bell"), 1);
+          addAt(sfx, base + Math.max(0.3, dur - 0.35), sweep(0.12, 0.16, 150, 80, 20), 1);
         }
       } else if (action === "run" || action === "dash") {
         const step = action === "dash" ? 0.22 : 0.3;
@@ -99,6 +109,7 @@ function addSceneEffects(sfx: Float32Array, scenes: AudioScene[], rng: () => num
         addAt(sfx, base + Math.min(0.9, dur * 0.3), sweep(0.6, 0.08, 880, 1320, 5, "bell"), 1);
       }
     }
+    // Scene ambience: light rain or wind follows the weather on screen.
     if (scene.weather === "rain") {
       addAt(sfx, base, noiseBurst(Math.min(dur, 12), 0.12, 0.02, rng, 0.75), 1);
     } else if (scene.weather === "wind") {
@@ -107,6 +118,7 @@ function addSceneEffects(sfx: Float32Array, scenes: AudioScene[], rng: () => num
   });
 }
 
+/** Writes mono 16-bit PCM at 44.1 kHz. */
 function encodeWav(samples: Float32Array): Buffer {
   const wav = Buffer.alloc(44 + samples.length * 2);
   wav.write("RIFF", 0, "ascii");
@@ -128,6 +140,11 @@ function encodeWav(samples: Float32Array): Buffer {
   return wav;
 }
 
+/**
+ * Builds the full film soundtrack on this machine: original music, per-character
+ * spoken dialogue (fitted to each line's timed window), ducked music under
+ * speech, and action sound effects. Returns a 44.1 kHz mono WAV.
+ */
 export async function buildFilmAudio(input: FilmAudioInput): Promise<Buffer> {
   const seconds = Math.max(1, input.totalSeconds);
   const totalSamples = Math.ceil(seconds * SAMPLE_RATE);
@@ -151,6 +168,7 @@ export async function buildFilmAudio(input: FilmAudioInput): Promise<Buffer> {
       let synthesized = false;
       for (let attempt = 0; attempt < 2 && !synthesized; attempt += 1) {
         try {
+          // First pass at the character's natural speed; then fit the timed window by re-speaking.
           const first = decodeWav(await synthesizeSpeech(text, { ...speakerVoice, speed }));
           const firstDur = first.samples.length / (first.sampleRate || SAMPLE_RATE);
           const fittedSpeed = clamp(Math.round(speed * (firstDur / target)), 100, 280);
@@ -172,6 +190,7 @@ export async function buildFilmAudio(input: FilmAudioInput): Promise<Buffer> {
         }
       }
       if (!synthesized || !samples || samples.length === 0) continue;
+      // Never let one spoken line run past its timed window; that is what causes overlapping dialogue.
       const maxSamples = Math.max(1, Math.floor(target * SAMPLE_RATE));
       if (samples.length > maxSamples) {
         samples = samples.slice(0, maxSamples);
@@ -194,6 +213,7 @@ export async function buildFilmAudio(input: FilmAudioInput): Promise<Buffer> {
 
   addSceneEffects(sfx, input.scenes, rng);
 
+  // Music is ducked under speech, then voices, effects and music are mixed together.
   const out = new Float32Array(totalSamples);
   let duck = 0;
   for (let i = 0; i < totalSamples; i += 1) {
@@ -201,7 +221,9 @@ export async function buildFilmAudio(input: FilmAudioInput): Promise<Buffer> {
     const target = v > 0.015 ? 1 : 0;
     duck += (target - duck) * (target > duck ? 0.008 : 0.00035);
     const musicHere = (i < musicSamples.length ? musicSamples[i] : 0) * (0.5 - 0.3 * duck);
+    // Effects follow the action but drop back while someone speaks, so voices stay clear.
     const sfxGain = 0.5 + 0.5 * (1 - duck);
+    // Voices sit clearly above the music; effects support the action without covering speech.
     out[i] = musicHere + voice[i] * 1.75 + sfx[i] * 1.6 * sfxGain;
   }
   const fadeIn = Math.min(0.35, seconds * 0.1);
@@ -214,6 +236,7 @@ export async function buildFilmAudio(input: FilmAudioInput): Promise<Buffer> {
     if (remaining < fadeOut) gain *= Math.max(0, remaining / fadeOut);
     out[i] = Math.tanh(out[i] * 1.02) * 0.95 * gain;
   }
+  // Keep the final mix below clipping. The soft limiter still runs, but this stops avoidable distortion.
   let peak = 0;
   for (let i = 0; i < totalSamples; i += 1) peak = Math.max(peak, Math.abs(out[i]));
   if (peak > 0.92 && peak > 0) {

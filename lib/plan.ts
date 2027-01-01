@@ -11,6 +11,7 @@ import type {
   CharacterVoice,
   DialogueLine,
   ElementKey,
+  EntranceKey,
   EnvironmentKey,
   FilmPlan,
   FilmScene,
@@ -102,7 +103,7 @@ const ENV_CUES: Record<EnvironmentKey, RegExp> = {
   spaceStation: /\b(space|station|galaxy|planet|orbit|asteroid|comet|starship|spaceship|astronaut|cosmos|universe)\b/i,
   desertRuins: /\b(desert|sand|sandy|ruins|temple|pyramid|obelisk|dune|oasis)\b/i,
   trainingDojo: /\b(dojo|martial|training|monk|temple|shrine|master|sensei|kung|karate|samurai|ninja)\b/i,
-  meadowHill: /\b(meadow|hill|hills|field|grass|grassland|windmill|countryside|farm|garden|valley)\b/i,
+  meadowHill: /\b(meadow|hill|hills|field|grass|grassland|windmill|countryside|farm|garden|valley|house|home|cottage|cabin|inside|indoors|yard|backyard|front yard)\b/i,
   bridge: /\b(bridge|river|canyon|crossing|overpass|viaduct)\b/i,
   sunnyPark: /\b(park|parks|playground|picnic|lawn|bench|benches)\b/i,
 };
@@ -857,7 +858,7 @@ const BEATS: Record<BeatKind, BeatSpec> = {
     cameras: ["pushIn", "panRight", "drift", "tiltUp"],
     hero: ["wave", "walk", "idle", "talk", "point"],
     others: ["idle", "talk", "wave", "interact", "walk"],
-    transitions: ["fade", "wipe", "slide"],
+    transitions: ["cut"],
     sounds: ["Air, distant ambience, one soft piano note", "Morning birds, light footsteps, soft pad", "A gentle breeze, a single chime, low strings"],
     weather: "main",
   },
@@ -869,7 +870,7 @@ const BEATS: Record<BeatKind, BeatSpec> = {
     cameras: ["panLeft", "pushIn", "drift", "tiltDown"],
     hero: ["walk", "point", "interact", "talk"],
     others: ["talk", "point", "idle", "walk", "interact"],
-    transitions: ["wipe", "slide", "fade", "circle"],
+    transitions: ["cut"],
     sounds: ["A single chime, a quiet pulse, rising strings", "Soft footsteps, a sharp gasp, light bell", "A low hum, distant thunder of drums"],
     weather: "light",
   },
@@ -881,7 +882,7 @@ const BEATS: Record<BeatKind, BeatSpec> = {
     cameras: ["pushIn", "drift", "panRight", "tiltDown"],
     hero: ["talk", "point", "interact", "block"],
     others: ["talk", "idle", "point", "interact", "wave"],
-    transitions: ["fade", "circle", "slide"],
+    transitions: ["cut"],
     sounds: ["Muted ambience, heartbeat under the music", "A warm piano phrase, soft air", "Quiet voices, one steady drum"],
     weather: "light",
   },
@@ -893,7 +894,7 @@ const BEATS: Record<BeatKind, BeatSpec> = {
     cameras: ["panRight", "tiltUp", "whip", "drift"],
     hero: ["run", "dash", "walk", "jump"],
     others: ["run", "dash", "walk", "point", "talk"],
-    transitions: ["slide", "wipe", "zoom", "fade"],
+    transitions: ["cut"],
     sounds: ["Footsteps, fabric snap, wind rush", "Fast drums, running feet, rising wind", "Wheels and wings, a bright chord"],
     weather: "main",
     speedLines: true,
@@ -906,7 +907,7 @@ const BEATS: Record<BeatKind, BeatSpec> = {
     cameras: ["whip", "panLeft", "pushIn", "tiltDown"],
     hero: ["block", "dash", "run", "strike"],
     others: ["block", "run", "dash", "point", "idle"],
-    transitions: ["zoom", "circle", "wipe", "slide"],
+    transitions: ["cut"],
     sounds: ["Driving drums, howling wind, rising strings", "Low cello swell, distant rumble", "Heavy impacts, sharp breaths"],
     weather: "heavy",
     speedLines: true,
@@ -919,7 +920,7 @@ const BEATS: Record<BeatKind, BeatSpec> = {
     cameras: ["drift", "pushIn", "panRight", "pullOut"],
     hero: ["talk", "walk", "interact", "wave", "idle"],
     others: ["talk", "wave", "interact", "idle", "cheer"],
-    transitions: ["fade", "circle", "slide"],
+    transitions: ["cut"],
     sounds: ["A warm piano phrase, soft air", "Soft strings, one bell, gentle rain", "A quiet laugh, warm pad"],
     weather: "light",
   },
@@ -931,7 +932,7 @@ const BEATS: Record<BeatKind, BeatSpec> = {
     cameras: ["panLeft", "tiltUp", "pushIn", "whip"],
     hero: ["point", "walk", "block", "talk", "strike"],
     others: ["block", "point", "talk", "power", "run"],
-    transitions: ["circle", "wipe", "zoom", "slide"],
+    transitions: ["cut"],
     sounds: ["Low cello swell, distant rumble", "Tense strings, sharp wind", "A single drum, quiet breath"],
     weather: "main",
   },
@@ -943,7 +944,7 @@ const BEATS: Record<BeatKind, BeatSpec> = {
     cameras: ["whip", "pushIn", "tiltUp", "panRight"],
     hero: ["strike", "power", "dash", "jump"],
     others: ["power", "cheer", "block", "run", "strike"],
-    transitions: ["wipe", "zoom", "slide", "circle"],
+    transitions: ["cut"],
     sounds: ["Sharp whoosh, bright chord, big drum hit", "Rising strings, impact, bright cymbal", "Fast drums, a shout, rushing wind"],
     weather: "heavy",
     speedLines: true,
@@ -956,7 +957,7 @@ const BEATS: Record<BeatKind, BeatSpec> = {
     cameras: ["tiltUp", "pullOut", "drift", "panRight"],
     hero: ["walk", "wave", "cheer", "jump"],
     others: ["wave", "walk", "cheer", "jump", "talk"],
-    transitions: ["fade", "circle", "wipe"],
+    transitions: ["cut"],
     sounds: ["Warm strings, open choir pad, rising wind", "A bright chord, soft air, distant bells", "Gentle piano, ocean wind"],
     weather: "calm",
   },
@@ -968,7 +969,7 @@ const BEATS: Record<BeatKind, BeatSpec> = {
     cameras: ["pullOut", "drift", "tiltUp", "panLeft"],
     hero: ["cheer", "wave", "talk", "walk"],
     others: ["cheer", "wave", "jump", "talk", "idle"],
-    transitions: ["fade", "circle"],
+    transitions: ["cut"],
     sounds: ["Main theme resolves, soft air, one final bell", "Warm strings fade, gentle wind", "Soft piano, one last chime"],
     weather: "calm",
   },
@@ -1182,6 +1183,8 @@ function composeActors(
   cast: CharacterSpec[],
   genre: GenreKey,
   sceneIndex: number,
+  sceneCount: number,
+  entrance: boolean,
   previousHeroAction: AnimAction | null,
   rng: () => number,
   style?: AnimStyle,
@@ -1253,6 +1256,46 @@ function composeActors(
   if (actors.every((a) => a === undefined || a.action === "idle" || a.action === "talk")) {
     const hero = actors.find((a) => cast[a.char]?.role === "hero") ?? actors[0];
     if (hero) hero.action = sceneIndex % 2 === 0 ? "walk" : "point";
+  }
+
+  // The cast walks in and out of the frame, so nobody pops in or out. In a place with a
+  // house, school or dojo front the lead walks to the door and goes in, then comes back out.
+  const isFirst = sceneIndex === 0;
+  const isLast = sceneIndex === sceneCount - 1;
+  for (const actor of actors) {
+    const leftSide = (SLOT_X[actor.slot] ?? 0.5) <= 0.5;
+    const edge: EntranceKey = leftSide ? "left" : "right";
+    const isLead = cast[actor.char]?.role === "hero";
+    if (isFirst && isLast) {
+      actor.enter = edge;
+      if (entrance && isLead) {
+        actor.leave = "door";
+        actor.action = "door";
+      } else {
+        actor.leave = edge;
+      }
+    } else if (isFirst) {
+      actor.enter = edge;
+    } else if (isLast) {
+      if (entrance && isLead) {
+        actor.leave = "door";
+        actor.action = "door";
+      } else {
+        actor.leave = edge;
+      }
+    } else if (entrance && isLead) {
+      // Odd shots: the lead reaches the door and goes inside. Even shots: the lead comes back out.
+      if (sceneIndex % 2 === 1) {
+        actor.leave = "door";
+        actor.action = "door";
+      } else {
+        actor.enter = "door";
+      }
+    } else if (sceneIndex % 2 === 1) {
+      actor.leave = edge;
+    } else {
+      actor.enter = edge;
+    }
   }
   return { actors, heroAction };
 }
@@ -1435,7 +1478,18 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
     return fightBeatBag[(index - 1) % fightBeatBag.length] ?? FIGHT_BEATS[1];
   };
 
-  const usedEnvironments = new Set<EnvironmentKey>();
+  // One place for the whole film: every shot uses the same environment, palette and weather,
+  // and only the camera angle and the spot inside that place change.
+  const environment: EnvironmentKey = envRank[0] ?? "meadowHill";
+  const paletteKey: PaletteKey = primaryPalette;
+  const palette = PALETTES[paletteKey];
+  // Places with a house, school or dojo front get a simple cartoon house with a door the cast can use.
+  const HOUSE_ENVS: EnvironmentKey[] = ["meadowHill", "sakuraSchool", "trainingDojo", "snowVillage", "neonStreet"];
+  const entrance =
+    !fightPlan &&
+    (HOUSE_ENVS.includes(environment) ||
+      /\b(house|home|cottage|cabin|school|dojo|classroom|building|room|inside|indoors|door|doorway|village|town|neighborhood)\b/i.test(placeIdea));
+
   const usedTitles = new Set<string>();
   const usedLines = new Set<string>();
   const sceneSeeds = new Set<number>();
@@ -1446,19 +1500,6 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
     const beat = BEATS[beatKind];
     const fightBeat = fightBeatAt(index);
     const sceneRole = fightBeat?.role ?? beat.role;
-
-    // Each scene gets its own environment, starting with the place named in the prompt.
-    let environment = envRank.find((env) => !usedEnvironments.has(env)) ?? envRank[index % envRank.length];
-    usedEnvironments.add(environment);
-
-    const paletteKey: PaletteKey = bright
-      ? primaryPalette
-      : beatKind === "dawn" || beatKind === "finale"
-        ? "goldDawn"
-        : index > 0 && index % 4 === 3
-          ? ENV_PALETTE[environment] ?? primaryPalette
-          : primaryPalette;
-    const palette = PALETTES[paletteKey];
 
     let weather: WeatherKey = beat.weather === "calm" ? (weatherKey === "rain" || weatherKey === "snow" ? weatherKey : "clear") : weatherKey;
     let weatherAmount: number;
@@ -1472,8 +1513,9 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
     // Bright fight/cartoon scenes cut between wide, medium and close views in the renderer; keep the base shot wide.
     const shotKey: ShotKey = bright && (beat.kind === "climax" || beat.kind === "confront") ? "action" : pick(rng, beat.shots);
     const cameraKey = pick(rng, beat.cameras);
-    const transition = index === 0 ? "fade" : pick(rng, beat.transitions);
-    const { actors, heroAction } = composeActors(beat, cast, genre, index, previousHeroAction, rng, style);
+    // Shots are joined with a plain cut. A short fade is kept only if the time of day (palette) changes.
+    const transition: TransitionKey = index === 0 || paletteKey === primaryPalette ? "cut" : "fade";
+    const { actors, heroAction } = composeActors(beat, cast, genre, index, durations.length, entrance, previousHeroAction, rng, style);
     previousHeroAction = heroAction;
     const lines = buildLines(beat, cast, actors, facts, duration, index, usedLines, rng, fightPlan);
     const dialogue = lines.map((line) => `${cast[line.char]?.name ?? "Lead"}: ${line.text}`).join(" ");
@@ -1493,7 +1535,7 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
     const shotType = SHOT_LABEL[shotKey];
     const cameraMove = CAMERA_LABEL[cameraKey];
 
-    const keyframePrompt = `2D ${STYLE_LABEL[style].toLowerCase()} animation keyframe, ${shotType.toLowerCase()}${index % 2 === 1 ? ", mirrored camera angle" : ""}. ${sceneRole} Painted background: ${ENV_LABEL[environment]}, ${palette.description}. Weather: ${weatherText(weather, weatherAmount)}. Characters: ${castNames}. Script: ${dialogue}`.slice(0, 390);
+    const keyframePrompt = `2D ${STYLE_LABEL[style].toLowerCase()} animation keyframe, ${shotType.toLowerCase()}${index % 2 === 1 ? ", mirrored camera angle" : ""}. ${sceneRole} Painted background: ${ENV_LABEL[environment]}, ${palette.description}${entrance ? ", with a simple cartoon house and front door on the left" : ""}. Weather: ${weatherText(weather, weatherAmount)}. Characters: ${castNames}. Script: ${dialogue}`.slice(0, 390);
     const motionPrompt = `${cameraMove} across the painted ${ENV_LABEL[environment]} while ${castNames || "the cast"} animates, speaks and reacts as ${weatherText(weather, weatherAmount)} moves through the scene. Hold the emotion of "${title}". Story: "${snippet}".`.slice(0, 390);
 
     let seed = (baseHash + index * 131 + beatKind.length * 977 + environment.length * 43 + Math.floor(rng() * 900000)) % 1000000;
@@ -1512,6 +1554,7 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
       dialogue,
       lines,
       environment,
+      entrance,
       soundDesign,
       shotKey,
       cameraKey,
@@ -1519,7 +1562,8 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
       weather,
       weatherAmount: Number(weatherAmount.toFixed(2)),
       speedLines: Boolean(beat.speedLines),
-      mirror: index % 2 === 1,
+      // In a place with a house front the camera angle changes without flipping the house side.
+      mirror: index % 2 === 1 && !entrance,
       actors,
       transition,
       seed,
@@ -1549,7 +1593,7 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
   return {
     title: fightTitle,
     logline: idea.length > 300 ? `${idea.slice(0, 297)}…` : idea,
-    styleBible: `${lookLine} ${mainPalette.description}${bright ? "." : `; the final shots turn toward ${PALETTES.goldDawn.description}.`} Every scene paints its own background from scratch, then the local 2D rig animates the cast frame by frame on top with timed dialogue, voices and sound effects. Story focus: ${facts.goal}.`,
+    styleBible: `${lookLine} ${mainPalette.description}. The whole film stays in one place, ${ENV_TITLE[environment]}: every shot paints the same world in the same light, and only the camera angle and the spot inside it change, joined with plain cuts. Characters walk in and out of the frame${entrance ? ", and use the front door of the house" : ""}. The local 2D rig animates the cast frame by frame on top with timed dialogue, voices and sound effects. Story focus: ${facts.goal}.`,
     characterSheet: `Cast locked (${cast.length} characters): ${castLine}. Colors, hair, outfit, voice and build stay identical in every shot.`,
     mood: primaryPalette,
     style,

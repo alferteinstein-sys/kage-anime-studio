@@ -48,17 +48,14 @@ export interface StitchResult {
 const FFMPEG_BIN = process.env.FFMPEG_PATH?.trim() || ffmpegStatic || "ffmpeg";
 const CLIP_ID = /^clip_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Transition names understood by ffmpeg's xfade filter. */
+/** Only a short fade is used between shots, and only for a time-of-day change. Every other join is a hard cut. */
 const XFADE: Record<TransitionKey, string> = {
+  cut: "fade",
   fade: "fade",
-  slide: "slideleft",
-  wipe: "wipeleft",
-  zoom: "zoomin",
-  circle: "circleopen",
 };
 
 function isTransition(value: unknown): value is TransitionKey {
-  return typeof value === "string" && value in XFADE;
+  return value === "cut" || value === "fade";
 }
 
 interface FfmpegResult {
@@ -176,14 +173,17 @@ export async function stitchClips(input: {
       input.durations.every((d) => typeof d === "number" && Number.isFinite(d) && d > 0)
         ? (input.durations as number[])
         : null;
+    // Old plans may still carry slide, wipe, zoom or circle: all of them become a plain cut.
     const transitions: TransitionKey[] =
       Array.isArray(input.transitions) && input.transitions.length === count - 1
-        ? input.transitions.map((t) => (isTransition(t) ? t : "fade"))
-        : Array.from({ length: Math.max(0, count - 1) }, () => "fade" as TransitionKey);
-    const overlap =
+        ? input.transitions.map((t) => (t === "fade" ? "fade" : "cut"))
+        : Array.from({ length: Math.max(0, count - 1) }, () => "cut" as TransitionKey);
+    // A fade is only used when it is planned; otherwise shots are joined with a hard cut (no overlap).
+    const fadeSeconds =
       typeof input.transitionSeconds === "number" && Number.isFinite(input.transitionSeconds)
         ? Math.min(1.2, Math.max(0.2, input.transitionSeconds))
         : 0.5;
+    const overlap = transitions.some((t) => t === "fade") ? fadeSeconds : 0;
 
     // Build the whole soundtrack: music, per-character voices fitted to each line
     // window, and action sound effects placed at the real scene start times.
@@ -223,10 +223,9 @@ export async function stitchClips(input: {
         ? probedDurations
         : plannedDurations;
 
-    // Preferred path: cross-fade every boundary, one pair of clips per pass, then
-    // mux the score. Joining two clips at a time keeps ffmpeg memory low enough
-    // for a 512 MB server; five decoders in one graph used too much.
-    if (count > 1 && joinDurations) {
+    // Preferred path only when the plan asks for fades. With plain cuts the clips are
+    // joined end to end with no overlap, so the film never slides or dissolves between shots.
+    if (count > 1 && joinDurations && overlap > 0) {
       let accPath = localClips[0];
       let cumulative = joinDurations[0];
       let xfadeOk = true;

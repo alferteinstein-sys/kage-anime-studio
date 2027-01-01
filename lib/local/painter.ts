@@ -926,6 +926,14 @@ export interface PaintContext {
   title?: string;
   /** Animation style picked by the plan; bright fight/kids styles get flat cartoon scenery prompts. */
   style?: string;
+  /** One fixed world for the whole film: every shot paints this same place, palette and seed. */
+  world?: {
+    environment: EnvironmentKey;
+    palette: PaletteKey;
+    weather: WeatherKey;
+    weatherAmount: number;
+    seed: number;
+  };
 }
 
 const TIME_OF_DAY: Record<PaletteKey, string> = {
@@ -977,22 +985,29 @@ const ENV_KIDS_ART: Record<EnvironmentKey, string> = {
 
 /** Builds a fresh, scene-specific background prompt. No text and no characters. */
 function backgroundPrompt(scene: FilmScene, context?: PaintContext): string {
-  const palette = PALETTES[scene.palette] ?? PALETTES.moonBlue;
+  // The world (place, palette, weather) is the same for every shot of one film.
+  const place = context?.world?.environment ?? scene.environment;
+  const paletteKey = context?.world?.palette ?? scene.palette;
+  const weatherKey = context?.world?.weather ?? scene.weather;
+  const weatherAmount = context?.world ? context.world.weatherAmount : scene.weatherAmount;
+  const palette = PALETTES[paletteKey] ?? PALETTES.moonBlue;
   const bright = context?.style === "fight" || context?.style === "kids";
   const story = (context?.story || scene.storyBeat || scene.keyframePrompt || "")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 180);
   const weather =
-    scene.weather === "clear" || scene.weatherAmount <= 0
+    weatherKey === "clear" || weatherAmount <= 0
       ? ""
-      : `${scene.weather === "petals" ? "falling cherry petals" : scene.weather} weather`;
+      : `${weatherKey === "petals" ? "falling cherry petals" : weatherKey} weather`;
+  const house = scene.entrance ? "a simple cartoon house with a wooden front door on the left side" : "";
   if (bright) {
     // Flat, bright kids-cartoon scenery. No characters and no text, so the animated cast sits on top cleanly.
     return [
       "empty scenery background only, no people, no characters, no humans, no animals",
-      `bright flat 2D kids cartoon background of ${ENV_KIDS_ART[scene.environment] ?? ENV_KIDS_ART.meadowHill}`,
+      `bright flat 2D kids cartoon background of ${ENV_KIDS_ART[place] ?? ENV_KIDS_ART.meadowHill}`,
       "daytime, light blue sky, vivid saturated colors, simple clean shapes, thick clean outlines",
+      house,
       weather,
       story ? `story: ${story}` : "",
       "empty stage for cartoon characters, no characters, no people, no animals, no text, no letters, no logo, no watermark, no border",
@@ -1004,8 +1019,9 @@ function backgroundPrompt(scene: FilmScene, context?: PaintContext): string {
   const title = (context?.title || scene.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
   const mood = [palette.description, context?.mood ? `${context.mood} film mood` : ""].filter(Boolean).join(", ");
   return [
-    `2D anime cartoon background painting of ${ENV_ART[scene.environment] ?? scene.environment}`,
-    `time of day: ${TIME_OF_DAY[scene.palette] ?? "day"}`,
+    `2D anime cartoon background painting of ${ENV_ART[place] ?? place}`,
+    house,
+    `time of day: ${TIME_OF_DAY[paletteKey] ?? "day"}`,
     `mood and light: ${mood}`,
     weather,
     title ? `scene \"${title}\"` : "",
@@ -1089,7 +1105,12 @@ export async function paintKeyframe(
   const width = Math.max(64, Math.round(size.width));
   const height = Math.max(64, Math.round(size.height));
   const brightStyle = context?.style === "fight" || context?.style === "kids";
-  const paletteForGrade = brightStyle ? DAY_PALETTE : PALETTES[scene.palette] ?? PALETTES.moonBlue;
+  // Every shot of a film paints the same world: fixed place, palette, weather and seed.
+  const world = context?.world;
+  const ws: FilmScene = world
+    ? { ...scene, environment: world.environment, palette: world.palette, weather: world.weather, weatherAmount: world.weatherAmount, seed: world.seed }
+    : scene;
+  const paletteForGrade = brightStyle ? DAY_PALETTE : PALETTES[ws.palette] ?? PALETTES.moonBlue;
   const gradeOverlay: OverlayOptions = {
     input: Buffer.from(
       `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><linearGradient id="grade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${paletteForGrade.skyTop}" stop-opacity=".16"/><stop offset=".45" stop-color="${paletteForGrade.skyMid}" stop-opacity="0"/><stop offset="1" stop-color="${paletteForGrade.skyBottom}" stop-opacity=".14"/></linearGradient></defs><rect width="${width}" height="${height}" fill="url(#grade)"/></svg>`,
@@ -1100,8 +1121,8 @@ export async function paintKeyframe(
   // Try the free AI image service first. On any failure, fall back to the painted vector world.
   if (process.env.KAGE_NO_AI_IMAGE !== "1") {
     try {
-      const prompt = backgroundPrompt(scene, context);
-      const ai = await fetchAiBackground(prompt, width, height, scene.seed);
+      const prompt = backgroundPrompt(ws, context);
+      const ai = await fetchAiBackground(prompt, width, height, ws.seed);
       if (ai) {
         const image = await sharp(ai)
           .resize(width, height, { fit: "cover" })
@@ -1119,8 +1140,9 @@ export async function paintKeyframe(
   const H = Math.round((VIEW_W * height) / width);
   const tall = H > W;
   const horizon = H * (tall ? 0.6 : 0.62);
-  const palette = brightStyle ? DAY_PALETTE : PALETTES[scene.palette] ?? PALETTES.moonBlue;
-  const rng = makeRng(scene.seed * 13 + scene.id * 9973 + scene.environment.length * 101 + 17);
+  const palette = brightStyle ? DAY_PALETTE : PALETTES[ws.palette] ?? PALETTES.moonBlue;
+  // The world seed (not the scene id) drives the vector world, so every shot shows the same place.
+  const rng = makeRng(ws.seed * 13 + ws.environment.length * 101 + 17);
   const ctx: Ctx = { W, H, horizon, p: palette, rng };
 
   const sky = `<defs>
@@ -1136,7 +1158,7 @@ export async function paintKeyframe(
   <rect width="${W}" height="${H}" fill="url(#sky)"/>`;
 
   const starCount = tall ? 150 : 90;
-  const darkSky = ["stormViolet", "moonBlue", "rainTeal", "ember"].includes(scene.palette);
+  const darkSky = ["stormViolet", "moonBlue", "rainTeal", "ember"].includes(ws.palette);
   const skyExtras =
     (darkSky ? stars(ctx, horizon * 0.8, starCount) : "") +
     cloud(W * (0.12 + rng() * 0.1), horizon * (0.22 + rng() * 0.08), W * (0.16 + rng() * 0.06), palette.cloud, 0.2) +
@@ -1145,8 +1167,8 @@ export async function paintKeyframe(
   const focusX = 0.5 + (rng() - 0.5) * 0.16;
   const focusY = 0.46 + (rng() - 0.5) * 0.14;
 
-  const env = (ENVIRONMENTS[scene.environment] ?? ENVIRONMENTS.moonRooftop)(ctx);
-  const finish = finishingLayer(ctx, scene, focusX, focusY);
+  const env = (ENVIRONMENTS[ws.environment] ?? ENVIRONMENTS.moonRooftop)(ctx);
+  const finish = finishingLayer(ctx, ws, focusX, focusY);
   const defsMatch = sky.match(/<defs>[\s\S]*<\/defs>/);
   const defs = defsMatch ? defsMatch[0] : "";
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${sky}${skyExtras}${env}${finish}</svg>`;

@@ -9,6 +9,7 @@ import type {
   ElementKey,
   FilmScene,
   HairStyle,
+  SceneActor,
   ShotKey,
 } from "../types";
 import type { RefColors } from "./colors";
@@ -359,6 +360,19 @@ function computePose(
       p.expr = "determined";
       break;
     }
+    case "door": {
+      // Reaching for the door handle and stepping through.
+      const a = Math.sin(t * 3.4 + phase);
+      p.lean = 0.12 + 0.03 * a;
+      p.armA = [1.36 + 0.12 * a, 0.22 + 0.22 * Math.sin(t * 2.6 + phase)];
+      p.armB = [0.34 + 0.05 * a, 0.52];
+      p.thighA = 0.16 + 0.04 * a;
+      p.kneeA = 0.14;
+      p.thighB = -0.14 - 0.04 * a;
+      p.kneeB = 0.16;
+      p.expr = "happy";
+      break;
+    }
     case "interact": {
       const a = Math.sin(t * 3 + phase);
       const b = Math.sin(t * 2.1 + phase + 0.6);
@@ -615,6 +629,10 @@ interface ActorFrame {
   slotX: number;
   size: number;
   groundY: number;
+  /** Walking direction while the actor enters, leaves or walks to the door (0 = stays in place). */
+  flowDir: 0 | 1 | -1;
+  /** True while the actor stands at the door and reaches for it. */
+  atDoor: boolean;
   /** Element of the other fighter in the scene, used for two-colour clash sparks. */
   otherElement?: ElementKey;
 }
@@ -681,10 +699,13 @@ function drawActor(o: ActorFrame): string {
     (o.scene.lines ?? []).find((line) => line.char === actor.char && o.t >= line.start && o.t <= line.end) ?? null;
   const speaking = activeLine !== null;
   const mouthOpen = activeLine ? mouthOpenForLine(activeLine, o.t) : 0;
-  const facing = actor.facing === "left" ? -1 : 1;
+  // Walking in or out overrides the facing so the body always faces the way it moves.
+  const facing = o.flowDir !== 0 ? o.flowDir : actor.facing === "left" ? -1 : 1;
   // Fight clips use the shot length so the choreography lands inside the scene, not the cross-fade tail.
   const clipDuration = o.scene.duration > 0 ? o.scene.duration : o.duration;
-  const pose = computePose(actor.action, o.t, clipDuration, o.phase, speaking, spec.role, facing === 1 ? 1 : -1);
+  const actionEff: AnimAction =
+    o.flowDir !== 0 ? "walk" : actor.action === "door" ? (o.atDoor ? "door" : "idle") : actor.action;
+  const pose = computePose(actionEff, o.t, clipDuration, o.phase, speaking, spec.role, facing === 1 ? 1 : -1);
   const edge = style === "stick" ? 0 : 1;
 
   // Stick figures use bright lines; the fight look uses ink-outlined colored stick bodies;
@@ -1339,6 +1360,149 @@ function shade(hex: string, k: number): string {
   return `#${[f(r), f(g), f(b)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 }
 
+/** Fraction of the frame width where the house door stands (left side, clear of the cast). */
+const DOOR_CX = 0.14;
+
+/** Door opening in frame pixels, standing on the ground line. Shared by the house drawing and the door walking. */
+function doorRect(width: number, height: number, groundY: number): { cx: number; x: number; y: number; w: number; h: number } {
+  const h = Math.max(70, height * 0.34);
+  const w = Math.max(34, height * 0.17);
+  const cx = Math.max(width * DOOR_CX, w / 2 + width * 0.03);
+  return { cx, x: cx - w / 2, y: groundY - h, w, h };
+}
+
+interface ActorFlow {
+  /** Horizontal position as a fraction of the frame width. May sit just outside the frame while walking in or out. */
+  x: number;
+  /** Walking direction while entering, leaving or walking to the door. */
+  dir: 0 | 1 | -1;
+  /** True while the actor stands at the door and reaches for it. */
+  atDoor: boolean;
+  /** True while the actor is partly inside the doorway (clipped by the door opening). */
+  clipDoor: boolean;
+  /** True while the actor is near the door, so the door swings open. */
+  nearDoor: boolean;
+}
+
+/**
+ * Works out where one character is over time. Characters walk in from off frame at the
+ * start, walk out of frame or through the door at the end, and in door places they walk
+ * to the door, reach it and go in (or come back out) instead of popping in or out.
+ */
+function actorFlow(actor: SceneActor, t: number, duration: number, slotX: number, doorXf: number): ActorFlow {
+  const enter = actor.enter ?? "none";
+  const leave = actor.leave ?? "none";
+  const dur = Math.max(0.8, duration);
+  const edgeWalk = clamp(dur * 0.2, 0.8, 1.5);
+  const doorWalk = clamp(dur * 0.34, 1.2, 2.8);
+  const doorVanish = Math.min(0.55, dur * 0.12);
+  const flow: ActorFlow = { x: slotX, dir: 0, atDoor: false, clipDoor: false, nearDoor: false };
+
+  // Enter at the start of the shot.
+  if (enter === "left" || enter === "right") {
+    const start = enter === "left" ? -0.22 : 1.22;
+    if (t < edgeWalk) {
+      const k = smooth(0, 1, t / edgeWalk);
+      flow.x = lerp(start, slotX, k);
+      flow.dir = flow.x >= start ? 1 : -1;
+    }
+  } else if (enter === "door") {
+    const emerge = Math.min(0.45, dur * 0.1);
+    flow.nearDoor = true;
+    if (t < emerge) {
+      flow.x = doorXf;
+      flow.clipDoor = true;
+      flow.atDoor = true;
+    } else if (t < emerge + doorWalk) {
+      const k = smooth(0, 1, (t - emerge) / doorWalk);
+      flow.x = lerp(doorXf, slotX, k);
+      flow.dir = slotX >= doorXf ? 1 : -1;
+      flow.nearDoor = k < 0.5;
+      flow.clipDoor = k < 0.32;
+    }
+  }
+
+  // Leave at the end of the shot.
+  if (leave === "left" || leave === "right") {
+    const end = leave === "left" ? -0.22 : 1.22;
+    const t0 = dur - edgeWalk;
+    if (t >= t0) {
+      const k = smooth(0, 1, clamp((t - t0) / edgeWalk, 0, 1));
+      flow.x = lerp(slotX, end, k);
+      flow.dir = end >= slotX ? 1 : -1;
+    }
+  } else if (leave === "door") {
+    const t0 = dur - doorVanish - doorWalk;
+    const t1 = dur - doorVanish;
+    if (t >= t0) {
+      flow.nearDoor = true;
+      if (t < t1) {
+        const k = smooth(0, 1, (t - t0) / doorWalk);
+        flow.x = lerp(slotX, doorXf, k);
+        flow.dir = doorXf >= slotX ? 1 : -1;
+        if (k > 0.86) {
+          flow.atDoor = true;
+          flow.clipDoor = true;
+        }
+      } else {
+        flow.x = doorXf;
+        flow.atDoor = true;
+        flow.clipDoor = true;
+      }
+    }
+  }
+  return flow;
+}
+
+/** Draws a simple cartoon house front with a door on the left of the frame, used in house, school and dojo places. */
+function houseFrontSvg(width: number, height: number, groundY: number, doorOpen: boolean): string {
+  const d = doorRect(width, height, groundY);
+  const wallH = d.h * 1.28;
+  const roofH = d.h * 0.72;
+  const wallL = d.x - d.w * 1.35;
+  const wallR = d.x + d.w * 2.15;
+  const wallT = groundY - wallH;
+  const wall = "#f4e2c4";
+  const wallShade = "#e2c9a0";
+  const roofCol = "#e2583e";
+  const roofDark = "#b8402c";
+  const ow = Math.max(2, height * 0.008);
+  const parts: string[] = [];
+  // Soft shadow under the house.
+  parts.push(`<ellipse cx="${n((wallL + wallR) / 2)}" cy="${n(groundY)}" rx="${n((wallR - wallL) * 0.56)}" ry="${n(height * 0.028)}" fill="#000000" opacity=".22"/>`);
+  // Wall.
+  parts.push(`<rect x="${n(wallL)}" y="${n(wallT)}" width="${n(wallR - wallL)}" height="${n(wallH)}" fill="${wall}" stroke="${INK}" stroke-width="${n(ow * 1.6)}" stroke-linejoin="round"/>`);
+  parts.push(`<rect x="${n(wallL)}" y="${n(wallT)}" width="${n(wallR - wallL)}" height="${n(wallH * 0.2)}" fill="${wallShade}" opacity=".55"/>`);
+  // Roof.
+  const roofOver = d.w * 0.5;
+  parts.push(`<polygon points="${n(wallL - roofOver)},${n(wallT)} ${n((wallL + wallR) / 2)},${n(wallT - roofH)} ${n(wallR + roofOver)},${n(wallT)}" fill="${roofCol}" stroke="${INK}" stroke-width="${n(ow * 1.6)}" stroke-linejoin="round"/>`);
+  parts.push(`<polygon points="${n(wallL - roofOver * 0.4)},${n(wallT - 1)} ${n((wallL + wallR) / 2)},${n(wallT - roofH * 0.72)} ${n(wallR + roofOver * 0.4)},${n(wallT - 1)}" fill="${roofDark}" opacity=".35"/>`);
+  // Window right of the door.
+  const wx = d.x + d.w * 1.25;
+  const wy = wallT + wallH * 0.24;
+  const ww = d.w * 0.62;
+  const wh = d.h * 0.3;
+  parts.push(`<rect x="${n(wx)}" y="${n(wy)}" width="${n(ww)}" height="${n(wh)}" rx="${n(ww * 0.08)}" fill="#9fd8ff" stroke="${INK}" stroke-width="${n(ow * 1.3)}"/>`);
+  parts.push(`<line x1="${n(wx + ww / 2)}" y1="${n(wy)}" x2="${n(wx + ww / 2)}" y2="${n(wy + wh)}" stroke="${INK}" stroke-width="${n(ow)}"/><line x1="${n(wx)}" y1="${n(wy + wh / 2)}" x2="${n(wx + ww)}" y2="${n(wy + wh / 2)}" stroke="${INK}" stroke-width="${n(ow)}"/>`);
+  parts.push(`<line x1="${n(wx - ww * 0.12)}" y1="${n(wy + wh + ow * 0.8)}" x2="${n(wx + ww * 1.12)}" y2="${n(wy + wh + ow * 0.8)}" stroke="${INK}" stroke-width="${n(ow * 1.6)}" stroke-linecap="round"/>`);
+  // Door frame and doorway.
+  const fr = ow * 1.4;
+  if (doorOpen) {
+    // Open doorway: dark inside, the door leaf swung open to the left.
+    parts.push(`<rect x="${n(d.x - fr)}" y="${n(d.y - fr)}" width="${n(d.w + fr * 2)}" height="${n(d.h + fr)}" fill="#3a2c44" stroke="${INK}" stroke-width="${n(ow * 1.6)}"/>`);
+    parts.push(`<path d="M ${n(d.x - fr)} ${n(d.y)} L ${n(d.x - d.w * 0.8)} ${n(d.y + d.w * 0.16)} L ${n(d.x - d.w * 0.8)} ${n(d.y + d.h - d.w * 0.1)} L ${n(d.x - fr)} ${n(d.y + d.h)}" fill="#a8693a" stroke="${INK}" stroke-width="${n(ow * 1.4)}" stroke-linejoin="round"/>`);
+  } else {
+    // Closed wooden door with a knob.
+    parts.push(`<rect x="${n(d.x - fr)}" y="${n(d.y - fr)}" width="${n(d.w + fr * 2)}" height="${n(d.h + fr)}" fill="${roofDark}" stroke="${INK}" stroke-width="${n(ow * 1.6)}"/>`);
+    parts.push(`<rect x="${n(d.x)}" y="${n(d.y)}" width="${n(d.w)}" height="${n(d.h)}" fill="#b9783f" stroke="${INK}" stroke-width="${n(ow * 1.3)}"/>`);
+    parts.push(`<rect x="${n(d.x + d.w * 0.16)}" y="${n(d.y + d.h * 0.12)}" width="${n(d.w * 0.68)}" height="${n(d.h * 0.3)}" fill="#a3662f" stroke="${INK}" stroke-width="${n(ow * 0.9)}"/><rect x="${n(d.x + d.w * 0.16)}" y="${n(d.y + d.h * 0.54)}" width="${n(d.w * 0.68)}" height="${n(d.h * 0.34)}" fill="#a3662f" stroke="${INK}" stroke-width="${n(ow * 0.9)}"/>`);
+    parts.push(`<circle cx="${n(d.x + d.w * 0.84)}" cy="${n(d.y + d.h * 0.52)}" r="${n(Math.max(2.5, d.w * 0.07))}" fill="#ffd34d" stroke="${INK}" stroke-width="${n(ow * 0.9)}"/>`);
+  }
+  // Small doorstep.
+  parts.push(`<rect x="${n(d.x - fr * 2)}" y="${n(groundY - ow)}" width="${n(d.w + fr * 4)}" height="${n(ow * 2.4)}" rx="${n(ow)}" fill="#c9b28a" stroke="${INK}" stroke-width="${n(ow)}"/>`);
+  return parts.join("");
+}
+
 export interface RigFrameOptions {
   width: number;
   height: number;
@@ -1411,13 +1575,13 @@ export function rigFrameSvg(o: RigFrameOptions): string {
   }
   const baseSize = Math.max(1, Math.min(height * layout.size, maxByWidth, fightCap) * styleSize);
 
-  const defs = `<defs><radialGradient id="rigAura" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="${o.palette.glow}" stop-opacity=".9"/><stop offset=".45" stop-color="${o.palette.accent}" stop-opacity=".42"/><stop offset="1" stop-color="${o.palette.accent}" stop-opacity="0"/></radialGradient></defs>`;
+  // House front with a working door: only in house, school and dojo places, never in fights.
+  const hasDoor = scene.entrance && !fightMode;
+  const groundY = height * (fightMode ? fightGroundFrac : layout.ground);
+  const door = doorRect(width, height, groundY);
+  const doorXf = door.cx / width;
 
-  const groups: string[] = [];
-  scene.actors.forEach((actor, index) => {
-    const spec = cast[actor.char] ?? cast[0];
-    if (!spec) return;
-    const size = baseSize * (spec.build || 1) * METRICS[o.style].scale;
+  const flows = scene.actors.map((actor, index) => {
     let slotX = SLOTS[actor.slot] ?? 0.5;
     if (fightMode) {
       slotX = 0.5 + (slotX - 0.5) * fightPull;
@@ -1428,7 +1592,30 @@ export function rigFrameSvg(o: RigFrameOptions): string {
     }
     // If two actors share a slot, nudge them apart so they stay readable.
     const sameSlotBefore = scene.actors.slice(0, index).filter((a) => a.slot === actor.slot).length;
-    const x = clamp(slotX + sameSlotBefore * 0.06, 0.08, 0.92);
+    const base = clamp(slotX + sameSlotBefore * 0.06, 0.08, 0.92);
+    // Fighters stay in frame. Without a house front a door request falls back to a plain slot.
+    const effective: SceneActor = fightMode
+      ? { ...actor, enter: "none", leave: "none" }
+      : hasDoor
+        ? actor
+        : { ...actor, enter: actor.enter === "door" ? "none" : actor.enter, leave: actor.leave === "door" ? "none" : actor.leave };
+    return { base, ...actorFlow(effective, o.time, clipDuration, base, doorXf) };
+  });
+  const doorOpen = hasDoor && flows.some((f) => f.nearDoor);
+
+  const defs = `<defs><radialGradient id="rigAura" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="${o.palette.glow}" stop-opacity=".9"/><stop offset=".45" stop-color="${o.palette.accent}" stop-opacity=".42"/><stop offset="1" stop-color="${o.palette.accent}" stop-opacity="0"/></radialGradient>${hasDoor ? `<clipPath id="rigDoorClip"><rect x="${n(door.x)}" y="${n(door.y)}" width="${n(door.w)}" height="${n(door.h)}"/></clipPath>` : ""}</defs>`;
+  const house = hasDoor ? houseFrontSvg(width, height, groundY, doorOpen) : "";
+
+  const groups: string[] = [];
+  scene.actors.forEach((actor, index) => {
+    const spec = cast[actor.char] ?? cast[0];
+    if (!spec) return;
+    const size = baseSize * (spec.build || 1) * METRICS[o.style].scale;
+    const flow = flows[index];
+    // At the door the actor stands on the doorstep; otherwise it sits on its slot.
+    const atDoorX = hasDoor ? doorXf : flow.x;
+    const moving = flow.dir !== 0 || flow.clipDoor || flow.atDoor;
+    const x = moving ? (flow.clipDoor && flow.dir === 0 ? atDoorX : flow.x) : flow.base;
     // The other fighter's element colours this fighter's clash sparks.
     const otherSpec = fightMode
       ? scene.actors
@@ -1436,28 +1623,30 @@ export function rigFrameSvg(o: RigFrameOptions): string {
           .map((a) => cast[a.char] ?? cast[0])
           .find((s) => s && s.element && s.element !== spec.element)
       : undefined;
-    groups.push(
-      drawActor({
-        scene,
-        spec,
-        characterImages: o.characterImages,
-        style: o.style,
-        palette: o.palette,
-        t: o.time,
-        duration: o.duration,
-        phase: (o.seed % 97) * 0.03 + index * 2.1,
-        width,
-        height,
-        index,
-        slotX: x,
-        size,
-        groundY: height * (fightMode ? fightGroundFrac : layout.ground),
-        otherElement: otherSpec?.element,
-      }),
-    );
+    const svg = drawActor({
+      scene,
+      spec,
+      characterImages: o.characterImages,
+      style: o.style,
+      palette: o.palette,
+      t: o.time,
+      duration: o.duration,
+      phase: (o.seed % 97) * 0.03 + index * 2.1,
+      width,
+      height,
+      index,
+      slotX: x,
+      size,
+      groundY,
+      flowDir: flow.dir,
+      atDoor: flow.atDoor,
+      otherElement: otherSpec?.element,
+    });
+    // While stepping through the doorway the actor is clipped by the door opening.
+    groups.push(flow.clipDoor && hasDoor ? `<g clip-path="url(#rigDoorClip)">${svg}</g>` : svg);
   });
 
-  const inner = groups.join("");
+  const inner = house + groups.join("");
   // A mirrored setup flips the whole acting layer, giving a fresh reverse angle without redrawing the cast.
   const frame = scene.mirror
     ? `<g transform="translate(${width} 0) scale(-1 1)">${inner}</g>`

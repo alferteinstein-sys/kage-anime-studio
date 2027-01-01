@@ -76,6 +76,7 @@ export type AnimAction =
   | "talk"
   | "point"
   | "interact"
+  | "door"
   | "fight"
   | "punch"
   | "kick"
@@ -84,8 +85,11 @@ export type AnimAction =
   | "getup"
   | "victory";
 
-/** Scene-to-scene transition used when the shots are joined. */
-export type TransitionKey = "fade" | "slide" | "wipe" | "zoom" | "circle";
+/** Scene-to-scene transition used when the shots are joined. Films cut; a short fade is kept only for a time-of-day change. */
+export type TransitionKey = "cut" | "fade";
+
+/** How a character comes into the frame or leaves it. */
+export type EntranceKey = "none" | "left" | "right" | "door";
 
 export type ActorSlot = "farLeft" | "left" | "center" | "right" | "farRight";
 
@@ -141,6 +145,10 @@ export interface SceneActor {
   action: AnimAction;
   slot: ActorSlot;
   facing: "left" | "right";
+  /** Walk in from this side / through the door at the start of the shot. */
+  enter?: EntranceKey;
+  /** Walk out of this side / through the door at the end of the shot. */
+  leave?: EntranceKey;
 }
 
 /** One spoken sentence in a shot, timed in seconds from the start of the shot. */
@@ -161,8 +169,10 @@ export interface PlannedScene {
   /** Readable script for the shot, one line per spoken sentence. */
   dialogue: string;
   soundDesign: string;
-  /** Painted world used by the background engine. */
+  /** Painted world used by the background engine. Same place for every shot of one film. */
   environment: EnvironmentKey;
+  /** True when the place has a house, school or dojo front with a door the cast can use. */
+  entrance: boolean;
   /** Timed, speaker-assigned dialogue. Drives voices and mouth movement. */
   lines: DialogueLine[];
   /** Local engine controls: how the frame is painted and how the shot moves. */

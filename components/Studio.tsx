@@ -192,6 +192,7 @@ const ACTION_LABEL: Record<string, string> = {
   fight: "Fight combo",
   punch: "Punch",
   kick: "Kick",
+  door: "Walk to the door",
   dodge: "Dodge",
   hit: "Hit reaction",
   getup: "Getting up",
@@ -199,11 +200,12 @@ const ACTION_LABEL: Record<string, string> = {
 };
 
 const TRANSITION_LABEL: Record<string, string> = {
-  fade: "Cross-fade",
-  slide: "Slide",
-  wipe: "Wipe",
-  zoom: "Zoom",
-  circle: "Circle open",
+  cut: "Cut",
+  fade: "Short fade (time change)",
+  slide: "Cut",
+  wipe: "Cut",
+  zoom: "Cut",
+  circle: "Cut",
 };
 
 const STYLE_LABEL: Record<AnimStyle, string> = {

@@ -247,6 +247,7 @@ function launchShot(job: Job, index: number): void {
   persist(job);
 
   const key = `${job.id}:${index}`;
+  const needsFade = job.plan.scenes.some((scene) => scene.transition === "fade");
   const controller = new AbortController();
   rt.controllers.set(key, controller);
 
@@ -277,6 +278,15 @@ function launchShot(job: Job, index: number): void {
         mood: job.plan.mood,
         title: job.plan.title,
         style: job.plan.style,
+        // Every shot of one film paints the same place with the same mood and seed,
+        // so the backdrop reads as one continuous world from the first shot to the last.
+        world: {
+          environment: job.plan.scenes[0]?.environment ?? scene.environment,
+          palette: job.plan.scenes[0]?.palette ?? scene.palette,
+          weather: job.plan.scenes[0]?.weather ?? scene.weather,
+          weatherAmount: job.plan.scenes[0]?.weatherAmount ?? scene.weatherAmount,
+          seed: job.plan.scenes[0]?.seed ?? scene.seed,
+        },
       });
       if (controller.signal.aborted) throw controller.signal.reason ?? new AppError(499, "Render cancelled.");
       const keyframe = painted.image;
@@ -300,7 +310,8 @@ function launchShot(job: Job, index: number): void {
         fps: FPS,
         isFirst: index === 0,
         isLast: index === job.shots.length - 1,
-        tailPad: index === 0 ? 0 : TRANSITION_SECONDS,
+        // Only a fade between shots needs an extra tail to overlap; cuts add no tail.
+        tailPad: index === 0 || !needsFade ? 0 : TRANSITION_SECONDS,
         outputDir: clipsDir(),
         signal: controller.signal,
         onProgress: (progress, stage) => {
