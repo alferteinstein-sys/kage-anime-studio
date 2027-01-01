@@ -34,6 +34,14 @@ export interface KokoroLine {
   speed: number;
 }
 
+// Spoken lines kept in memory for the running server: a film warms its lines while
+// the first shot is still drawing, and the join then finds them ready.
+const voiceCache = new Map<string, Buffer>();
+const VOICE_CACHE_LIMIT = 60;
+function voiceKey(line: KokoroLine): string {
+  return `${line.voice}|${line.speed}|${line.text}`;
+}
+
 /**
  * Speaks every line of a film in one child process: the model loads once, one
  * WAV file is written per line, then the process exits and gives its memory
@@ -42,7 +50,14 @@ export interface KokoroLine {
  */
 export async function synthesizeKokoroBatch(lines: KokoroLine[]): Promise<Map<string, Buffer>> {
   const done = new Map<string, Buffer>();
-  const wanted = lines.filter((line) => line.text && line.id && isKokoroVoice(line.voice));
+  const wanted: KokoroLine[] = [];
+  for (const line of lines) {
+    if (!line.text || !line.id || !isKokoroVoice(line.voice)) continue;
+    // A line that was already spoken (warmed while the shot was drawing) is reused.
+    const cached = voiceCache.get(voiceKey(line));
+    if (cached) done.set(line.id, cached);
+    else wanted.push(line);
+  }
   if (wanted.length === 0) return done;
   const script = kokoroScriptPath();
   if (!existsSync(script)) return done;
@@ -81,7 +96,14 @@ export async function synthesizeKokoroBatch(lines: KokoroLine[]): Promise<Map<st
     for (const line of wanted) {
       try {
         const wav = readFileSync(path.join(dir, `${line.id}.wav`));
-        if (wav.length > 44) done.set(line.id, wav);
+        if (wav.length > 44) {
+          done.set(line.id, wav);
+          if (voiceCache.size >= VOICE_CACHE_LIMIT) {
+            const oldest = voiceCache.keys().next().value;
+            if (oldest !== undefined) voiceCache.delete(oldest);
+          }
+          voiceCache.set(voiceKey(line), wav);
+        }
       } catch {
         // This line did not speak; the caller uses another engine.
       }
