@@ -43,6 +43,8 @@ const STYLE_LABEL: Record<AnimStyle, string> = {
   chibi: "Chibi",
   stick: "Stick figures",
   blocky: "Blocky",
+  fight: "Fight scene",
+  kids: "Kids cartoon",
 };
 
 const GENRE_LABEL: Record<GenreKey, string> = {
@@ -279,10 +281,15 @@ function weatherText(weather: WeatherKey, amount: number): string {
 
 function pickStyle(idea: string): AnimStyle {
   if (/\b(roblox|blocky|blocks|noob|obby|voxel)\b/i.test(idea)) return "blocky";
-  if (/\b(stick ?man|stick ?figure|stick ?figures|stickman|火柴)\b/i.test(idea)) return "stick";
-  if (/\b(chibi|kawaii)\b/i.test(idea)) return "chibi";
-  if (/\b(cartoon|comedy|funny|silly|meme|prank|slice of life)\b/i.test(idea)) return "cartoon";
+  if (/\b(stick ?man|stick ?men|stick ?figure|stick ?figures|stickman|火柴)\b/i.test(idea)) return "fight";
+  if (/\b(fight|fights|fighting|battle|duel|boxing|punch|punches|kick|kicks|kung ?fu|karate|brawl|clash|showdown|sparring)\b/i.test(idea)) return "fight";
+  if (/\b(kids?|child|children|cartoon|chibi|kawaii|cute|funny|silly|comedy|puppy|kitten|fairy ?tale|preschool)\b/i.test(idea)) return "kids";
   return "anime";
+}
+
+/** True for the two bright, flat cartoon looks (fight scene and kids cartoon). */
+export function isBrightStyle(style: AnimStyle | undefined): boolean {
+  return style === "fight" || style === "kids";
 }
 
 function pickGenre(idea: string): GenreKey {
@@ -1073,19 +1080,35 @@ function composeActors(
   sceneIndex: number,
   previousHeroAction: AnimAction | null,
   rng: () => number,
+  style?: AnimStyle,
 ): { actors: SceneActor[]; heroAction: AnimAction } {
   const count = cast.length;
+
+  // Fight scenes: hero and rival share the frame, face each other and play the fight clip.
+  if (genre === "fight" || style === "fight") {
+    const fightSlots: ActorSlot[] =
+      count <= 2
+        ? ["left", "right"]
+        : count === 3
+          ? ["left", "right", "farLeft"]
+          : count === 4
+            ? ["left", "right", "farLeft", "farRight"]
+            : ["left", "right", "farLeft", "farRight", "center"];
+    // Fight scenes put exactly the two fighters in frame, facing each other.
+    const heroIdx = cast.findIndex((c) => c.role === "hero");
+    const rivalIdx = cast.findIndex((c) => c.role === "rival");
+    const hIdx = heroIdx >= 0 ? heroIdx : 0;
+    const rIdx = rivalIdx >= 0 ? rivalIdx : cast.findIndex((_, i) => i !== hIdx);
+    const actors: SceneActor[] = [{ char: hIdx, action: "fight", slot: fightSlots[0], facing: "right" }];
+    if (rIdx >= 0) actors.push({ char: rIdx, action: "fight", slot: fightSlots[1], facing: "left" });
+    return { actors, heroAction: "fight" };
+  }
+
   const slots = shuffle(rng, slotList(count));
   const centerSlot = (count - 1) / 2;
 
   let heroChoices = beat.hero;
-  if (genre === "fight") {
-    heroChoices = beat.kind === "climax" || beat.kind === "confront"
-      ? ["strike", "power", "block", "dash"]
-      : beat.kind === "journey" || beat.kind === "obstacle"
-        ? ["run", "dash", "block", "jump"]
-        : beat.hero;
-  } else if (genre === "comedy") {
+  if (genre === "comedy") {
     heroChoices = beat.kind === "climax" || beat.kind === "obstacle"
       ? ["jump", "dash", "fall", "power", "cheer"]
       : beat.kind === "journey"
@@ -1111,7 +1134,7 @@ function composeActors(
     } else {
       const otherPool = beat.others.filter((a) => a !== heroAction);
       const roleBias: AnimAction[] =
-        c.role === "rival" && (genre === "fight" || beat.kind === "confront" || beat.kind === "obstacle")
+        c.role === "rival" && (beat.kind === "confront" || beat.kind === "obstacle")
           ? ["block", "strike", "power", "run"]
           : c.role === "ally" && beat.kind === "journey"
             ? ["run", "dash", "walk", "jump"]
@@ -1196,20 +1219,41 @@ function fillTitle(template: string, facts: Facts, cast: CharacterSpec[]): strin
     .slice(0, 70);
 }
 
-function buildPlan(idea: string, durations: SceneDuration[], variation: number): FilmPlan {
+function buildPlan(idea: string, durations: SceneDuration[], variation: number, styleOverride: AnimStyle | null = null): FilmPlan {
   // A fresh seed per plan request means a new prompt (or a Regenerate press) never reuses the last story.
   const nonce = `${Date.now()}|${Math.random()}|${variation}`;
   const seedText = `${idea}|${durations.join(",")}|${nonce}`;
   const baseHash = hashString(seedText);
   const rng = makeRng(baseHash);
 
-  const style = pickStyle(idea);
+  const style = styleOverride ?? pickStyle(idea);
   const genre = pickGenre(idea);
-  const envRank = rankEnvironments(idea, rng);
+  const bright = isBrightStyle(style);
+  const rawEnvRank = rankEnvironments(idea, rng);
+  // Bright cartoon looks use sunny, simple places first: meadow, school yard, dojo, bridge, forest.
+  const BRIGHT_ENVS: EnvironmentKey[] = [
+    "meadowHill",
+    "sakuraSchool",
+    "trainingDojo",
+    "bridge",
+    "forest",
+    "skyHarbor",
+    "desertRuins",
+    "snowVillage",
+    "neonStreet",
+  ];
+  const envRank = bright
+    ? [...BRIGHT_ENVS, ...rawEnvRank.filter((e) => !BRIGHT_ENVS.includes(e))]
+    : rawEnvRank;
   const facts = analyzePrompt(idea, rng, envRank);
   const explicitNames = extractNames(idea);
-  const primaryPalette = pickPalette(idea, facts.env, rng);
-  const weatherKey = pickWeather(idea, facts.env);
+  let primaryPalette = pickPalette(idea, facts.env, rng);
+  // Bright cartoon styles always use the sunny daylight palette (sakura and goldDawn are dusk/night moods).
+  if (bright) primaryPalette = "skyAzure";
+  let weatherKey = pickWeather(idea, facts.env);
+  if (bright) {
+    weatherKey = facts.env === "sakuraSchool" || /\b(sakura|blossom|petals?|spring)\b/i.test(idea) ? "petals" : "clear";
+  }
   const snippet = shortIdea(idea, 12);
   const totalSeconds = durations.reduce((sum, d) => sum + d, 0);
   const cast = buildCast(idea, facts, style, totalSeconds, genre, rng, explicitNames);
@@ -1229,18 +1273,29 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number):
     let environment = envRank.find((env) => !usedEnvironments.has(env)) ?? envRank[index % envRank.length];
     usedEnvironments.add(environment);
 
-    const paletteKey: PaletteKey =
-      beatKind === "dawn" || beatKind === "finale" ? "goldDawn" : index > 0 && index % 4 === 3 ? ENV_PALETTE[environment] ?? primaryPalette : primaryPalette;
+    const paletteKey: PaletteKey = bright
+      ? "skyAzure"
+      : beatKind === "dawn" || beatKind === "finale"
+        ? "goldDawn"
+        : index > 0 && index % 4 === 3
+          ? ENV_PALETTE[environment] ?? primaryPalette
+          : primaryPalette;
     const palette = PALETTES[paletteKey];
 
-    const weather: WeatherKey = beat.weather === "calm" ? (weatherKey === "rain" || weatherKey === "snow" ? weatherKey : "clear") : weatherKey;
+    let weather: WeatherKey = beat.weather === "calm" ? (weatherKey === "rain" || weatherKey === "snow" ? weatherKey : "clear") : weatherKey;
+    let weatherAmount: number;
     const baseAmount = weather === "clear" ? 0 : weatherKey === "rain" ? 1.0 : weatherKey === "snow" ? 1.05 : 0.85;
-    const weatherAmount = beat.weather === "calm" ? (weatherKey === "clear" ? 0 : 0.35) : beat.weather === "light" ? baseAmount * 0.55 : beat.weather === "heavy" ? Math.min(1.35, baseAmount * 1.15) : baseAmount * 0.85;
+    weatherAmount = beat.weather === "calm" ? (weatherKey === "clear" ? 0 : 0.35) : beat.weather === "light" ? baseAmount * 0.55 : beat.weather === "heavy" ? Math.min(1.35, baseAmount * 1.15) : baseAmount * 0.85;
+    if (bright) {
+      weather = weatherKey;
+      weatherAmount = weather === "clear" ? 0 : 0.45;
+    }
 
-    const shotKey = pick(rng, beat.shots);
+    // Bright fight/cartoon scenes cut between wide, medium and close views in the renderer; keep the base shot wide.
+    const shotKey: ShotKey = bright && (beat.kind === "climax" || beat.kind === "confront") ? "action" : pick(rng, beat.shots);
     const cameraKey = pick(rng, beat.cameras);
     const transition = index === 0 ? "fade" : pick(rng, beat.transitions);
-    const { actors, heroAction } = composeActors(beat, cast, genre, index, previousHeroAction, rng);
+    const { actors, heroAction } = composeActors(beat, cast, genre, index, previousHeroAction, rng, style);
     previousHeroAction = heroAction;
     const lines = buildLines(beat, cast, actors, facts, duration, index, usedLines, rng);
     const dialogue = lines.map((line) => `${cast[line.char]?.name ?? "Lead"}: ${line.text}`).join(" ");
@@ -1298,10 +1353,16 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number):
     .join("; ");
 
   const mainPalette = PALETTES[primaryPalette];
+  const lookLine =
+    style === "fight"
+      ? "Stick-fighter fight scene: bold clean stick figures with bright flat kid-cartoon backgrounds, thick outlines, slow wind-ups and fast snapping punches, kicks, blocks, dodges, knockdowns and get-ups, with hit sparks, speed lines, screen shake and quick flashes. The camera cuts between wide, medium and close views inside each shot."
+      : style === "kids"
+        ? "Bright flat kids-cartoon look: light blue skies, green grass, simple houses and props, thick clean outlines and big clear characters with simple readable faces. The camera cuts between wide, medium and close views inside each shot."
+        : `${STYLE_LABEL[style]} look with clean outlines, cel shading and painted light.`;
   return {
     title: facts.title,
     logline: idea.length > 300 ? `${idea.slice(0, 297)}…` : idea,
-    styleBible: `${STYLE_LABEL[style]} look with clean outlines, cel shading and painted light. ${mainPalette.description}; the final shots turn toward ${PALETTES.goldDawn.description}. Every scene paints its own background from scratch, then the local 2D rig animates the cast on top with timed dialogue, voices and sound effects. Story focus: ${facts.goal}.`,
+    styleBible: `${lookLine} ${mainPalette.description}; the final shots turn toward ${PALETTES.goldDawn.description}. Every scene paints its own background from scratch, then the local 2D rig animates the cast frame by frame on top with timed dialogue, voices and sound effects. Story focus: ${facts.goal}.`,
     characterSheet: `Cast locked (${cast.length} characters): ${castLine}. Colors, hair, outfit, voice and build stay identical in every shot.`,
     mood: primaryPalette,
     style,
@@ -1320,12 +1381,19 @@ export async function createFilmPlan(input: {
   prompt: string;
   duration: number;
   variation?: number;
+  /** Explicit style choice from the picker: "fight" or "kids". Empty means auto. */
+  style?: string;
 }): Promise<PlanResponse> {
   const durations = sceneDurations(input.duration);
   const idea = input.prompt.replace(/\s+/g, " ").trim();
   const variation = typeof input.variation === "number" && Number.isFinite(input.variation) ? Math.floor(input.variation) : 0;
+  const styleInputs: AnimStyle[] = ["fight", "kids", "anime", "cartoon", "chibi", "stick", "blocky"];
+  const styleOverride =
+    typeof input.style === "string" && (styleInputs as string[]).includes(input.style)
+      ? (input.style as AnimStyle)
+      : null;
   return {
-    plan: buildPlan(idea, durations, variation),
+    plan: buildPlan(idea, durations, variation, styleOverride),
     source: "local",
     totalSeconds: input.duration,
   };

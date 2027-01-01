@@ -34,6 +34,7 @@ export type PaletteKey =
 
 export type WeatherKey = "clear" | "rain" | "snow" | "petals" | "embers" | "wind";
 
+/** Painted world for one scene. Each scene gets its own environment. */
 export type EnvironmentKey =
   | "stormCity"
   | "neonStreet"
@@ -49,8 +50,10 @@ export type EnvironmentKey =
   | "meadowHill"
   | "bridge";
 
-export type AnimStyle = "anime" | "cartoon" | "chibi" | "stick" | "blocky";
+/** Look of the animated characters. */
+export type AnimStyle = "anime" | "cartoon" | "chibi" | "stick" | "blocky" | "fight" | "kids";
 
+/** Character animation clips played by the local 2D rig. */
 export type AnimAction =
   | "idle"
   | "walk"
@@ -65,8 +68,16 @@ export type AnimAction =
   | "fall"
   | "talk"
   | "point"
-  | "interact";
+  | "interact"
+  | "fight"
+  | "punch"
+  | "kick"
+  | "dodge"
+  | "hit"
+  | "getup"
+  | "victory";
 
+/** Scene-to-scene transition used when the shots are joined. */
 export type TransitionKey = "fade" | "slide" | "wipe" | "zoom" | "circle";
 
 export type ActorSlot = "farLeft" | "left" | "center" | "right" | "farRight";
@@ -85,15 +96,21 @@ export type Accessory =
   | "hat"
   | "bow";
 
+/** Synthesized speaking voice for one character (Kokoro voice id or eSpeak variant, pitch and speed). */
 export interface CharacterVoice {
+  /** eSpeak voice, for example en-us+m3 or en-us+f2. */
   variant: string;
+  /** 0..99, low is deep and high is bright. */
   pitch: number;
+  /** words per minute, 120..220. */
   speed: number;
 }
 
+/** A locked character design. The same colors, voice and traits are reused in every shot. */
 export interface CharacterSpec {
   name: string;
   role: "hero" | "ally" | "rival" | "friend" | "mentor";
+  /** True when colors should come from the supplied reference image. */
   fromReference: boolean;
   personality: string;
   voice: CharacterVoice;
@@ -108,6 +125,7 @@ export interface CharacterSpec {
   build: number;
 }
 
+/** One character that appears in a shot, with the clip it plays. */
 export interface SceneActor {
   char: number;
   action: AnimAction;
@@ -115,6 +133,7 @@ export interface SceneActor {
   facing: "left" | "right";
 }
 
+/** One spoken sentence in a shot, timed in seconds from the start of the shot. */
 export interface DialogueLine {
   char: number;
   text: string;
@@ -129,10 +148,14 @@ export interface PlannedScene {
   cameraMove: string;
   keyframePrompt: string;
   motionPrompt: string;
+  /** Readable script for the shot, one line per spoken sentence. */
   dialogue: string;
   soundDesign: string;
+  /** Painted world used by the background engine. */
   environment: EnvironmentKey;
+  /** Timed, speaker-assigned dialogue. Drives voices and mouth movement. */
   lines: DialogueLine[];
+  /** Local engine controls: how the frame is painted and how the shot moves. */
   shotKey: ShotKey;
   cameraKey: CameraKey;
   palette: PaletteKey;
@@ -140,6 +163,7 @@ export interface PlannedScene {
   weatherAmount: number;
   speedLines: boolean;
   mirror: boolean;
+  /** Local 2D rig controls. */
   actors: SceneActor[];
   transition: TransitionKey;
   seed: number;
@@ -155,7 +179,9 @@ export interface FilmPlan {
   logline: string;
   styleBible: string;
   characterSheet: string;
+  /** Main palette and music mood for the film. */
   mood: PaletteKey;
+  /** Animation style picked from the story idea. */
   style: AnimStyle;
   genre: string;
   cast: CharacterSpec[];

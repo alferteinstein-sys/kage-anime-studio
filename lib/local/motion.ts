@@ -13,6 +13,8 @@ import type { RefColors } from "./colors";
 import { makeRng } from "./random";
 import { mergeCast, rigFrameSvg } from "./rig";
 import { getCharacterCutouts } from "./aiImage";
+import { shotSegments, type ShotSegment } from "./camera";
+import { fightImpactTimes, singleActionImpacts } from "./fight";
 
 // The render runs on small machines. Limit sharp's thread count and turn off its
 // operation cache so per-frame SVG work does not pile up native memory.
@@ -209,6 +211,83 @@ function cameraMotion(camera: CameraKey, frames: number, rate = 1) {
     default:
       return { z: `'1+${0.14 * r}*${ease}'`, x: centerX, y: centerY };
   }
+}
+
+/**
+ * Builds zoompan z/x/y expressions that cut between camera angles inside one
+ * shot. Each segment slowly pushes in on its own focus point; at the cut frame
+ * the value jumps, which reads as a hard cut inside the same shot.
+ */
+function segmentCamera(
+  segments: ShotSegment[],
+  frames: number,
+  fps: number,
+  rate = 1,
+): { z: string; x: string; y: string } {
+  const cut = (scale: (v: number) => number, value: (seg: ShotSegment, ease: string) => string): string => {
+    if (segments.length === 1) {
+      const seg = segments[0];
+      const p = `(on/${Math.max(1, frames - 1)})`;
+      const ease = `(${p}*${p}*(3-2*${p}))`;
+      return value(seg, ease);
+    }
+    let out = "";
+    for (let i = segments.length - 1; i >= 0; i -= 1) {
+      const seg = segments[i];
+      const f0 = Math.max(0, Math.round(seg.start * fps));
+      const f1 = Math.min(frames, Math.max(f0 + 1, Math.round(seg.end * fps)));
+      const p = `min(1,max(0,(on-${f0})/${Math.max(1, f1 - f0 - 1)}))`;
+      const ease = `(${p}*${p}*(3-2*${p}))`;
+      const expr = value(seg, ease);
+      out = i === segments.length - 1 ? expr : `if(lt(on,${f1}),${expr},${out})`;
+    }
+    void scale;
+    return out;
+  };
+  const num = (v: number) => Number(v.toFixed(4));
+  const z = cut(
+    (v) => 1 + (v - 1) * rate,
+    (seg, ease) => `(${num(1 + (seg.z0 - 1) * rate)}+${num((seg.z1 - seg.z0) * rate)}*${ease})`,
+  );
+  const x = cut(
+    () => 1,
+    (seg, ease) => {
+      const fx0 = Math.min(0.92, Math.max(0.08, seg.fx + seg.pan));
+      const fx1 = Math.min(0.92, Math.max(0.08, seg.fx - seg.pan));
+      return `(iw-iw/zoom)*(${num(fx0)}+${num(fx1 - fx0)}*${ease})`;
+    },
+  );
+  const y = cut(
+    () => 1,
+    (seg) => `(ih-ih/zoom)*${num(seg.fy)}`,
+  );
+  return { z: `'${z}'`, x: `'${x}'`, y: `'${y}'` };
+}
+
+/** Frame numbers where a punch or kick lands, used for the short flash and screen shake. */
+function hitFramesFor(scene: FilmScene, cast: CharacterSpec[], fps: number, frames: number): number[] {
+  const seconds: number[] = [];
+  scene.actors.forEach((actor, index) => {
+    const spec = cast[actor.char] ?? cast[0];
+    const phase = (scene.seed % 97) * 0.03 + index * 2.1;
+    if (actor.action === "fight") {
+      const attacker = (spec?.role ?? "hero") !== "rival";
+      if (!attacker) return;
+      for (const hit of fightImpactTimes(scene.duration)) {
+        if (hit.reaction !== "block") seconds.push(hit.t);
+      }
+    } else if (actor.action === "punch" || actor.action === "kick") {
+      for (const t of singleActionImpacts(actor.action, scene.duration, phase)) seconds.push(t);
+    }
+  });
+  const out: number[] = [];
+  for (const t of seconds.sort((a, b) => a - b)) {
+    const f = Math.round(t * fps);
+    if (f < 2 || f > frames - 3) continue;
+    if (out.length === 0 || out[out.length - 1] !== f) out.push(f);
+    if (out.length >= 10) break;
+  }
+  return out;
 }
 
 const PARTICLE_SPEC: Record<Exclude<WeatherKey, "clear">, { base: number; speed: number; upward: boolean }> = {
@@ -440,14 +519,16 @@ export async function renderLocalClip(input: RenderClipInput): Promise<RenderedC
       );
     }
 
-    // 1.25x the output size is enough for the largest camera zoom (1.24) and
-    // uses about a third less filter memory than 1.5x on tall frames.
-    const bigW = Math.round((width * 1.25) / 2) * 2;
-    const bigH = Math.round((height * 1.25) / 2) * 2;
-    const cam = cameraMotion(scene.cameraKey, frames, 1);
+    // 1.1x the output size is enough for the largest camera zoom (1.42); the 75%
+    // overlay is already upscaled, so this keeps the zoompan buffers small.
+    const bigW = Math.round((width * 1.1) / 2) * 2;
+    const bigH = Math.round((height * 1.1) / 2) * 2;
+    // Actor shots cut between 2 or 3 camera angles (wide, medium, close) inside the same shot.
+    const segments = shotSegments(scene, duration);
+    const cam = segments ? segmentCamera(segments, frames, fps, 1) : cameraMotion(scene.cameraKey, frames, 1);
     // Parallax rates: background tracks the scene camera more slowly, foreground faster.
-    const bgCam = cameraMotion(scene.cameraKey, frames, 0.4);
-    const fgCam = cameraMotion(scene.cameraKey, frames, 1.35);
+    const bgCam = segments ? segmentCamera(segments, frames, fps, 0.45) : cameraMotion(scene.cameraKey, frames, 0.4);
+    const fgCam = segments ? segmentCamera(segments, frames, fps, 1.25) : cameraMotion(scene.cameraKey, frames, 1.35);
 
     let graph: string;
     let current: string;
@@ -476,13 +557,33 @@ export async function renderLocalClip(input: RenderClipInput): Promise<RenderedC
     }
 
     // Grade after compositing so the cast, rain and backdrop share one look. The scene palette sets the color grade.
+    // Bright cartoon styles skip the dark vignette and grade toward a sunny, saturated look.
+    const brightStyle = input.style === "fight" || input.style === "kids";
     const scenePalette = PALETTES[scene.palette] ?? PALETTES.moonBlue;
     // ffmpeg eq uses 0 as neutral brightness, so shift the palette value (near 1.0) into a small offset.
-    const brightnessOffset = Math.max(-0.1, Math.min(0.1, scenePalette.brightness - 1));
+    const brightnessOffset = brightStyle ? 0.06 : Math.max(-0.1, Math.min(0.1, scenePalette.brightness - 1));
+    const contrast = brightStyle ? 1.03 : scenePalette.contrast;
+    const saturation = brightStyle ? 1.2 : scenePalette.saturation;
+    const vignette = brightStyle ? "vignette=angle=PI/9" : "vignette=angle=PI/4.8";
+    const grain = brightStyle ? "noise=alls=2:allf=t+u" : "noise=alls=3:allf=t+u";
     graph +=
-      `;${current}eq=contrast=${scenePalette.contrast.toFixed(3)}:saturation=${scenePalette.saturation.toFixed(3)}:brightness=${brightnessOffset.toFixed(3)},vignette=angle=PI/4.8,` +
-      `unsharp=5:5:0.4:3:3:0,noise=alls=3:allf=t+u[graded]`;
+      `;${current}eq=contrast=${contrast.toFixed(3)}:saturation=${saturation.toFixed(3)}:brightness=${brightnessOffset.toFixed(3)},${vignette},` +
+      `unsharp=5:5:0.4:3:3:0,${grain}[graded]`;
     current = "[graded]";
+
+    // Cartoon fight punch: a two-frame white flash and a tiny screen shake on every landed hit.
+    // Both are plain ffmpeg filters, so they cost almost no memory.
+    const hitFrames = actorFrames ? hitFramesFor(scene, input.cast, fps, frames) : [];
+    if (hitFrames.length > 0) {
+      const flashEnable = hitFrames.map((f) => `between(n,${Math.max(0, f - 1)},${f + 2})`).join("+");
+      const shakeExpr = hitFrames.map((f) => `between(n,${f},${f + 4})`).join("+");
+      const shake = 10;
+      graph +=
+        `;${current}drawbox=x=0:y=0:w=iw:h=ih:color=white@0.38:t=fill:enable='${flashEnable}',` +
+        `crop=w=iw-${shake * 2}:h=ih-${shake * 2}:x='${shake}+if(gt(${shakeExpr},0),6*sin(n*2.9),0)':y='${shake}+if(gt(${shakeExpr},0),5*cos(n*3.4),0)',` +
+        `scale=${width}:${height}[hitfx]`;
+      current = "[hitfx]";
+    }
 
     const fades: string[] = [];
     if (input.isFirst) fades.push("fade=t=in:st=0:d=0.7");
@@ -497,7 +598,7 @@ export async function renderLocalClip(input: RenderClipInput): Promise<RenderedC
     const cinematic = width >= 1920 || height >= 1920;
     // Keep encoder threads low on small servers; x264 thread buffers cost memory.
     const cores = cpus()?.length ?? 2;
-    const threads = Math.max(1, Math.min(2, Math.floor(cores / 2) || 1));
+    const threads = Math.min(cores, 1);
     // Actor shots report progress on two fronts: drawing frames and encoding.
     const encodeBase = overlayFrames ? 46 : 3;
     const encodeSpan = overlayFrames ? 51 : 94;

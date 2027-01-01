@@ -11,6 +11,8 @@ import type {
   ShotKey,
 } from "../types";
 import type { RefColors } from "./colors";
+import { segmentAt, shotSegments, type ShotView } from "./camera";
+import { emptyPose as basePose, fightPose, singleActionPose, type Pose } from "./fight";
 
 type Pt = [number, number];
 type Expr = "neutral" | "determined" | "angry" | "happy" | "surprised" | "dizzy";
@@ -55,6 +57,14 @@ const METRICS: Record<AnimStyle, Metrics> = {
   stick: {
     headR: 0.07, torso: 0.29, shoulder: 0.02, thigh: 0.25, shin: 0.245,
     upper: 0.165, fore: 0.16, hipW: 0.02, limb: 0.026, ankle: 0.02, foot: 0.05, scale: 1,
+  },
+  fight: {
+    headR: 0.082, torso: 0.28, shoulder: 0.032, thigh: 0.25, shin: 0.245,
+    upper: 0.17, fore: 0.165, hipW: 0.03, limb: 0.036, ankle: 0.02, foot: 0.06, scale: 1.04,
+  },
+  kids: {
+    headR: 0.118, torso: 0.22, shoulder: 0.095, thigh: 0.185, shin: 0.18,
+    upper: 0.12, fore: 0.115, hipW: 0.056, limb: 0.062, ankle: 0.03, foot: 0.09, scale: 1.08,
   },
 };
 
@@ -108,38 +118,33 @@ export function mergeCast(cast: CharacterSpec[], refColors: RefColors | null): C
   );
 }
 
-interface Pose {
-  lean: number;
-  head: number;
-  hipShift: number;
-  bob: number;
-  lift: number;
-  thighA: number;
-  kneeA: number;
-  thighB: number;
-  kneeB: number;
-  armA: [number, number];
-  armB: [number, number];
-  expr: Expr;
-  aura: number;
-  slash: number;
-  blockGlow: number;
-  rootTilt: number;
-  drift: number;
-  dust: number;
-}
-
-function basePose(): Pose {
-  return {
-    lean: 0.03, head: 0, hipShift: 0, bob: 0, lift: 0,
-    thighA: 0.06, kneeA: 0.08, thighB: -0.05, kneeB: 0.05,
-    armA: [0.14, 0.3], armB: [-0.08, 0.24],
-    expr: "neutral", aura: 0, slash: 0, blockGlow: 0, rootTilt: 0, drift: 0, dust: 0,
-  };
-}
-
-/** Turns an animation clip name and a time in seconds into joint angles. */
-function computePose(action: AnimAction, t: number, duration: number, phase: number, talking = false): Pose {
+/**
+ * Turns an animation clip name and a time in seconds into joint angles. Fight
+ * actions come from the pose library in fight.ts; the older clips keep their
+ * hand-written cycles.
+ */
+function computePose(
+  action: AnimAction,
+  t: number,
+  duration: number,
+  phase: number,
+  talking = false,
+  role = "hero",
+  facing: 1 | -1 = 1,
+): Pose {
+  if (action === "fight") {
+    return fightPose(role === "rival" ? "defender" : "attacker", t, duration, phase, facing);
+  }
+  if (
+    action === "punch" ||
+    action === "kick" ||
+    action === "dodge" ||
+    action === "hit" ||
+    action === "getup" ||
+    action === "victory"
+  ) {
+    return singleActionPose(action, t, duration, phase, facing);
+  }
   const p = basePose();
   const sway = Math.sin(t * 1.3 + phase);
 
@@ -431,7 +436,7 @@ function faceMarkup(
   const ex1 = 0.2 * r;
   const ex2 = 0.6 * r;
   const ey = 0.06 * r;
-  const s = style === "chibi" ? 1.25 : style === "cartoon" ? 1.1 : 1;
+  const s = style === "chibi" || style === "kids" ? 1.25 : style === "cartoon" || style === "fight" ? 1.1 : 1;
   const rx = 0.125 * r * s;
   const ry = 0.185 * r * s;
 
@@ -664,13 +669,18 @@ function drawActor(o: ActorFrame): string {
     (o.scene.lines ?? []).find((line) => line.char === actor.char && o.t >= line.start && o.t <= line.end) ?? null;
   const speaking = activeLine !== null;
   const mouthOpen = activeLine ? mouthOpenForLine(activeLine, o.t) : 0;
-  const pose = computePose(actor.action, o.t, o.duration, o.phase, speaking);
   const facing = actor.facing === "left" ? -1 : 1;
+  // Fight clips use the shot length so the choreography lands inside the scene, not the cross-fade tail.
+  const clipDuration = o.scene.duration > 0 ? o.scene.duration : o.duration;
+  const pose = computePose(actor.action, o.t, clipDuration, o.phase, speaking, spec.role, facing === 1 ? 1 : -1);
   const edge = style === "stick" ? 0 : 1;
 
-  // Stick figures use bright lines; other styles use ink outlines around fills.
+  // Stick figures use bright lines; the fight look uses ink-outlined colored stick bodies;
+  // kids cartoon uses flat bright fills with thick clean outlines.
   const stickLine = "#f3efff";
-  const ow = style === "blocky" ? 0.02 : style === "chibi" ? 0.018 : 0.016;
+  const isStick = style === "stick" || style === "fight";
+  const isKids = style === "kids";
+  const ow = style === "blocky" ? 0.02 : style === "chibi" || style === "kids" || style === "fight" ? 0.02 : 0.016;
   const ink = INK;
   const limbW = m.limb;
   const outlineW = limbW + ow * 1.7;
@@ -680,7 +690,7 @@ function drawActor(o: ActorFrame): string {
   const gradientDefs: string[] = [];
   const gradientIds = new Map<string, string>();
   const paint = (color: string): string => {
-    if (style === "stick") return color;
+    if (style === "stick" || style === "fight" || style === "kids") return color;
     const hit = gradientIds.get(color);
     if (hit) return hit;
     const gid = `r${o.index}g${gradientIds.size}`;
@@ -738,6 +748,7 @@ function drawActor(o: ActorFrame): string {
   // Far arm and far leg (behind torso).
   const limbDraw = (a: Pt, b: Pt, w: number, fill: string, outline: boolean): string => {
     if (style === "stick") return line(a, b, w, stickLine);
+    if (style === "fight") return line(a, b, w + ow * 1.9, ink) + line(a, b, w, fill);
     if (style === "blocky") {
       const ang = -Math.atan2(b[0] - a[0], b[1] - a[1]) * (180 / Math.PI);
       const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -753,7 +764,9 @@ function drawActor(o: ActorFrame): string {
 
   back.push(limbDraw(shB, armB.e, limbW * 0.92, topFar, true));
   back.push(limbDraw(armB.e, armB.h, limbW * 0.8, skinFar, true));
-  if (style !== "stick") {
+  if (style === "fight") {
+    back.push(`<circle cx="${n(armB.h[0])}" cy="${n(armB.h[1])}" r="${n(limbW * 0.9)}" fill="${dim(spec.accent, 0.78)}" stroke="${ink}" stroke-width="${n(ow * 1.3)}"/>`);
+  } else if (style !== "stick") {
     back.push(`<circle cx="${n(armB.h[0])}" cy="${n(armB.h[1])}" r="${n(limbW * 0.48)}" fill="${skinFar}" stroke="${ink}" stroke-width="${n(ow)}"/>`);
   }
 
@@ -776,7 +789,7 @@ function drawActor(o: ActorFrame): string {
 
   // Back hair and head back.
   const hairSway = Math.sin(o.t * 2.2 + o.phase) + 0.4 * swayFactor(o.t);
-  if (style !== "blocky" && style !== "stick") {
+  if (style !== "blocky" && style !== "stick" && style !== "fight") {
     const backHair = hairBackMarkup(spec.hairStyle, r, paint(dim(spec.hair, 0.86)), ink, ow, hairSway);
     if (backHair) back.push(`<g transform="translate(${n(headC[0])} ${n(headC[1])}) rotate(${n((pose.head + pose.lean * 0.4) * 180 / Math.PI)})">${backHair}</g>`);
   }
@@ -790,8 +803,12 @@ function drawActor(o: ActorFrame): string {
   const botL: Pt = [-perp[0] * hipW, -perp[1] * hipW];
   const botR: Pt = [perp[0] * hipW, perp[1] * hipW];
 
-  if (style === "stick") {
-    torso.push(line([0, 0], shoulder, m.limb * 1.05, stickLine));
+  if (isStick) {
+    torso.push(
+      style === "fight"
+        ? line([0, 0], shoulder, m.limb * 1.05 + ow * 1.9, ink) + line([0, 0], shoulder, m.limb * 1.05, spec.top)
+        : line([0, 0], shoulder, m.limb * 1.05, stickLine),
+    );
   } else if (style === "blocky") {
     const ang = -pose.lean * (180 / Math.PI);
     const w = shW * 2;
@@ -816,14 +833,14 @@ function drawActor(o: ActorFrame): string {
       torso.push(line([0.012, 0.02], [0.03 + s1, hem - 0.014], 0.012, spec.accent, 0.8));
     } else {
       // Skirt or shorts in the lower color, with an accent belt line.
-      const skirtH = style === "chibi" ? 0.075 : 0.085;
-      const w2 = hipW * (style === "cartoon" ? 1.42 : 1.3);
+      const skirtH = style === "chibi" || isKids ? 0.075 : 0.085;
+      const w2 = hipW * (style === "cartoon" || isKids ? 1.42 : 1.3);
       const s1 = Math.sin(o.t * 2.6 + o.phase) * 0.012;
       const skirt = `M ${n(botL[0])} ${n(botL[1])} L ${n(botR[0])} ${n(botR[1])} L ${n(perp[0] * w2 + 0.015 + s1)} ${n(skirtH)} L ${n(-perp[0] * w2 * 0.8 - 0.015 + s1)} ${n(skirtH)} Z`;
       torso.push(`<path d="${skirt}" fill="${paint(spec.bottom)}" stroke="${ink}" stroke-width="${n(ow)}" stroke-linejoin="round"/>`);
       torso.push(line([-perp[0] * hipW, -0.008], [perp[0] * hipW, -0.008], 0.016, spec.accent));
     }
-    if (style === "chibi" || style === "cartoon") {
+    if (style === "chibi" || style === "cartoon" || isKids) {
       torso.push(`<path d="M ${n(shA[0] + perp[0] * 0.015)} ${n(shA[1] + 0.02)} Q ${n(botR[0] * 0.9 + 0.01)} ${n(-0.06)} ${n(botR[0] * 0.92)} ${n(-0.02)}" fill="none" stroke="${spec.accent}" stroke-width="${n(0.03)}" stroke-linecap="round"/>`);
     }
   }
@@ -856,12 +873,14 @@ function drawActor(o: ActorFrame): string {
     const hw = r * 0.92;
     headParts.push(`<rect x="${n(-hw)}" y="${n(-hw * 1.05)}" width="${n(hw * 2)}" height="${n(hw * 2.05)}" rx="${n(r * 0.26)}" fill="${paint(spec.skin)}" stroke="${ink}" stroke-width="${n(ow)}"/>`);
   } else {
-    headParts.push(`<circle cx="0" cy="0" r="${n(r)}" fill="${paint(spec.skin)}" stroke="${style === "stick" ? stickLine : ink}" stroke-width="${n(style === "stick" ? m.limb * 0.9 : ow)}"/>`);
+    headParts.push(
+      `<circle cx="0" cy="0" r="${n(style === "fight" ? r * 1.08 : r)}" fill="${paint(spec.skin)}" stroke="${style === "stick" ? stickLine : ink}" stroke-width="${n(style === "stick" ? m.limb * 0.9 : style === "fight" ? ow * 1.9 : ow)}"/>`,
+    );
   }
   const blinkPhase = (o.t * 0.35 + o.phase * 0.7) % 1;
   const blink = blinkPhase > 0.92 ? (blinkPhase - 0.92) / 0.08 : 0;
   headParts.push(faceMarkup(pose.expr, r, spec, style, mouthOpen, speaking, blink));
-  if (style !== "stick") {
+  if (style !== "stick" && style !== "fight") {
     // Soft cel shading on the jaw and under the fringe gives the face more depth.
     headParts.push(`<path d="M ${n(-0.62 * r)} ${n(0.58 * r)} Q ${n(0)} ${n(0.9 * r)} ${n(0.6 * r)} ${n(0.54 * r)}" fill="none" stroke="${ink}" stroke-opacity=".12" stroke-width="${n(0.11 * r)}" stroke-linecap="round"/>`);
     headParts.push(`<path d="M ${n(-0.8 * r)} ${n(-0.36 * r)} Q ${n(0)} ${n(-0.6 * r)} ${n(0.8 * r)} ${n(-0.38 * r)}" fill="none" stroke="${ink}" stroke-opacity=".1" stroke-width="${n(0.13 * r)}" stroke-linecap="round"/>`);
@@ -872,17 +891,17 @@ function drawActor(o: ActorFrame): string {
   }
 
   // Neck (short) so the head does not float.
-  if (style !== "stick") {
+  if (style !== "stick" && style !== "fight") {
     front.push(line([shoulder[0], shoulder[1]], [headC[0] - up[0] * r * 0.5, headC[1] - up[1] * r * 0.5], 0.028, spec.skin));
   }
   front.push(`<g transform="translate(${n(headC[0])} ${n(headC[1])}) rotate(${n(headTilt)})">${headParts.join("")}</g>`);
-  if (style !== "stick") {
+  if (style !== "stick" && style !== "fight") {
     const mark = expressionMark(pose.expr, r, o.t, ink, spec.accent);
     if (mark) front.push(`<g transform="translate(${n(headC[0])} ${n(headC[1])}) rotate(${n(headTilt)})">${mark}</g>`);
   }
 
-  // Weapon or staff follows the near hand.
-  if (spec.accessory === "sword" || spec.accessory === "staff") {
+  // Weapon or staff follows the near hand. Fight scenes are bare-handed, so no blades there.
+  if (style !== "fight" && (spec.accessory === "sword" || spec.accessory === "staff")) {
     const dirAngle = armA.fa;
     const dir: Pt = [Math.sin(dirAngle), Math.cos(dirAngle)];
     const hand = armA.h;
@@ -907,7 +926,9 @@ function drawActor(o: ActorFrame): string {
   // Near arm and hand.
   front.push(limbDraw(shA, armA.e, limbW, style === "blocky" ? spec.top : spec.top, true));
   front.push(limbDraw(armA.e, armA.h, limbW * 0.86, style === "stick" ? stickLine : spec.skin, true));
-  if (style !== "stick") {
+  if (style === "fight") {
+    front.push(`<circle cx="${n(armA.h[0])}" cy="${n(armA.h[1])}" r="${n(limbW * 1.0)}" fill="${spec.accent}" stroke="${ink}" stroke-width="${n(ow * 1.3)}"/>`);
+  } else if (style !== "stick") {
     front.push(`<circle cx="${n(armA.h[0])}" cy="${n(armA.h[1])}" r="${n(limbW * 0.5)}" fill="${spec.skin}" stroke="${ink}" stroke-width="${n(ow)}"/>`);
     // Cuff accent at the wrist.
     front.push(line([lerp(armA.e[0], armA.h[0], 0.86), lerp(armA.e[1], armA.h[1], 0.86)], [lerp(armA.e[0], armA.h[0], 0.94), lerp(armA.e[1], armA.h[1], 0.94)], limbW * 0.92, spec.accent));
@@ -924,6 +945,54 @@ function drawActor(o: ActorFrame): string {
     const by = armA.h[1] - 0.02;
     fx.push(`<circle cx="${n(bx)}" cy="${n(by)}" r="${n(0.17)}" fill="url(#rigAura)" opacity="${n(0.7 * pose.blockGlow)}"/>`);
     fx.push(`<circle cx="${n(bx)}" cy="${n(by)}" r="${n(0.15 + 0.01 * Math.sin(o.t * 18))}" fill="none" stroke="${palette.highlight}" stroke-width=".013" opacity="${n(0.6 * pose.blockGlow)}"/>`);
+  }
+  // Hit spark at the point of contact (punching hand or kicking foot).
+  if (pose.spark > 0.01) {
+    const onFoot = pose.sparkLeg > 0.5;
+    const origin: Pt = onFoot ? legA.toe : armA.h;
+    const pulse = 0.75 + 0.45 * pose.spark;
+    const rays: string[] = [];
+    for (let i = 0; i < 10; i += 1) {
+      const a = (i / 10) * TAU + o.t * 2.2;
+      const inner = 0.03 * pulse;
+      const outer = (i % 2 === 0 ? 0.12 : 0.075) * pulse;
+      rays.push(
+        `<line x1="${n(origin[0] + Math.cos(a) * inner)}" y1="${n(origin[1] + Math.sin(a) * inner)}" x2="${n(origin[0] + Math.cos(a) * outer)}" y2="${n(origin[1] + Math.sin(a) * outer)}" stroke="${ink}" stroke-width=".034" stroke-linecap="round"/>` +
+          `<line x1="${n(origin[0] + Math.cos(a) * inner)}" y1="${n(origin[1] + Math.sin(a) * inner)}" x2="${n(origin[0] + Math.cos(a) * outer)}" y2="${n(origin[1] + Math.sin(a) * outer)}" stroke="${i % 2 === 0 ? "#ffd23f" : "#fff8d6"}" stroke-width=".02" stroke-linecap="round"/>`,
+      );
+    }
+    fx.push(
+      `<circle cx="${n(origin[0])}" cy="${n(origin[1])}" r="${n(0.075 * pulse)}" fill="#ffe45c" stroke="${ink}" stroke-width=".022"/>` +
+        `<circle cx="${n(origin[0])}" cy="${n(origin[1])}" r="${n(0.04 * pulse)}" fill="#ffffff" opacity="${n(pose.spark)}"/>` +
+        rays.join(""),
+    );
+  }
+  // Speed lines trailing the fast striking limb.
+  const streak = Math.max(0, (pose.fast - 0.35) / 0.65);
+  if (streak > 0.02) {
+    const onFoot = pose.fastLeg > 0.5;
+    const from: Pt = onFoot ? legA.k : armA.e;
+    const to: Pt = onFoot ? legA.toe : armA.h;
+    const dx = to[0] - from[0];
+    const dy = to[1] - from[1];
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    // Thin speed streaks trail behind the moving hand or foot (kept slim so they read as motion, not props).
+    const px = -uy;
+    const py = ux;
+    for (let i = -1; i <= 1; i += 1) {
+      const gap = i * 0.055;
+      const ox = to[0] + px * gap;
+      const oy = to[1] + py * gap;
+      const tail = (i === 0 ? 0.19 : 0.13) * streak;
+      const sx = ox - ux * 0.05;
+      const sy = oy - uy * 0.05;
+      fx.push(
+        `<line x1="${n(sx)}" y1="${n(sy)}" x2="${n(sx - ux * tail)}" y2="${n(sy - uy * tail)}" stroke="${ink}" stroke-width=".013" stroke-linecap="round" opacity="${n(0.5 * streak)}"/>` +
+          `<line x1="${n(sx)}" y1="${n(sy)}" x2="${n(sx - ux * tail)}" y2="${n(sy - uy * tail)}" stroke="#ffffff" stroke-width=".006" stroke-linecap="round" opacity="${n(0.85 * streak)}"/>`,
+      );
+    }
   }
   if (pose.slash > 0.01) {
     const pivot: Pt = [shoulder[0], shoulder[1] - 0.02];
@@ -1031,7 +1100,11 @@ export function rigFrameSvg(o: RigFrameOptions): string {
   if (!scene.actors.length || !cast.length) {
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"></svg>`;
   }
-  const layout = LAYOUTS[scene.shotKey] ?? LAYOUTS.wide;
+  const clipDuration = Math.max(o.duration, scene.duration);
+  const segments = shotSegments(scene, clipDuration);
+  const view: ShotView | null = segments ? segmentAt(segments, o.time).view : null;
+  const layoutKey: ShotKey = view ?? scene.shotKey;
+  const layout = LAYOUTS[layoutKey] ?? LAYOUTS.wide;
   const portrait = width < height;
   const count = scene.actors.length;
   // Keep every character readable and inside the frame, from 2 up to 5 cast members.
@@ -1045,8 +1118,13 @@ export function rigFrameSvg(o: RigFrameOptions): string {
           : count === 4
             ? portrait ? 0.3 : 0.225
             : portrait ? 0.255 : 0.21;
-  const maxByWidth = width * widthFactor;
-  const baseSize = Math.min(height * layout.size, maxByWidth);
+  // Close and medium views draw the cast larger inside the same frame.
+  const viewSize = view === "closeup" ? 1.36 : view === "medium" ? 1.12 : 1;
+  const styleSize = o.style === "fight" || o.style === "kids" ? 1.06 : 1;
+  const maxByWidth = width * widthFactor * viewSize;
+  const baseSize = Math.min(height * layout.size, maxByWidth) * styleSize;
+  // Fight clips keep the two fighters closer together so punches and kicks visibly connect.
+  const fightMode = scene.actors.some((a) => a.action === "fight");
 
   const defs = `<defs><radialGradient id="rigAura" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="${o.palette.glow}" stop-opacity=".9"/><stop offset=".45" stop-color="${o.palette.accent}" stop-opacity=".42"/><stop offset="1" stop-color="${o.palette.accent}" stop-opacity="0"/></radialGradient></defs>`;
 
@@ -1055,7 +1133,16 @@ export function rigFrameSvg(o: RigFrameOptions): string {
     const spec = cast[actor.char] ?? cast[0];
     if (!spec) return;
     const size = baseSize * (spec.build || 1) * METRICS[o.style].scale;
-    const slotX = SLOTS[actor.slot] ?? 0.5;
+    let slotX = SLOTS[actor.slot] ?? 0.5;
+    if (fightMode) {
+      // Center pull for the two fighters, tighter on close views.
+      const pull = view === "closeup" ? 0.8 : view === "medium" ? 0.76 : 0.7;
+      slotX = 0.5 + (slotX - 0.5) * pull;
+    } else if (view === "closeup") {
+      slotX = 0.5 + (slotX - 0.5) * 0.8;
+    } else if (view === "medium") {
+      slotX = 0.5 + (slotX - 0.5) * 0.86;
+    }
     // If two actors share a slot, nudge them apart so they stay readable.
     const sameSlotBefore = scene.actors.slice(0, index).filter((a) => a.slot === actor.slot).length;
     const x = clamp(slotX + sameSlotBefore * 0.06, 0.08, 0.92);

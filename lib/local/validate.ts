@@ -68,11 +68,18 @@ export const ANIM_ACTIONS: AnimAction[] = [
   "talk",
   "point",
   "interact",
+  "fight",
+  "punch",
+  "kick",
+  "dodge",
+  "hit",
+  "getup",
+  "victory",
 ];
 
 export const TRANSITION_KEYS: TransitionKey[] = ["fade", "slide", "wipe", "zoom", "circle"];
 
-export const ANIM_STYLES: AnimStyle[] = ["anime", "cartoon", "chibi", "stick", "blocky"];
+export const ANIM_STYLES: AnimStyle[] = ["anime", "cartoon", "chibi", "stick", "blocky", "fight", "kids"];
 
 export const HAIR_STYLES: HairStyle[] = ["short", "long", "ponytail", "spiky", "bob", "bun", "curly"];
 
@@ -178,6 +185,7 @@ function parseLines(raw: unknown, duration: number): DialogueLine[] {
   return lines.sort((a, b) => a.start - b.start);
 }
 
+/** Validates the scene JSON sent from the browser before it reaches the local painter or renderer. */
 export function parseScene(raw: unknown): FilmScene {
   let value: unknown = raw;
   if (typeof raw === "string") {
@@ -214,6 +222,7 @@ export function parseScene(raw: unknown): FilmScene {
   let lines = parseLines(scene.lines, duration);
   const dialogue = text(scene.dialogue, 900);
   if (lines.length === 0 && dialogue) {
+    // Older saved jobs have plain dialogue text. Keep it audible and lip-synced.
     lines = [
       {
         char: actors[0]?.char ?? 0,
@@ -376,6 +385,7 @@ function parseOneCharacter(raw: unknown, index: number): CharacterSpec {
   };
 }
 
+/** Validates the cast JSON sent with a clip request. */
 export function parseCast(raw: unknown): CharacterSpec[] {
   if (typeof raw === "string" && raw.trim()) {
     try {

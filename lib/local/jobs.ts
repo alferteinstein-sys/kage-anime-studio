@@ -70,10 +70,8 @@ const JOB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const UNFINISHED: JobStatus[] = ["queued", "running", "stitching", "error", "cancelled"];
 /** How long a single shot may run before the queue stops it, so one stuck shot never blocks the rest. */
 function shotTimeoutMs(scene: FilmScene, quality: Quality): number {
-  // The free Render plan is slow: one 12 s shot can take 3 to 4 minutes. Give a
-  // shot a long limit so a slow machine finishes instead of stopping at 95 %.
   const factor = quality === "cinematic" ? 16 : 9;
-  return Math.max(720_000, Math.round((scene.duration + 1.5) * factor * 1000 + 420_000));
+  return Math.max(150_000, Math.round((scene.duration + 1.5) * factor * 1000 + 90_000));
 }
 
 function runtime(): JobsRuntime {
@@ -278,6 +276,7 @@ function launchShot(job: Job, index: number): void {
         story: job.plan.logline || job.plan.title,
         mood: job.plan.mood,
         title: job.plan.title,
+        style: job.plan.style,
       });
       if (controller.signal.aborted) throw controller.signal.reason ?? new AppError(499, "Render cancelled.");
       const keyframe = painted.image;

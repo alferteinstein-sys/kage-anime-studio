@@ -189,6 +189,13 @@ const ACTION_LABEL: Record<string, string> = {
   talk: "Talking",
   point: "Pointing",
   interact: "Interacting",
+  fight: "Fight combo",
+  punch: "Punch",
+  kick: "Kick",
+  dodge: "Dodge",
+  hit: "Hit reaction",
+  getup: "Getting up",
+  victory: "Victory",
 };
 
 const TRANSITION_LABEL: Record<string, string> = {
@@ -205,6 +212,8 @@ const STYLE_LABEL: Record<AnimStyle, string> = {
   chibi: "Chibi",
   stick: "Stick figures",
   blocky: "Blocky",
+  fight: "Fight scene",
+  kids: "Kids cartoon",
 };
 
 const IDEAS = [
@@ -222,6 +231,16 @@ const IDEAS = [
     label: "Mecha farewell",
     prompt:
       "A young pilot shares one last quiet morning with her aging mecha before a final flight above the clouds.",
+  },
+  {
+    label: "Stickman duel",
+    prompt:
+      "Two stickman fighters meet in a sunny meadow for a fast kung fu duel of punches, kicks and blocks.",
+  },
+  {
+    label: "Kids cartoon",
+    prompt:
+      "A cheerful kids cartoon about a little puppy and a kitten who race a paper boat down a sunny river.",
   },
 ];
 
@@ -306,6 +325,7 @@ export default function Studio() {
   const [duration, setDuration] = useState(24);
   const [aspect, setAspect] = useState<Aspect>("16:9");
   const [quality, setQuality] = useState<Quality>("standard");
+  const [styleChoice, setStyleChoice] = useState<"auto" | "fight" | "kids">("auto");
   const [reference, setReference] = useState<ReferenceState>(INITIAL_REFERENCE);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
@@ -334,6 +354,7 @@ export default function Studio() {
   const variationRef = useRef(0);
   const planPromptRef = useRef<string>("");
   const planDurationRef = useRef<number>(0);
+  const planStyleRef = useRef<string>("auto");
   const runAbortRef = useRef<AbortController | null>(null);
   const generatedUrlsRef = useRef<Set<string>>(new Set());
   const uploadedRefUrlRef = useRef<string | null>(null);
@@ -525,7 +546,11 @@ export default function Studio() {
       const response = await fetch("/api/plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: trimmed, duration }),
+        body: JSON.stringify({
+          prompt: trimmed,
+          duration,
+          ...(styleChoice === "auto" ? {} : { style: styleChoice }),
+        }),
         signal: controller.signal,
       });
       if (!response.ok) throw new Error(await readError(response));
@@ -554,6 +579,7 @@ export default function Studio() {
       setPlan(data.plan);
       planPromptRef.current = trimmed;
       planDurationRef.current = duration;
+      planStyleRef.current = styleChoice;
       setFinalVideo(null);
       setFocusedSceneId(null);
       setNotice(null);
@@ -715,7 +741,10 @@ export default function Studio() {
     setPhase("generating");
 
     let activePlan = plan;
-    const promptChanged = planPromptRef.current !== prompt.trim() || planDurationRef.current !== duration;
+    const promptChanged =
+      planPromptRef.current !== prompt.trim() ||
+      planDurationRef.current !== duration ||
+      planStyleRef.current !== styleChoice;
     // Regenerate, or an edited prompt/duration, always asks the director brain for a brand new story first.
     if (regenerate || promptChanged) {
       if (regenerate) variationRef.current += 1;
@@ -727,6 +756,7 @@ export default function Studio() {
             prompt: prompt.trim(),
             duration,
             variation: variationRef.current + Date.now(),
+            ...(styleChoice === "auto" ? {} : { style: styleChoice }),
           }),
           cache: "no-store",
           signal: runAbortRef.current?.signal,
@@ -739,6 +769,7 @@ export default function Studio() {
         activePlan = planData.plan;
         planPromptRef.current = prompt.trim();
         planDurationRef.current = duration;
+        planStyleRef.current = styleChoice;
         const freshScenes: SceneState[] = planData.plan.scenes.map((scene) => ({ ...scene, status: "idle" }));
         scenesRef.current = freshScenes;
         setScenes(freshScenes);
@@ -971,6 +1002,7 @@ export default function Studio() {
     variationRef.current = 0;
     planPromptRef.current = "";
     planDurationRef.current = 0;
+    planStyleRef.current = "auto";
     setPhase("idle");
     setReference(INITIAL_REFERENCE);
     window.scrollTo({ top: 0, behavior: "auto" });
@@ -1532,6 +1564,29 @@ export default function Studio() {
                       <small>Vertical</small>
                     </span>
                   </button>
+                </div>
+              </div>
+
+              <div className="field-block">
+                <span className="field-label">Cartoon style</span>
+                <div className="segmented" role="group" aria-label="Cartoon style">
+                  {([
+                    ["auto", "Auto"],
+                    ["fight", "Fight scene"],
+                    ["kids", "Kids cartoon"],
+                  ] as const).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      className={`seg-btn ${styleChoice === value ? "active" : ""}`}
+                      onClick={() => setStyleChoice(value)}
+                      aria-pressed={styleChoice === value}
+                    >
+                      <span>
+                        <strong>{label}</strong>
+                      </span>
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -2115,8 +2170,10 @@ export default function Studio() {
                 <p>
                   The director brain reads your idea and builds a title, shot list, cast,
                   character actions, camera moves, color palettes, weather, transitions and
-                  sound cues. It picks the animation style from your words: anime, cartoon,
-                  chibi, stick figures or blocky. Every shot keeps the same locked cast.
+                  sound cues. Pick Fight scene for stick-fighter fight choreography, or
+                  Kids cartoon for bright flat cartoon characters. On Auto it reads your
+                  words and picks fight scene, kids cartoon, anime or another look. Every
+                  shot keeps the same locked cast.
                 </p>
               </article>
               <article className="how-card">

@@ -880,6 +880,8 @@ export interface PaintContext {
   mood?: string;
   /** Film title. */
   title?: string;
+  /** Animation style picked by the plan; bright fight/kids styles get flat cartoon scenery prompts. */
+  style?: string;
 }
 
 const TIME_OF_DAY: Record<PaletteKey, string> = {
@@ -910,18 +912,50 @@ const ENV_ART: Record<EnvironmentKey, string> = {
   bridge: "long stone suspension bridge over a river valley with cables and lamps",
 };
 
+/** Bright, simple scenery for the flat kids-cartoon and stick-fighter fight looks. */
+const ENV_KIDS_ART: Record<EnvironmentKey, string> = {
+  stormCity: "sunny cartoon city street with colorful simple buildings and a clean road",
+  neonStreet: "cheerful cartoon town street with colorful shop fronts and awnings",
+  snowVillage: "sunny cartoon snowy village with round snow hills and colorful cottages",
+  fireValley: "bright cartoon volcano valley with friendly orange lava and rounded hills",
+  sakuraSchool: "bright cartoon school yard with pink cherry blossom trees and a simple school building",
+  moonRooftop: "cartoon rooftop under a deep blue starry sky with a big friendly moon",
+  skyHarbor: "sunny cartoon harbor with blue sea, white boats and fluffy clouds",
+  forest: "bright cartoon forest with round green trees, bushes and a winding dirt path",
+  spaceStation: "colorful cartoon space station with big round windows and smiling stars",
+  desertRuins: "sunny cartoon desert with golden sand dunes and simple stone ruins",
+  trainingDojo: "bright cartoon martial arts dojo with a wooden floor, paper screens and red pillars",
+  meadowHill: "bright cartoon green meadow hill with wildflowers, a few round trees and fluffy white clouds in a light blue sky",
+  bridge: "sunny cartoon stone bridge over a sparkling blue river with green hills",
+};
+
 /** Builds a fresh, scene-specific background prompt. No text and no characters. */
 function backgroundPrompt(scene: FilmScene, context?: PaintContext): string {
   const palette = PALETTES[scene.palette] ?? PALETTES.moonBlue;
+  const bright = context?.style === "fight" || context?.style === "kids";
   const story = (context?.story || scene.storyBeat || scene.keyframePrompt || "")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 200);
-  const title = (context?.title || scene.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
+    .slice(0, 180);
   const weather =
     scene.weather === "clear" || scene.weatherAmount <= 0
       ? ""
       : `${scene.weather === "petals" ? "falling cherry petals" : scene.weather} weather`;
+  if (bright) {
+    // Flat, bright kids-cartoon scenery. No characters and no text, so the animated cast sits on top cleanly.
+    return [
+      "empty scenery background only, no people, no characters, no humans, no animals",
+      `bright flat 2D kids cartoon background of ${ENV_KIDS_ART[scene.environment] ?? ENV_KIDS_ART.meadowHill}`,
+      "daytime, light blue sky, vivid saturated colors, simple clean shapes, thick clean outlines",
+      weather,
+      story ? `story: ${story}` : "",
+      "empty stage for cartoon characters, no characters, no people, no animals, no text, no letters, no logo, no watermark, no border",
+    ]
+      .filter(Boolean)
+      .join(", ")
+      .slice(0, 760);
+  }
+  const title = (context?.title || scene.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
   const mood = [palette.description, context?.mood ? `${context.mood} film mood` : ""].filter(Boolean).join(", ");
   return [
     `2D anime cartoon background painting of ${ENV_ART[scene.environment] ?? scene.environment}`,
@@ -959,6 +993,24 @@ async function fetchAiBackground(
   }
 }
 
+/** Sunny flat-cartoon palette for the bright fight and kids styles, painted as a daytime scene. */
+const DAY_PALETTE: Palette = {
+  name: "Sunny Day",
+  description: "clear light blue sky, white clouds and warm sunshine",
+  skyTop: "#3a97e3",
+  skyMid: "#86ccf5",
+  skyBottom: "#dcf4ff",
+  glow: "#fff7cf",
+  accent: "#ffd34d",
+  cloud: "#ffffff",
+  highlight: "#ffffff",
+  // Warm green shadow so the painted ground reads as sunny grass, not blue pavement.
+  shadow: "#2f7d46",
+  brightness: 1.08,
+  saturation: 1.22,
+  contrast: 1.02,
+};
+
 const ENV_PROMPT: Record<string, string> = {
   stormCity: "stormy cyberpunk city at night with neon signs and wet streets",
   neonStreet: "neon lit city street at night with glowing signs",
@@ -983,7 +1035,8 @@ export async function paintKeyframe(
 ): Promise<PaintedKeyframe> {
   const width = Math.max(64, Math.round(size.width));
   const height = Math.max(64, Math.round(size.height));
-  const paletteForGrade = PALETTES[scene.palette] ?? PALETTES.moonBlue;
+  const brightStyle = context?.style === "fight" || context?.style === "kids";
+  const paletteForGrade = brightStyle ? DAY_PALETTE : PALETTES[scene.palette] ?? PALETTES.moonBlue;
   const gradeOverlay: OverlayOptions = {
     input: Buffer.from(
       `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><linearGradient id="grade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${paletteForGrade.skyTop}" stop-opacity=".16"/><stop offset=".45" stop-color="${paletteForGrade.skyMid}" stop-opacity="0"/><stop offset="1" stop-color="${paletteForGrade.skyBottom}" stop-opacity=".14"/></linearGradient></defs><rect width="${width}" height="${height}" fill="url(#grade)"/></svg>`,
@@ -1013,7 +1066,7 @@ export async function paintKeyframe(
   const H = Math.round((VIEW_W * height) / width);
   const tall = H > W;
   const horizon = H * (tall ? 0.6 : 0.62);
-  const palette = PALETTES[scene.palette] ?? PALETTES.moonBlue;
+  const palette = brightStyle ? DAY_PALETTE : PALETTES[scene.palette] ?? PALETTES.moonBlue;
   const rng = makeRng(scene.seed * 13 + scene.id * 9973 + scene.environment.length * 101 + 17);
   const ctx: Ctx = { W, H, horizon, p: palette, rng };
 
