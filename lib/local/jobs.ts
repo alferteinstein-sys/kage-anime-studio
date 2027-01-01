@@ -9,7 +9,16 @@ import { stitchClips } from "../stitch";
 import { isPaletteKey } from "../style";
 import type { AnimStyle, Aspect, FilmPlan, FilmScene, Quality } from "../types";
 import { extractReferenceColors } from "./colors";
-import { memoryAvailableMb, memoryLimitMb, releaseMemory, shotMemoryBudgetMb, stitchMemoryBudgetMb } from "./memory";
+import "./sharpLimits";
+import {
+  memoryAvailableMb,
+  memoryLimitMb,
+  memoryTrace,
+  noteMemory,
+  releaseMemory,
+  shotMemoryBudgetMb,
+  stitchMemoryBudgetMb,
+} from "./memory";
 import { renderConcurrency, renderLocalClip } from "./motion";
 import { paintKeyframe } from "./painter";
 import { releaseSpeechEngine } from "./speech";
@@ -124,7 +133,10 @@ async function waitForMemory(
       if (!memoryShort(budgetMb)) return true;
     }
     const waited = Date.now() - startedAt;
-    if (waited >= MEMORY_WAIT_MAX_MS) return false;
+    if (waited >= MEMORY_WAIT_MAX_MS) {
+      noteMemory(`memory short: ${memoryAvailableMb()} MB free, need ${budgetMb} MB`);
+      return false;
+    }
     const available = memoryAvailableMb();
     console.log(`[kage] waiting for memory: ${available} MB free, need ${budgetMb} MB, waited ${Math.round(waited / 1000)} s`);
     onWait?.(available, waited);
@@ -293,6 +305,7 @@ function launchShot(job: Job, index: number): void {
   const scene = job.plan.scenes[index];
   if (!shot || !scene) return;
 
+  noteMemory(`shot ${shot.id} start`);
   shot.status = "keyframe";
   shot.progress = 0;
   shot.stage = "Painting frame";
@@ -355,6 +368,7 @@ function launchShot(job: Job, index: number): void {
         },
       });
       if (controller.signal.aborted) throw controller.signal.reason ?? new AppError(499, "Render cancelled.");
+      noteMemory(`shot ${shot.id} painted`);
       keyframe = painted.image;
       layers = painted.layers ?? null;
       await writeFile(jobKeyframePath(job.id, scene.id), keyframe);
@@ -365,6 +379,7 @@ function launchShot(job: Job, index: number): void {
       persist(job);
 
       const refColors = await extractReferenceColors(reference);
+      noteMemory(`shot ${shot.id} colors ready`);
       const result = await renderLocalClip({
         keyframe,
         layers: layers ?? undefined,
@@ -388,6 +403,7 @@ function launchShot(job: Job, index: number): void {
           persistSoon(job);
         },
       });
+      noteMemory(`shot ${shot.id} clip done`);
       shot.status = "done";
       shot.progress = 100;
       shot.clipId = result.id;
@@ -418,6 +434,7 @@ function launchShot(job: Job, index: number): void {
       rt.controllers.delete(key);
       // Drop the shot buffers and hand freed memory back before the next step starts.
       await releaseMemory();
+      noteMemory(`shot ${shot.id} released`);
       rt.active.delete(key);
       persist(job);
       settleJob(job);
@@ -454,6 +471,7 @@ function launchStitch(job: Job): void {
         throw new AppError(409, "Some shots are not rendered yet. Retry the failed shots, then join the film again.");
       }
       const totalSeconds = job.plan.scenes.reduce((sum, scene) => sum + scene.duration, 0);
+      noteMemory("stitch start");
       const result = await stitchClips({
         videoIds: job.shots.map((shot) => shot.clipId as string),
         title: job.plan.title,
@@ -482,6 +500,7 @@ function launchStitch(job: Job): void {
       if (!Array.isArray(result.scenes) || result.scenes.length !== expectedScenes) {
         throw new AppError(500, `The final film has ${result.scenes?.length ?? 0} scenes but ${expectedScenes} were planned. Press Join final cut to try again.`);
       }
+      noteMemory("stitch done");
       job.renderId = result.id;
       job.finalVideo = {
         id: result.id,
@@ -510,6 +529,7 @@ function launchStitch(job: Job): void {
       // Release the voice model and any buffers the join used, so the next film starts clean.
       await releaseSpeechEngine();
       await releaseMemory();
+      noteMemory("stitch released");
       persist(job);
       schedulePump();
     }
