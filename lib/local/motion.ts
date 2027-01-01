@@ -657,27 +657,37 @@ export async function renderLocalClip(input: RenderClipInput): Promise<RenderedC
         const merged = actorFrames ? mergeCast(input.cast, input.refColors) : [];
         const characterImages = await getCharacterCutouts(input.cast);
         const palette = PALETTES[scene.palette] ?? PALETTES.moonBlue;
+        // Cartoon characters are drawn "on twos": a new character picture every
+        // other frame, held for two frames, like hand-drawn animation. Drawing the
+        // vector cast is the slowest part of a shot, so this saves about half of
+        // it and still looks smooth at 24 frames a second.
+        const holdEvery = 2;
+        let heldRaw: Buffer | null = null;
         for (let i = 0; i < frames; i += 1) {
           if (signal?.aborted) throw new AppError(499, "Render cancelled.");
           const t = i / fps;
           let raw: Buffer;
           if (actorFrames) {
-            const svg = rigFrameSvg({
-              width: ovW,
-              height: ovH,
-              time: t,
-              duration,
-              scene,
-              cast: merged,
-              characterImages,
-              style: input.style,
-              palette,
-              seed: scene.seed,
-            });
-            raw = await sharp(Buffer.from(svg)).ensureAlpha().raw().toBuffer();
-            if (raw.length !== frameBytes) {
-              throw new AppError(500, "The local motion engine could not draw this shot. Try again.");
+            if (!heldRaw || i % holdEvery === 0) {
+              const svg = rigFrameSvg({
+                width: ovW,
+                height: ovH,
+                time: t,
+                duration,
+                scene,
+                cast: merged,
+                characterImages,
+                style: input.style,
+                palette,
+                seed: scene.seed,
+              });
+              heldRaw = await sharp(Buffer.from(svg)).ensureAlpha().raw().toBuffer();
+              if (heldRaw.length !== frameBytes) {
+                throw new AppError(500, "The local motion engine could not draw this shot. Try again.");
+              }
             }
+            // Weather still moves every frame, so each sent frame is its own copy.
+            raw = particleSheet ? Buffer.from(heldRaw) : heldRaw;
             if (particleSheet) {
               blendOver(raw, particleSlice(particleSheet, i, fps, ovW, ovH), ovW * ovH);
             }
