@@ -140,30 +140,16 @@ function encodeWav(samples: Float32Array): Buffer {
   return wav;
 }
 
-/**
- * Builds the full film soundtrack on this machine: original music, per-character
- * spoken dialogue (fitted to each line's timed window), ducked music under
- * speech, and action sound effects. Returns a 44.1 kHz mono WAV.
- */
-export async function buildFilmAudio(input: FilmAudioInput): Promise<Buffer> {
-  const seconds = Math.max(1, input.totalSeconds);
-  const totalSamples = Math.ceil(seconds * SAMPLE_RATE);
-  const music = decodeWav(buildScore(seconds, input.mood));
-  const musicSamples = resampleLinear(music.samples, music.sampleRate, SAMPLE_RATE);
-  const voice = new Float32Array(totalSamples);
-  const sfx = new Float32Array(totalSamples);
-  const rng = makeRng(8801 + input.scenes.length * 131);
-  let spokenLines = 0;
+interface PendingLine {
+  start: number;
+  target: number;
+  text: string;
+  speakerVoice: CharacterVoice;
+  level: number;
+}
 
-  // Collect every spoken line of the film first, so the neural voices can be
-  // made in one child process instead of a new process for each line.
-  interface PendingLine {
-    start: number;
-    target: number;
-    text: string;
-    speakerVoice: CharacterVoice;
-    level: number;
-  }
+/** Every spoken line of a film, collected so the voices can be made in one go. */
+function collectPendingLines(input: FilmAudioInput): PendingLine[] {
   const pending: PendingLine[] = [];
   for (const scene of input.scenes) {
     for (const line of scene.lines ?? []) {
@@ -182,14 +168,59 @@ export async function buildFilmAudio(input: FilmAudioInput): Promise<Buffer> {
       });
     }
   }
+  return pending;
+}
 
-  // First pass: every Kokoro line at the character's own speed, in one process.
-  const firstPass: KokoroLine[] = pending.map((line, index) => ({
+/** The Kokoro lines of a film, in the same order the soundtrack will ask for them. */
+function kokoroLinesFor(input: FilmAudioInput): KokoroLine[] {
+  return collectPendingLines(input).map((line, index) => ({
     id: `a${index}`,
     text: line.text,
     voice: line.speakerVoice.variant,
     speed: Math.min(1.35, Math.max(0.8, line.speakerVoice.speed / 160)),
   }));
+}
+
+/**
+ * Speaks the film's lines ahead of time, while the first shot is still drawing.
+ * The voice work is the slow part of a film on a small server, and one shot plus
+ * the voice worker fits in memory together. The join then reuses these lines.
+ */
+export async function warmFilmVoices(input: FilmAudioInput): Promise<void> {
+  try {
+    const lines = kokoroLinesFor(input);
+    if (lines.length === 0) return;
+    const started = Date.now();
+    await synthesizeKokoroBatch(lines);
+    console.log(`[kage] voices warmed in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+  } catch (error) {
+    // Warming is only a speed-up: the join speaks anything that is still missing.
+    console.error("[kage] voice warm failed", error);
+  }
+}
+
+/**
+ * Builds the full film soundtrack on this machine: original music, per-character
+ * spoken dialogue (fitted to each line's timed window), ducked music under
+ * speech, and action sound effects. Returns a 44.1 kHz mono WAV.
+ */
+export async function buildFilmAudio(input: FilmAudioInput): Promise<Buffer> {
+  const seconds = Math.max(1, input.totalSeconds);
+  const totalSamples = Math.ceil(seconds * SAMPLE_RATE);
+  const music = decodeWav(buildScore(seconds, input.mood));
+  const musicSamples = resampleLinear(music.samples, music.sampleRate, SAMPLE_RATE);
+  const voice = new Float32Array(totalSamples);
+  const sfx = new Float32Array(totalSamples);
+  const rng = makeRng(8801 + input.scenes.length * 131);
+  let spokenLines = 0;
+
+  // Collect every spoken line of the film first, so the neural voices can be
+  // made in one child process instead of a new process for each line.
+  const pending = collectPendingLines(input);
+
+  // First pass: every Kokoro line at the character's own speed, in one process.
+  // Lines already spoken while the shot was drawing come from memory instead.
+  const firstPass: KokoroLine[] = kokoroLinesFor(input);
   // One pass only. The neural voice model is the slow part on a small server, so
   // every line is spoken once, and a line that is a little too long for its
   // window is gently sped up (pitch and all, like a cartoon voice) afterwards.
