@@ -1,0 +1,32 @@
+name: kage-assemble
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply patch and push
+        run: |
+          set -euo pipefail
+          cat .kage-up5/c-* | tr -d '\n\r ' | base64 -d | xz -d > /tmp/k.patch
+          patch -p1 --no-backup-if-mismatch < /tmp/k.patch
+          check() { h=$(git hash-object "$1"); echo "$1 $h"; if [ "$h" != "$2" ]; then echo "MISMATCH $1"; exit 1; fi; }
+          check lib/types.ts 88c2effe4f1a3459ebd510574855c05010b051f3
+          check lib/local/validate.ts 623a8a900f3501364b8266972366ed1fd7291075
+          check lib/stitch.ts d156d439c7b2624975126be07bb93aee0ef2429d
+          check lib/local/jobs.ts 8e5030b6150f9ca4bd10b267a88578ac151ab92c
+          check lib/local/painter.ts 36f44dafdc154952d9eb0ffc84b63589bf0b2e61
+          check lib/plan.ts a964e783aa323cebdd7521880df855c426dd9603
+          check lib/local/rig.ts 7a6f18b54a9a3f9d55333a9029ddd3c8c939e8d4
+          check lib/local/audio.ts 149bcd48ada4bb13098be0293031b5d5756ca877
+          check components/Studio.tsx 8b30320820a593096ce095892300388eaca24418
+          rm -rf .kage-up5 .github/workflows/kage-assemble.yml
+          git config user.name kage-bot
+          git config user.email kage-bot@users.noreply.github.com
+          git add -A
+          git commit -m "Keep each film in one place: plain cuts, one environment per film, cast walks in and out and uses the door"
+          git push origin HEAD:main
