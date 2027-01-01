@@ -1,0 +1,113 @@
+diff --git a/lib/local/rig.ts b/lib/local/rig.ts
+index 1ad5dfa..28a9c8d 100644
+--- a/lib/local/rig.ts
++++ b/lib/local/rig.ts
+@@ -876,9 +1042,50 @@ function drawActor(o: ActorFrame): string {
+     }
+   }
+ 
++  // Shining steel armor for fight-scene fighters: plate, belt, pauldrons, bracers, knee guards and a horned helmet.
++  const armored = style === "fight";
++  const armorElem = spec.element ? ELEMENT_COLORS[spec.element] : null;
++  const plateLight = "#f4f9ff";
++  const plateMid = "#c6d6ea";
++  const plateDark = "#8299b8";
++  const armorTrim = armorElem ? armorElem.bright : spec.accent;
++  const armorGem = armorElem ? armorElem.glow : "#ffffff";
++  const aow = ow * 0.72;
++  const ptStr = (q: Pt[]): string => q.map((v) => `${n(v[0])},${n(v[1])}`).join(" ");
++  if (armored) {
++    // Back shoulder cap and far knee guard sit behind the torso.
++    back.push(`<circle cx="${n(shB[0])}" cy="${n(shB[1] - 0.01)}" r="${n(limbW * 1.5)}" fill="${plateDark}" stroke="${ink}" stroke-width="${n(aow * 1.3)}"/>`);
++    back.push(`<circle cx="${n(legB.k[0])}" cy="${n(legB.k[1])}" r="${n(limbW * 1.15)}" fill="${plateDark}" stroke="${ink}" stroke-width="${n(aow * 1.2)}"/>`);
++    // Chest plate with a lit bevel, raised ridge, glowing gem and a studded belt.
++    const cw = limbW * 1.9;
++    const cTop: Pt = [shoulder[0] - up[0] * 0.075, shoulder[1] - up[1] * 0.075];
++    const cBot: Pt = [up[0] * m.torso * 0.42, up[1] * m.torso * 0.42];
++    const eTL: Pt = [cTop[0] - perp[0] * cw * 1.0, cTop[1] - perp[1] * cw * 1.0];
++    const eTR: Pt = [cTop[0] + perp[0] * cw * 1.0, cTop[1] + perp[1] * cw * 1.0];
++    const eBR: Pt = [cBot[0] + perp[0] * cw * 0.85, cBot[1] + perp[1] * cw * 0.62];
++    const eBL: Pt = [cBot[0] - perp[0] * cw * 0.85, cBot[1] - perp[1] * cw * 0.62];
++    torso.push(`<polygon points="${ptStr([eTL, eTR, eBR, eBL])}" fill="${plateMid}" stroke="${ink}" stroke-width="${n(aow * 1.5)}" stroke-linejoin="round"/>`);
++    torso.push(`<polygon points="${ptStr([eTL, [(eTL[0] + eTR[0]) / 2, (eTL[1] + eTR[1]) / 2], [(eBL[0] + eBR[0]) / 2, (eBL[1] + eBR[1]) / 2], eBL])}" fill="${plateLight}"/>`);
++    const midL: Pt = [(eTL[0] + eBL[0]) / 2, (eTL[1] + eBL[1]) / 2];
++    const midR: Pt = [(eTR[0] + eBR[0]) / 2, (eTR[1] + eBR[1]) / 2];
++    torso.push(line(midL, midR, 0.014, plateDark, 0.85));
++    const gx = (eTL[0] + eTR[0] + eBL[0] + eBR[0]) / 4;
++    const gy = (eTL[1] + eTR[1] + eBL[1] + eBR[1]) / 4;
++    torso.push(`<circle cx="${n(gx)}" cy="${n(gy)}" r="${n(limbW * 0.95)}" fill="${armorTrim}" stroke="${ink}" stroke-width="${n(aow * 1.2)}"/>`);
++    torso.push(`<circle cx="${n(gx)}" cy="${n(gy)}" r="${n(limbW * 0.45)}" fill="${armorGem}"/>`);
++    torso.push(line(eBL, eBR, limbW * 0.62, armorTrim));
++  }
++
+   // Near leg, drawn over the torso hem.
+   front.push(limbDraw([0, 0], legA.k, limbW, spec.bottom, true));
+   front.push(limbDraw(legA.k, legA.a, limbW * 0.86, spec.bottom, true));
++  if (armored) {
++    // Steel greave over the shin and a round knee guard with a glowing rivet.
++    front.push(line(legA.k, legA.a, limbW * 0.9 + aow * 1.3, ink) + line(legA.k, legA.a, limbW * 0.9, plateMid));
++    front.push(`<circle cx="${n(legA.k[0])}" cy="${n(legA.k[1])}" r="${n(limbW * 1.25)}" fill="${plateMid}" stroke="${ink}" stroke-width="${n(aow * 1.3)}"/>`);
++    front.push(`<circle cx="${n(legA.k[0] - limbW * 0.28)}" cy="${n(legA.k[1] - limbW * 0.3)}" r="${n(limbW * 0.5)}" fill="${plateLight}"/>`);
++    front.push(`<circle cx="${n(legA.k[0])}" cy="${n(legA.k[1])}" r="${n(limbW * 0.42)}" fill="${armorTrim}"/>`);
++  }
+   if (style === "blocky") {
+     front.push(`<g transform="translate(${n(legA.a[0])} ${n(legA.a[1])})"><rect x="${n(-limbW * 0.5)}" y="${n(-0.01)}" width="${n(limbW * 1.5)}" height="${n(m.foot * 0.5)}" rx="${n(limbW * 0.16)}" fill="${spec.accent}" stroke="${ink}" stroke-width="${n(ow)}"/></g>`);
+   } else if (style !== "stick") {
+@@ -911,6 +1118,20 @@ function drawActor(o: ActorFrame): string {
+   const blinkPhase = (o.t * 0.35 + o.phase * 0.7) % 1;
+   const blink = blinkPhase > 0.92 ? (blinkPhase - 0.92) / 0.08 : 0;
+   headParts.push(faceMarkup(pose.expr, r, spec, style, mouthOpen, speaking, blink));
++  if (armored) {
++    // Horned steel helmet: brow guard, cheek plates, lit shine, a bright crest and a gem.
++    const hr = r * 1.12;
++    headParts.push(`<path d="M ${n(-hr)} ${n(-hr * 0.3)} Q ${n(-hr * 1.04)} ${n(-hr * 1.62)} ${n(0)} ${n(-hr * 1.56)} Q ${n(hr * 1.04)} ${n(-hr * 1.62)} ${n(hr)} ${n(-hr * 0.3)} L ${n(hr * 0.88)} ${n(-hr * 0.02)} L ${n(hr * 0.58)} ${n(-hr * 0.2)} L ${n(-hr * 0.58)} ${n(-hr * 0.2)} L ${n(-hr * 0.88)} ${n(-hr * 0.02)} Z" fill="${plateMid}" stroke="${ink}" stroke-width="${n(aow * 1.6)}" stroke-linejoin="round"/>`);
++    headParts.push(`<path d="M ${n(-hr * 0.7)} ${n(-hr * 0.36)} Q ${n(0)} ${n(-hr * 0.66)} ${n(hr * 0.7)} ${n(-hr * 0.36)} Q ${n(0)} ${n(-hr * 1.2)} ${n(-hr * 0.7)} ${n(-hr * 0.36)} Z" fill="${plateLight}"/>`);
++    // Crest fin on top.
++    headParts.push(`<path d="M ${n(-hr * 0.12)} ${n(-hr * 1.5)} Q ${n(hr * 0.3)} ${n(-hr * 2.15)} ${n(hr * 0.98)} ${n(-hr * 1.8)} Q ${n(hr * 0.45)} ${n(-hr * 1.6)} ${n(hr * 0.34)} ${n(-hr * 1.36)} Z" fill="${armorTrim}" stroke="${ink}" stroke-width="${n(aow * 1.4)}" stroke-linejoin="round"/>`);
++    // Two curved horns at the sides.
++    headParts.push(`<path d="M ${n(-hr * 0.82)} ${n(-hr * 0.9)} Q ${n(-hr * 1.68)} ${n(-hr * 1.42)} ${n(-hr * 1.2)} ${n(-hr * 2.05)} Q ${n(-hr * 1.02)} ${n(-hr * 1.48)} ${n(-hr * 0.55)} ${n(-hr * 1.16)} Z" fill="${plateLight}" stroke="${ink}" stroke-width="${n(aow * 1.4)}" stroke-linejoin="round"/>`);
++    headParts.push(`<path d="M ${n(hr * 0.82)} ${n(-hr * 0.9)} Q ${n(hr * 1.68)} ${n(-hr * 1.42)} ${n(hr * 1.2)} ${n(-hr * 2.05)} Q ${n(hr * 1.02)} ${n(-hr * 1.48)} ${n(hr * 0.55)} ${n(-hr * 1.16)} Z" fill="${plateLight}" stroke="${ink}" stroke-width="${n(aow * 1.4)}" stroke-linejoin="round"/>`);
++    // Brow gem.
++    headParts.push(`<circle cx="0" cy="${n(-hr * 0.62)}" r="${n(hr * 0.22)}" fill="${armorTrim}" stroke="${ink}" stroke-width="${n(aow * 1.2)}"/>`);
++    headParts.push(`<circle cx="${n(-hr * 0.05)}" cy="${n(-hr * 0.69)}" r="${n(hr * 0.09)}" fill="${armorGem}"/>`);
++  }
+   if (style !== "stick" && style !== "fight") {
+     // Soft cel shading on the jaw and under the fringe gives the face more depth.
+     headParts.push(`<path d="M ${n(-0.62 * r)} ${n(0.58 * r)} Q ${n(0)} ${n(0.9 * r)} ${n(0.6 * r)} ${n(0.54 * r)}" fill="none" stroke="${ink}" stroke-opacity=".12" stroke-width="${n(0.11 * r)}" stroke-linecap="round"/>`);
+@@ -1226,14 +1447,36 @@ function drawActor(o: ActorFrame): string {
+   // Near arm and hand.
+   front.push(limbDraw(shA, armA.e, limbW, style === "blocky" ? spec.top : spec.top, true));
+   front.push(limbDraw(armA.e, armA.h, limbW * 0.86, style === "stick" ? stickLine : spec.skin, true));
++  if (armored) {
++    // Steel bracer over the forearm with a glowing rivet.
++    const br0: Pt = [lerp(armA.e[0], armA.h[0], 0.18), lerp(armA.e[1], armA.h[1], 0.18)];
++    front.push(line(br0, armA.h, limbW * 1.1 + aow * 1.3, ink) + line(br0, armA.h, limbW * 1.1, plateMid));
++    const brMid: Pt = [lerp(br0[0], armA.h[0], 0.5), lerp(br0[1], armA.h[1], 0.5)];
++    front.push(`<circle cx="${n(brMid[0])}" cy="${n(brMid[1])}" r="${n(limbW * 0.45)}" fill="${armorTrim}" stroke="${ink}" stroke-width="${n(aow)}"/>`);
++  }
+   if (style === "fight") {
+     front.push(`<circle cx="${n(armA.h[0])}" cy="${n(armA.h[1])}" r="${n(limbW * 1.0)}" fill="${spec.accent}" stroke="${ink}" stroke-width="${n(ow * 1.3)}"/>`);
++    if (armored) front.push(`<circle cx="${n(armA.h[0])}" cy="${n(armA.h[1])}" r="${n(limbW * 0.44)}" fill="${armorGem}"/>`);
+   } else if (style !== "stick") {
+     front.push(`<circle cx="${n(armA.h[0])}" cy="${n(armA.h[1])}" r="${n(limbW * 0.5)}" fill="${spec.skin}" stroke="${ink}" stroke-width="${n(ow)}"/>`);
+     // Cuff accent at the wrist.
+     front.push(line([lerp(armA.e[0], armA.h[0], 0.86), lerp(armA.e[1], armA.h[1], 0.86)], [lerp(armA.e[0], armA.h[0], 0.94), lerp(armA.e[1], armA.h[1], 0.94)], limbW * 0.92, spec.accent));
+   }
+ 
++  // Big rounded steel pauldron with a spike and glowing gem covers the near shoulder.
++  if (armored) {
++    const pc: Pt = [shA[0] - up[0] * 0.015, shA[1] - up[1] * 0.015];
++    const pr = limbW * 1.9;
++    front.push(`<circle cx="${n(pc[0])}" cy="${n(pc[1])}" r="${n(pr)}" fill="${plateMid}" stroke="${ink}" stroke-width="${n(aow * 1.5)}"/>`);
++    front.push(`<circle cx="${n(pc[0] - pr * 0.26)}" cy="${n(pc[1] - pr * 0.28)}" r="${n(pr * 0.54)}" fill="${plateLight}"/>`);
++    front.push(`<circle cx="${n(pc[0])}" cy="${n(pc[1])}" r="${n(pr * 0.46)}" fill="${armorTrim}" stroke="${ink}" stroke-width="${n(aow * 1.1)}"/>`);
++    front.push(`<circle cx="${n(pc[0] - pr * 0.12)}" cy="${n(pc[1] - pr * 0.14)}" r="${n(pr * 0.18)}" fill="${armorGem}"/>`);
++    const spTip: Pt = [pc[0] + up[0] * pr * 2.15 + perp[0] * pr * 0.2, pc[1] + up[1] * pr * 2.15 + perp[1] * pr * 0.2];
++    const spL: Pt = [pc[0] - perp[0] * pr * 0.55 + up[0] * pr * 0.6, pc[1] - perp[1] * pr * 0.55 + up[1] * pr * 0.6];
++    const spR: Pt = [pc[0] + perp[0] * pr * 0.55 + up[0] * pr * 0.6, pc[1] + perp[1] * pr * 0.55 + up[1] * pr * 0.6];
++    front.push(`<polygon points="${ptStr([spL, spTip, spR])}" fill="${armorTrim}" stroke="${ink}" stroke-width="${n(aow * 1.3)}" stroke-linejoin="round"/>`);
++  }
++
+   // Aura, slash, shield and dust effects (in body space so they follow the owner).
+   const fx: string[] = [];
+   fx.push(...weaponFx);
