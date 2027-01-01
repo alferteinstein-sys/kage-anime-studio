@@ -15,10 +15,9 @@ RUN apt-get update \
 
 WORKDIR /app
 
-# Install Node dependencies first (cached layer). The repo has no lock file,
-# so npm install is used instead of npm ci.
-COPY package.json ./
-RUN npm install --no-audit --no-fund
+# Install Node dependencies first (cached layer).
+COPY package.json package-lock.json ./
+RUN npm ci
 
 # Copy the rest of the project.
 COPY . .
@@ -45,7 +44,7 @@ ENV FFMPEG_PATH=/usr/bin/ffmpeg
 # Keep native memory low on the 512 MB free plan.
 ENV MALLOC_ARENA_MAX=1
 ENV MALLOC_TRIM_THRESHOLD_=131072
-ENV NODE_OPTIONS=--max-old-space-size=256
+ENV NODE_OPTIONS="--max-old-space-size=256 --expose-gc"
 
 EXPOSE 3000
 

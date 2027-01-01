@@ -13,10 +13,12 @@ export interface DecodedSpeech {
 
 let counter = 0;
 
+/** True when the voice id is a Kokoro voice (e.g. af_heart, am_adam). */
 export function isKokoroVoice(variant: string): boolean {
   return /^[ab][fm]_[a-z]+$/.test(variant);
 }
 
+/** Cached Kokoro model, loaded lazily on first use. */
 let kokoroInstance: KokoroTTS | null = null;
 let kokoroLoadError: Error | null = null;
 let kokoroLoading: Promise<KokoroTTS | null> | null = null;
@@ -44,6 +46,45 @@ async function loadKokoro(): Promise<KokoroTTS | null> {
   return kokoroLoading;
 }
 
+/**
+ * Frees the Kokoro neural voice model and its native runtime memory. The model
+ * is loaded again the next time a Kokoro voice is needed, so a finished film
+ * does not leave the model resident while the next film renders.
+ */
+export async function releaseSpeechEngine(): Promise<void> {
+  const instance = kokoroInstance;
+  kokoroInstance = null;
+  kokoroLoading = null;
+  if (!instance) return;
+  const seen = new Set<unknown>();
+  const release = async (value: unknown, depth: number): Promise<void> => {
+    if (!value || typeof value !== "object" || depth > 3 || seen.has(value)) return;
+    seen.add(value);
+    const obj = value as Record<string, unknown>;
+    for (const method of ["release", "dispose"]) {
+      const fn = obj[method];
+      if (typeof fn === "function") {
+        try {
+          await (fn as () => unknown).call(obj);
+        } catch {
+          // Already released.
+        }
+      }
+    }
+    for (const key of Object.keys(obj)) {
+      let child: unknown;
+      try {
+        child = obj[key];
+      } catch {
+        continue;
+      }
+      if (child && typeof child === "object") await release(child, depth + 1);
+    }
+  };
+  await release(instance, 0);
+}
+
+/** Keeps a sentence speakable and safe. */
 function cleanForSpeech(text: string): string {
   const cleaned = text
     .replace(/[\r\n\t]+/g, " ")
@@ -54,6 +95,7 @@ function cleanForSpeech(text: string): string {
   return cleaned.startsWith("-") ? ` ${cleaned}` : cleaned;
 }
 
+/** Encodes mono 16-bit PCM samples into a minimal WAV buffer. */
 function encodeWav(samples: Float32Array, sampleRate: number): Buffer {
   const bytesPerSample = 2;
   const dataLength = samples.length * bytesPerSample;
@@ -78,6 +120,7 @@ function encodeWav(samples: Float32Array, sampleRate: number): Buffer {
   return buffer;
 }
 
+/** Synthesizes with eSpeak-NG (WASM), the original engine. */
 async function synthesizeEspeak(text: string, voice: CharacterVoice): Promise<Buffer> {
   const spoken = cleanForSpeech(text);
   if (!spoken) return Buffer.alloc(0);
@@ -110,9 +153,11 @@ async function synthesizeEspeak(text: string, voice: CharacterVoice): Promise<Bu
   throw lastError instanceof Error ? lastError : new Error("Voice synthesis failed.");
 }
 
+/** Optional Piper (neural, offline) support. Enabled by PIPER_MODEL env var. */
 function piperModelPath(): string | null {
   const fromEnv = process.env.PIPER_MODEL?.trim();
   if (fromEnv && existsSync(fromEnv)) return fromEnv;
+  // Common local default used during development.
   const fallback = path.join(process.cwd(), ".data", "voices", "en_US-lessac-medium.onnx");
   return existsSync(fallback) ? fallback : null;
 }
@@ -145,10 +190,15 @@ async function synthesizePiper(text: string, voice: CharacterVoice): Promise<Buf
   return buf;
 }
 
+/**
+ * Synthesizes real spoken words on this machine. Piper (neural) is used when
+ * a model is available; Kokoro is the next option; eSpeak-NG is the fallback.
+ */
 export async function synthesizeSpeech(text: string, voice: CharacterVoice): Promise<Buffer> {
   const spoken = cleanForSpeech(text);
   if (!spoken) return Buffer.alloc(0);
 
+  // Kokoro carries a distinct neural voice per character, so prefer it for Kokoro voice ids.
   if (isKokoroVoice(voice.variant)) {
     const kokoro = await loadKokoro();
     if (kokoro) {
@@ -164,6 +214,7 @@ export async function synthesizeSpeech(text: string, voice: CharacterVoice): Pro
     }
   }
 
+  // Optional Piper (single model) is only a fallback for non-Kokoro voices.
   if (!isKokoroVoice(voice.variant) && piperModelPath()) {
     try {
       return await synthesizePiper(text, voice);
@@ -175,6 +226,7 @@ export async function synthesizeSpeech(text: string, voice: CharacterVoice): Pro
   return synthesizeEspeak(text, voice);
 }
 
+/** Reads a PCM WAV file into floating point samples. */
 export function decodeWav(wav: Buffer): DecodedSpeech {
   if (wav.length < 44 || wav.toString("ascii", 0, 4) !== "RIFF") {
     return { samples: new Float32Array(0), sampleRate: 22050 };
@@ -213,6 +265,7 @@ export function decodeWav(wav: Buffer): DecodedSpeech {
   return { samples, sampleRate };
 }
 
+/** Speaks one line at a chosen speed and returns mono 44.1 kHz samples. */
 export async function speakLine(text: string, voice: CharacterVoice, targetSampleRate = 44100): Promise<DecodedSpeech> {
   const wav = await synthesizeSpeech(text, voice);
   const decoded = decodeWav(wav);

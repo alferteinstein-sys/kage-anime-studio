@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import os from "node:os";
+import v8 from "node:v8";
+import vm from "node:vm";
 
 function readNumber(file: string): number | null {
   try {
@@ -59,4 +61,44 @@ export function shotMemoryBudgetMb(width: number, height: number): number {
 export function stitchMemoryBudgetMb(width: number, height: number): number {
   const megapixels = (width * height) / (1280 * 720);
   return Math.round(150 + megapixels * 95);
+}
+
+let forcedGc: (() => void) | null = null;
+
+/**
+ * Runs one full garbage collection. Uses global.gc when node was started with
+ * --expose-gc. Otherwise it asks V8 for the same collector through a temporary
+ * context, so memory is still handed back on servers started without the flag.
+ */
+function collectGarbage(): void {
+  const withGc = globalThis as unknown as { gc?: () => void };
+  if (typeof withGc.gc === "function") {
+    try {
+      withGc.gc();
+      return;
+    } catch {
+      // Fall through to the V8 fallback.
+    }
+  }
+  try {
+    if (!forcedGc) {
+      v8.setFlagsFromString("--expose_gc");
+      forcedGc = vm.runInNewContext("gc") as () => void;
+    }
+    forcedGc();
+  } catch {
+    // No way to force a collection here; the caller still waits for natural GC.
+  }
+}
+
+/**
+ * Gives memory back to the system after a render step: forces garbage collection
+ * and lets the event loop and libc return freed pages. Safe to call at any time.
+ */
+export async function releaseMemory(): Promise<void> {
+  collectGarbage();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  collectGarbage();
+  await new Promise<void>((resolve) => setTimeout(resolve, 25));
+  collectGarbage();
 }

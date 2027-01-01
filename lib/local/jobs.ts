@@ -9,9 +9,10 @@ import { stitchClips } from "../stitch";
 import { isPaletteKey } from "../style";
 import type { AnimStyle, Aspect, FilmPlan, FilmScene, Quality } from "../types";
 import { extractReferenceColors } from "./colors";
-import { memoryAvailableMb, memoryLimitMb, shotMemoryBudgetMb, stitchMemoryBudgetMb } from "./memory";
+import { memoryAvailableMb, memoryLimitMb, releaseMemory, shotMemoryBudgetMb, stitchMemoryBudgetMb } from "./memory";
 import { renderConcurrency, renderLocalClip } from "./motion";
 import { paintKeyframe } from "./painter";
+import { releaseSpeechEngine } from "./speech";
 import { ANIM_STYLES, parseCast, parseScene } from "./validate";
 
 export type JobStatus = "queued" | "running" | "stitching" | "done" | "error" | "cancelled";
@@ -72,6 +73,63 @@ const UNFINISHED: JobStatus[] = ["queued", "running", "stitching", "error", "can
 function shotTimeoutMs(scene: FilmScene, quality: Quality): number {
   const factor = quality === "cinematic" ? 16 : 9;
   return Math.max(150_000, Math.round((scene.duration + 1.5) * factor * 1000 + 90_000));
+}
+
+/** How often and how long a shot waits for free memory before it gives up. */
+const MEMORY_WAIT_STEP_MS = 10_000;
+const MEMORY_WAIT_MAX_MS = 120_000;
+
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason instanceof Error ? signal.reason : new AppError(499, "Render cancelled."));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason instanceof Error ? signal.reason : new AppError(499, "Render cancelled."));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    timer.unref?.();
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/** True when this small server cannot hold another step of the given size right now. */
+function memoryShort(budgetMb: number): boolean {
+  return memoryLimitMb() <= 1200 && memoryAvailableMb() < budgetMb - 40;
+}
+
+/**
+ * Waits for free memory instead of failing a film straight away. Frees what the
+ * last step left behind, then checks every 10 s for up to 2 minutes. A passing
+ * check is confirmed once more after a short pause. Returns false only when the
+ * server stays short on memory for the whole wait.
+ */
+async function waitForMemory(
+  budgetMb: number,
+  signal?: AbortSignal,
+  onWait?: (availableMb: number, waitedMs: number) => void,
+): Promise<boolean> {
+  if (!memoryShort(budgetMb)) return true;
+  const startedAt = Date.now();
+  for (;;) {
+    await releaseMemory();
+    if (!memoryShort(budgetMb)) {
+      // Re-check after a short pause so a freeing spike does not start a shot too early.
+      await pause(300, signal);
+      if (!memoryShort(budgetMb)) return true;
+    }
+    const waited = Date.now() - startedAt;
+    if (waited >= MEMORY_WAIT_MAX_MS) return false;
+    const available = memoryAvailableMb();
+    console.log(`[kage] waiting for memory: ${available} MB free, need ${budgetMb} MB, waited ${Math.round(waited / 1000)} s`);
+    onWait?.(available, waited);
+    await pause(Math.min(MEMORY_WAIT_STEP_MS, MEMORY_WAIT_MAX_MS - waited), signal);
+  }
 }
 
 function runtime(): JobsRuntime {
@@ -253,16 +311,24 @@ function launchShot(job: Job, index: number): void {
 
   const task = (async () => {
     let timer: NodeJS.Timeout | undefined;
+    // Image buffers live only for this shot and are dropped before the shot ends.
+    let keyframe: Buffer | null = null;
+    let layers: { background: Buffer; midground: Buffer; foreground: Buffer } | null = null;
     try {
       const reference = await readFile(jobRefFile(job.id)).catch(() => {
         throw new AppError(500, "The reference image for this film is missing. Generate the film again.");
       });
       const target = videoTarget(job.aspect, job.quality);
-      // Never start a shot the machine cannot hold. Give a clear message instead of crashing.
-      if (
-        memoryLimitMb() <= 1200 &&
-        memoryAvailableMb() < shotMemoryBudgetMb(target.width, target.height) - 40
-      ) {
+      // Never start a shot the machine cannot hold. If memory is tight, wait and try
+      // again before giving up, so a film after another film still runs.
+      const budgetMb = shotMemoryBudgetMb(target.width, target.height);
+      const ready = await waitForMemory(budgetMb, controller.signal, (availableMb) => {
+        if (shot.status === "keyframe") {
+          shot.stage = `Waiting for free memory (${availableMb} MB free)`;
+          persistSoon(job);
+        }
+      });
+      if (!ready) {
         throw new AppError(
           503,
           "The server is short on memory right now. Use a shorter film or fewer shots, then try again.",
@@ -289,7 +355,8 @@ function launchShot(job: Job, index: number): void {
         },
       });
       if (controller.signal.aborted) throw controller.signal.reason ?? new AppError(499, "Render cancelled.");
-      const keyframe = painted.image;
+      keyframe = painted.image;
+      layers = painted.layers ?? null;
       await writeFile(jobKeyframePath(job.id, scene.id), keyframe);
       shot.keyframe = true;
       shot.status = "rendering";
@@ -300,7 +367,7 @@ function launchShot(job: Job, index: number): void {
       const refColors = await extractReferenceColors(reference);
       const result = await renderLocalClip({
         keyframe,
-        layers: painted.layers,
+        layers: layers ?? undefined,
         scene,
         cast: job.plan.cast,
         refColors,
@@ -346,7 +413,11 @@ function launchShot(job: Job, index: number): void {
       }
     } finally {
       if (timer) clearTimeout(timer);
+      keyframe = null;
+      layers = null;
       rt.controllers.delete(key);
+      // Drop the shot buffers and hand freed memory back before the next step starts.
+      await releaseMemory();
       rt.active.delete(key);
       persist(job);
       settleJob(job);
@@ -368,10 +439,8 @@ function launchStitch(job: Job): void {
     try {
       // Joining every clip at once needs room for the decoders and the encoder.
       const target = videoTarget(job.aspect, job.quality);
-      if (
-        memoryLimitMb() <= 1200 &&
-        memoryAvailableMb() < stitchMemoryBudgetMb(target.width, target.height) - 40
-      ) {
+      const ready = await waitForMemory(stitchMemoryBudgetMb(target.width, target.height));
+      if (!ready) {
         throw new AppError(
           503,
           "The server is short on memory to join this film. Use a shorter film or fewer shots, then try again.",
@@ -426,17 +495,47 @@ function launchStitch(job: Job): void {
       };
       job.status = "done";
       job.error = undefined;
+      // The film is joined: the shot clips, keyframes and reference are no longer needed.
+      try {
+        await cleanupFinishedJobFiles(job);
+      } catch (error) {
+        console.error("[kage] could not clean finished job files", job.id, error);
+      }
     } catch (error) {
       job.status = "error";
       job.error = `Could not join the shots into the final film. ${errorText(error, "Press Join final cut to try again.")}`;
       console.error("[kage] job stitch failed", job.id, error);
     } finally {
       rt.active.delete(key);
+      // Release the voice model and any buffers the join used, so the next film starts clean.
+      await releaseSpeechEngine();
+      await releaseMemory();
       persist(job);
       schedulePump();
     }
   })();
   rt.active.set(key, task);
+}
+
+/** Removes the temporary files of jobs that are finished: keyframes, reference and shot clips. */
+async function cleanupFinishedJobFiles(job: Job): Promise<void> {
+  await cleanupJobTemps(job);
+  for (const shot of job.shots) {
+    if (!shot.clipId) continue;
+    await rm(path.join(clipsDir(), `${shot.clipId}.mp4`), { force: true }).catch(() => undefined);
+    await rm(path.join(clipsDir(), `${shot.clipId}.json`), { force: true }).catch(() => undefined);
+  }
+}
+
+/** Removes keyframe thumbnails and the reference image of one job. */
+async function cleanupJobTemps(job: Job): Promise<void> {
+  const names = await readdir(jobsDir()).catch(() => [] as string[]);
+  for (const name of names) {
+    if (name.startsWith(`${job.id}.kf-`)) {
+      await rm(path.join(jobsDir(), name), { force: true }).catch(() => undefined);
+    }
+  }
+  await rm(jobRefFile(job.id), { force: true }).catch(() => undefined);
 }
 
 /** Starts queued shots and stitches while there is a free render slot. Safe to call at any time. */
@@ -488,6 +587,11 @@ function pruneJobs(): void {
       rt.jobs.delete(job.id);
       for (const name of names) {
         if (name.startsWith(job.id)) void rm(path.join(jobsDir(), name), { force: true }).catch(() => undefined);
+      }
+      for (const shot of job.shots) {
+        if (!shot.clipId) continue;
+        void rm(path.join(clipsDir(), `${shot.clipId}.mp4`), { force: true }).catch(() => undefined);
+        void rm(path.join(clipsDir(), `${shot.clipId}.json`), { force: true }).catch(() => undefined);
       }
     }
   } catch {
@@ -658,6 +762,11 @@ export async function clearFinishedJobs(): Promise<void> {
       const names = await readdir(jobsDir()).catch(() => [] as string[]);
       for (const name of names) {
         if (name.startsWith(job.id)) await rm(path.join(jobsDir(), name), { force: true }).catch(() => undefined);
+      }
+      for (const shot of job.shots) {
+        if (!shot.clipId) continue;
+        await rm(path.join(clipsDir(), `${shot.clipId}.mp4`), { force: true }).catch(() => undefined);
+        await rm(path.join(clipsDir(), `${shot.clipId}.json`), { force: true }).catch(() => undefined);
       }
     }
   }
