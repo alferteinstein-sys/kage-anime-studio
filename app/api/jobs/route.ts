@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AppError, errorResponse } from "@/lib/errors";
+import { warmFilmVoices } from "@/lib/local/audio";
 import { createJob, ensureJobs, listJobs } from "@/lib/local/jobs";
 
 export const runtime = "nodejs";
@@ -52,6 +53,20 @@ export async function POST(request: NextRequest) {
       aspect: form.get("aspect"),
       quality: form.get("quality"),
       reference: Buffer.from(await reference.arrayBuffer()),
+    });
+    // While the first shot is still drawing, speak the film's lines in the background.
+    // The voice work is the slow part of a film on a small server, and one shot plus the
+    // voice worker fits in memory together. The join at the end then reuses them.
+    const film = job.plan;
+    void warmFilmVoices({
+      totalSeconds: film.scenes.reduce((sum, scene) => sum + scene.duration, 0),
+      mood: film.mood,
+      cast: film.cast,
+      scenes: film.scenes.map((scene) => ({
+        start: 0,
+        duration: scene.duration,
+        lines: scene.lines ?? [],
+      })),
     });
     return NextResponse.json({ job }, { status: 201, headers: NO_STORE });
   } catch (error) {
