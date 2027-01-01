@@ -62,6 +62,12 @@ export async function synthesizeKokoroBatch(lines: KokoroLine[]): Promise<Map<st
       child.stderr?.on("data", (chunk) => {
         stderr += chunk.toString();
       });
+      // Voice timings from the worker go to the server log so a slow film can be traced.
+      child.stdout?.on("data", (chunk) => {
+        for (const line of chunk.toString().split("\n")) {
+          if (line.trim()) console.log(line.trim());
+        }
+      });
       child.on("error", (error) => {
         clearTimeout(timer);
         reject(error);
