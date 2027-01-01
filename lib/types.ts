@@ -49,7 +49,8 @@ export type EnvironmentKey =
   | "trainingDojo"
   | "meadowHill"
   | "bridge"
-  | "sunnyPark";
+  | "sunnyPark"
+  | "arena";
 
 /** Look of the animated characters. */
 export type AnimStyle = "anime" | "cartoon" | "chibi" | "stick" | "blocky" | "fight" | "kids";

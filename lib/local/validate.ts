@@ -119,6 +119,7 @@ export const ENVIRONMENTS: EnvironmentKey[] = [
   "meadowHill",
   "bridge",
   "sunnyPark",
+  "arena",
 ];
 
 export const ROLES: Array<CharacterSpec["role"]> = ["hero", "ally", "rival", "friend", "mentor"];
