@@ -1,0 +1,174 @@
+diff --git a/lib/local/fight.ts b/lib/local/fight.ts
+index 4e12a6f..13cbd6a 100644
+--- a/lib/local/fight.ts
++++ b/lib/local/fight.ts
+@@ -277,6 +277,67 @@ export const FIGHT_POSES: Record<string, Pose> = {
+     expr: "happy",
+     aura: 0.45,
+   }),
++  crouch: makePose({
++    lean: 0.34,
++    head: 0.04,
++    hipShift: 0.02,
++    bob: 0.09,
++    thighA: 0.95,
++    kneeA: 1.5,
++    thighB: 0.4,
++    kneeB: 1.3,
++    armA: [-0.9, 1.0],
++    armB: [0.8, 1.6],
++    expr: "angry",
++    drift: -0.04,
++  }),
++  leapStrike: makePose({
++    lean: 0.46,
++    head: 0.12,
++    hipShift: 0.04,
++    bob: 0,
++    lift: 0.34,
++    thighA: 0.9,
++    kneeA: 1.05,
++    thighB: -0.3,
++    kneeB: 0.9,
++    armA: [2.25, 0.25],
++    armB: [-1.8, 0.5],
++    expr: "angry",
++    slash: 1,
++    aura: 0.35,
++    drift: 0.42,
++  }),
++  lunge: makePose({
++    lean: 0.5,
++    head: 0.1,
++    hipShift: 0.08,
++    bob: 0.04,
++    thighA: 0.95,
++    kneeA: 0.55,
++    thighB: -0.55,
++    kneeB: 0.2,
++    armA: [1.55, 0.03],
++    armB: [-0.6, 0.8],
++    expr: "angry",
++    slash: 1,
++    drift: 0.52,
++  }),
++  leapBack: makePose({
++    lean: -0.25,
++    head: -0.1,
++    hipShift: -0.04,
++    bob: 0,
++    lift: 0.3,
++    thighA: 0.5,
++    kneeA: 1.5,
++    thighB: -0.5,
++    kneeB: 1.2,
++    armA: [1.6, 0.6],
++    armB: [-1.0, 0.6],
++    expr: "surprised",
++    drift: -0.34,
++  }),
+ };
+ 
+ /* ---------- easing between poses ---------- */
+@@ -348,7 +409,7 @@ function evalKeys(keys: Key[], t: number): Pose {
+ 
+ /* ---------- fight choreography timeline ---------- */
+ 
+-type Reaction = "hit" | "block" | "knockdown";
++type Reaction = "hit" | "block" | "dodge" | "knockdown";
+ 
+ interface Strike {
+   start: number;
+@@ -380,6 +441,10 @@ const MOVE_POSE: Record<string, string> = {
+   land: "land",
+   block: "block",
+   victory: "victory",
++  crouch: "crouch",
++  leapStrike: "leapStrike",
++  lunge: "lunge",
++  leapBack: "leapBack",
+ };
+ 
+ const MOVE_EASE: Record<string, Ease> = {
+@@ -431,6 +496,7 @@ function buildScript(rawDuration: number): FightScript {
+   let lastSide: 0 | 1 = rng() < 0.5 ? 0 : 1;
+   let streak = 0;
+   let cursor = 0.2;
++  let moveCount = 0;
+   let winner: 0 | 1 = 0;
+ 
+   for (let guard = 0; guard < 400; guard += 1) {
+@@ -461,10 +527,16 @@ function buildScript(rawDuration: number): FightScript {
+     }
+     const other = (1 - side) as 0 | 1;
+ 
+-    const isKick = rng() < 0.34;
+-    let kind: "punch" | "kick" | "big" = isKick ? "kick" : "punch";
+-    let wind = (isKick ? 0.25 : 0.19) + (rng() - 0.5) * 0.06;
+-    let strikeT = isKick ? 0.15 : 0.11;
++    // Real duel moves: kicks, lunging thrusts, leaping air strikes and punches.
++    const roll = rng();
++    // Short films always get one big leaping air strike so the duel feels real.
++    const mustLeap = moveCount === 1 && cursor + 0.9 < victoryAt;
++    const isKick = !mustLeap && roll < 0.24;
++    const isLeap = mustLeap || (!isKick && roll < 0.46);
++    const isLunge = !isKick && !isLeap && roll < 0.68;
++    let kind: "punch" | "kick" | "leap" | "lunge" | "big" = isKick ? "kick" : isLeap ? "leap" : isLunge ? "lunge" : "punch";
++    let wind = (isKick ? 0.25 : isLeap ? 0.23 : isLunge ? 0.16 : 0.19) + (rng() - 0.5) * 0.06;
++    let strikeT = isKick ? 0.15 : isLeap ? 0.3 : isLunge ? 0.14 : 0.11;
+     // The closing blow: a big windup and a knockdown.
+     const final = cursor + wind + strikeT + 0.95 >= victoryAt;
+     if (final) {
+@@ -472,26 +544,38 @@ function buildScript(rawDuration: number): FightScript {
+       wind = 0.4;
+       strikeT = 0.2;
+     }
+-    const recover = 0.15;
++    const recover = kind === "leap" ? 0.24 : 0.15;
+     const impact = cursor + wind + strikeT * 0.85;
+-    const reaction: Reaction = final ? "knockdown" : rng() < 0.32 ? "block" : "hit";
++    const avoid = rng();
++    const reaction: Reaction = final ? "knockdown" : avoid < 0.3 ? "block" : avoid < 0.5 ? "dodge" : "hit";
+ 
+-    const windPos = kind === "kick" ? "kickWind" : kind === "big" ? "bigWindup" : "windup";
+-    const hitPos = kind === "kick" ? "kick" : "punch";
++    const windPos = kind === "kick" ? "kickWind" : kind === "big" ? "bigWindup" : kind === "leap" ? "crouch" : "windup";
++    const hitPos = kind === "kick" ? "kick" : kind === "leap" ? "leapStrike" : kind === "lunge" ? "lunge" : "punch";
+     addKey(side, cursor + wind, FIGHT_POSES[windPos], "inout");
+-    addKey(side, cursor + wind + strikeT, FIGHT_POSES[hitPos], "back");
++    addKey(side, cursor + wind + strikeT, FIGHT_POSES[hitPos], kind === "leap" ? "out" : "back");
++    // A leaping fighter lands with a puff of dust before returning to guard.
++    if (kind === "leap") {
++      addKey(side, cursor + wind + strikeT + 0.1, FIGHT_POSES.land, "out");
++    }
+     const backAt = addKey(side, cursor + wind + strikeT + recover, FIGHT_POSES.guard, "inout");
+     freeAt[side] = backAt;
+ 
+     const strike: Strike = { start: cursor + wind, end: cursor + wind + strikeT, impact, reaction, leg: kind === "kick" };
+     if (side === 0) strikes.push(strike);
+     else defenderStrikes.push(strike);
++    moveCount += 1;
+ 
+     if (reaction === "block") {
+       addKey(other, impact - 0.09, FIGHT_POSES.block, "out");
+       addKey(other, impact + 0.18, FIGHT_POSES.block, "linear");
+       const doneAt = addKey(other, impact + 0.36, FIGHT_POSES.guard, "inout");
+       freeAt[other] = Math.max(freeAt[other], doneAt);
++    } else if (reaction === "dodge") {
++      // The defender springs back out of reach, so the strike cuts air.
++      addKey(other, impact - 0.14, FIGHT_POSES.leapBack, "out");
++      addKey(other, impact + 0.04, FIGHT_POSES.leapBack, "linear");
++      const doneAt = addKey(other, impact + 0.26, FIGHT_POSES.guard, "inout");
++      freeAt[other] = Math.max(freeAt[other], doneAt);
+     } else if (reaction === "knockdown") {
+       addKey(other, impact + 0.04, FIGHT_POSES.hit, "out");
+       addKey(other, impact + 0.2, FIGHT_POSES.fall, "in");
+@@ -274,7 +274,7 @@ function hitFramesFor(scene: FilmScene, cast: CharacterSpec[], fps: number, fram
+       const attacker = (spec?.role ?? "hero") !== "rival";
+       if (!attacker) return;
+       for (const hit of fightImpactTimes(scene.duration)) {
+-        if (hit.reaction !== "block") seconds.push(hit.t);
++        if (hit.reaction !== "block" && hit.reaction !== "dodge") seconds.push(hit.t);
+       }
+     } else if (actor.action === "punch" || actor.action === "kick") {
+       for (const t of singleActionImpacts(actor.action, scene.duration, phase)) seconds.push(t);
