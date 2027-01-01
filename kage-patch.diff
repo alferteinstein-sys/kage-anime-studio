@@ -1,0 +1,33 @@
+diff --git a/lib/local/validate.ts b/lib/local/validate.ts
+index 406942c..b911c38 100644
+--- a/lib/local/validate.ts
++++ b/lib/local/validate.ts
+@@ -385,6 +385,7 @@ function parseOneCharacter(raw: unknown, index: number): CharacterSpec {
+   const weapon = (WEAPON_KEYS as unknown[]).includes(c.weapon) ? (c.weapon as WeaponKind) : undefined;
+   const element = (ELEMENT_KEYS as unknown[]).includes(c.element) ? (c.element as ElementKey) : undefined;
+   const gear = weapon && element ? { weapon, element } : {};
++  const monster = c.monster === "dragon" ? { monster: "dragon" as const } : {};
+   return {
+     name: text(c.name, 24) || base.name,
+     role,
+@@ -401,6 +402,7 @@ function parseOneCharacter(raw: unknown, index: number): CharacterSpec {
+     accessory: pick(c.accessory, ACCESSORIES, base.accessory),
+     build,
+     ...gear,
++    ...monster,
+   };
+ }
+ 
+diff --git a/lib/types.ts b/lib/types.ts
+index 4a29ab8..78cc9a8 100644
+--- a/lib/types.ts
++++ b/lib/types.ts
+@@ -138,6 +138,8 @@ export interface CharacterSpec {
+   /** Fight scenes: fantasy weapon and element carried by this fighter. */
+   weapon?: WeaponKind;
+   element?: ElementKey;
++  /** Fight scenes: set when this fighter is a monster, such as a dragon, instead of a stick fighter. */
++  monster?: "dragon";
+ }
+ 
+ /** One character that appears in a shot, with the clip it plays. */
