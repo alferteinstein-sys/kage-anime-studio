@@ -55,7 +55,7 @@ export type EnvironmentKey =
 export type AnimStyle = "anime" | "cartoon" | "chibi" | "stick" | "blocky" | "fight" | "kids";
 
 /** Fantasy weapon carried by a stick fighter. */
-export type WeaponKind = "sword" | "blade" | "staff" | "hammer";
+export type WeaponKind = "sword" | "blade" | "staff" | "hammer" | "axe" | "spear" | "scythe";
 
 /** Elemental power of a fighter and their weapon. */
 export type ElementKey = "fire" | "ice" | "lightning" | "wind" | "earth";
