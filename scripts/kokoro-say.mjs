@@ -50,17 +50,21 @@ function encodeWav(samples, sampleRate) {
   return buffer;
 }
 
+const loadStart = Date.now();
 const { KokoroTTS } = await import("kokoro-js");
 const tts = await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", {
   dtype: "q8",
   device: "cpu",
 });
+console.log(`[kokoro] model loaded in ${((Date.now() - loadStart) / 1000).toFixed(1)} s, ${lines.length} line(s)`);
 
 let written = 0;
 for (const line of lines) {
   if (!line || !line.id || !line.text || !line.voice) continue;
   try {
+    const lineStart = Date.now();
     const audio = await tts.generate(line.text, { voice: line.voice, speed: line.speed || 1 });
+    console.log(`[kokoro] ${line.id} in ${((Date.now() - lineStart) / 1000).toFixed(1)} s`);
     const samples = audio.audio;
     if (!samples || samples.length === 0) {
       console.error("empty audio for", line.id);
