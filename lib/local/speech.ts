@@ -3,7 +3,6 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { KokoroTTS } from "kokoro-js";
 import type { CharacterVoice } from "../types";
 
 export interface DecodedSpeech {
@@ -18,70 +17,64 @@ export function isKokoroVoice(variant: string): boolean {
   return /^[ab][fm]_[a-z]+$/.test(variant);
 }
 
-/** Cached Kokoro model, loaded lazily on first use. */
-let kokoroInstance: KokoroTTS | null = null;
-let kokoroLoadError: Error | null = null;
-let kokoroLoading: Promise<KokoroTTS | null> | null = null;
+/**
+ * The Kokoro model and its ONNX runtime need about 200 MB, and that memory is
+ * not handed back when the model is unloaded. So each line is spoken by a
+ * short-lived child process (scripts/kokoro-say.mjs) that writes a WAV file
+ * and exits: the memory goes back to the system with the process.
+ */
+function kokoroScriptPath(): string {
+  return path.join(process.cwd(), "scripts", "kokoro-say.mjs");
+}
 
-async function loadKokoro(): Promise<KokoroTTS | null> {
-  if (kokoroInstance) return kokoroInstance;
-  if (kokoroLoadError) return null;
-  if (kokoroLoading) return kokoroLoading;
-  kokoroLoading = (async () => {
-    try {
-      const { KokoroTTS } = await import("kokoro-js");
-      const instance = await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", {
-        dtype: "q8",
-        device: "cpu",
+async function synthesizeKokoroInChild(text: string, variant: string, speed: number): Promise<Buffer | null> {
+  const script = kokoroScriptPath();
+  if (!existsSync(script)) return null;
+  const dir = mkdtempSync(path.join(tmpdir(), "kage-kokoro-"));
+  const outPath = path.join(dir, "line.wav");
+  const payload = JSON.stringify({ text, voice: variant, speed, out: outPath });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(process.execPath, [script, payload], { stdio: ["ignore", "pipe", "pipe"] });
+      let stderr = "";
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        reject(new Error("The Kokoro voice took too long."));
+      }, 240_000);
+      timer.unref?.();
+      child.stderr?.on("data", (chunk) => {
+        stderr += chunk.toString();
       });
-      kokoroInstance = instance;
-      return instance;
-    } catch (error) {
-      kokoroLoadError = error instanceof Error ? error : new Error("Kokoro failed to load.");
-      return null;
-    } finally {
-      kokoroLoading = null;
+      child.on("error", (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        if (code === 0) resolve();
+        else reject(new Error(stderr.slice(-300) || `Kokoro exited ${code}`));
+      });
+    });
+    const wav = readFileSync(outPath);
+    return wav.length > 44 ? wav : null;
+  } catch {
+    // The caller falls back to Piper or eSpeak.
+    return null;
+  } finally {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // Temp folder is gone already.
     }
-  })();
-  return kokoroLoading;
+  }
 }
 
 /**
- * Frees the Kokoro neural voice model and its native runtime memory. The model
- * is loaded again the next time a Kokoro voice is needed, so a finished film
- * does not leave the model resident while the next film renders.
+ * Kept for the job runner: the voice work runs in its own process now, so the
+ * server holds no voice model to release here.
  */
 export async function releaseSpeechEngine(): Promise<void> {
-  const instance = kokoroInstance;
-  kokoroInstance = null;
-  kokoroLoading = null;
-  if (!instance) return;
-  const seen = new Set<unknown>();
-  const release = async (value: unknown, depth: number): Promise<void> => {
-    if (!value || typeof value !== "object" || depth > 3 || seen.has(value)) return;
-    seen.add(value);
-    const obj = value as Record<string, unknown>;
-    for (const method of ["release", "dispose"]) {
-      const fn = obj[method];
-      if (typeof fn === "function") {
-        try {
-          await (fn as () => unknown).call(obj);
-        } catch {
-          // Already released.
-        }
-      }
-    }
-    for (const key of Object.keys(obj)) {
-      let child: unknown;
-      try {
-        child = obj[key];
-      } catch {
-        continue;
-      }
-      if (child && typeof child === "object") await release(child, depth + 1);
-    }
-  };
-  await release(instance, 0);
+  return;
 }
 
 /** Keeps a sentence speakable and safe. */
@@ -93,31 +86,6 @@ function cleanForSpeech(text: string): string {
     .trim()
     .slice(0, 180);
   return cleaned.startsWith("-") ? ` ${cleaned}` : cleaned;
-}
-
-/** Encodes mono 16-bit PCM samples into a minimal WAV buffer. */
-function encodeWav(samples: Float32Array, sampleRate: number): Buffer {
-  const bytesPerSample = 2;
-  const dataLength = samples.length * bytesPerSample;
-  const buffer = Buffer.alloc(44 + dataLength);
-  buffer.write("RIFF", 0, "ascii");
-  buffer.writeUInt32LE(36 + dataLength, 4);
-  buffer.write("WAVE", 8, "ascii");
-  buffer.write("fmt ", 12, "ascii");
-  buffer.writeUInt32LE(16, 16);
-  buffer.writeUInt16LE(1, 20);
-  buffer.writeUInt16LE(1, 22);
-  buffer.writeUInt32LE(sampleRate, 24);
-  buffer.writeUInt32LE(sampleRate * bytesPerSample, 28);
-  buffer.writeUInt16LE(bytesPerSample, 32);
-  buffer.writeUInt16LE(16, 34);
-  buffer.write("data", 36, "ascii");
-  buffer.writeUInt32LE(dataLength, 40);
-  for (let i = 0; i < samples.length; i += 1) {
-    const v = Math.max(-1, Math.min(1, samples[i]));
-    buffer.writeInt16LE(Math.round(v * 32767), 44 + i * 2);
-  }
-  return buffer;
 }
 
 /** Synthesizes with eSpeak-NG (WASM), the original engine. */
@@ -200,18 +168,9 @@ export async function synthesizeSpeech(text: string, voice: CharacterVoice): Pro
 
   // Kokoro carries a distinct neural voice per character, so prefer it for Kokoro voice ids.
   if (isKokoroVoice(voice.variant)) {
-    const kokoro = await loadKokoro();
-    if (kokoro) {
-      try {
-        const speed = Math.min(1.35, Math.max(0.8, voice.speed / 160));
-        const audio = await kokoro.generate(spoken, { voice: voice.variant as any, speed });
-        if (audio.audio && audio.audio.length > 0) {
-          return encodeWav(audio.audio, audio.sampling_rate || 24000);
-        }
-      } catch {
-        // Fall through to Piper/eSpeak.
-      }
-    }
+    const speed = Math.min(1.35, Math.max(0.8, voice.speed / 160));
+    const wav = await synthesizeKokoroInChild(spoken, voice.variant, speed);
+    if (wav) return wav;
   }
 
   // Optional Piper (single model) is only a fallback for non-Kokoro voices.
