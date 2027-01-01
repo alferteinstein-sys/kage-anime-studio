@@ -199,6 +199,52 @@ export async function warmFilmVoices(input: FilmAudioInput): Promise<void> {
   }
 }
 
+type LineEmotion = "shout" | "question" | "soft" | "calm";
+
+/** Reads the feeling of a spoken line from its words and punctuation. */
+export function lineEmotion(text: string): LineEmotion {
+  const t = text.trim();
+  if (/!/.test(t) || /\b[A-Z]{2,}\b/.test(t)) return "shout";
+  if (/\?/.test(t)) return "question";
+  if (/\b(softly|quietly|whisper\w*|sadly|low)\b/i.test(t)) return "soft";
+  return "calm";
+}
+
+/** How each feeling changes the performance: pitch, bend across the line, gain and grit. */
+const EMOTION_STYLE: Record<LineEmotion, { pitch: number; bend: number; wobble: number; gain: number; grit: number }> = {
+  shout: { pitch: 1.1, bend: -0.05, wobble: 0.012, gain: 1.32, grit: 1.5 },
+  question: { pitch: 1.03, bend: 0.08, wobble: 0.004, gain: 1.05, grit: 0 },
+  soft: { pitch: 0.94, bend: -0.02, wobble: 0.006, gain: 0.86, grit: 0 },
+  calm: { pitch: 1.0, bend: 0, wobble: 0, gain: 1.08, grit: 0 },
+};
+
+/**
+ * Performs a speech line: raises or lowers the voice with the feeling, bends
+ * questions up and angry lines down, and adds a little grit to shouts. The
+ * voice is resampled at a changing rate, so the pitch moves across the line.
+ */
+function performLine(samples: Float32Array, sampleRate: number, speed: number, emotion: LineEmotion): Float32Array {
+  const style = EMOTION_STYLE[emotion];
+  const ratioBase = (sampleRate / SAMPLE_RATE) * speed;
+  const outLength = Math.max(1, Math.ceil(samples.length / Math.max(0.2, ratioBase * style.pitch)));
+  const out = new Float32Array(outLength);
+  let src = 0;
+  for (let i = 0; i < outLength; i += 1) {
+    const k = i / outLength;
+    const pitchNow = Math.max(0.5, style.pitch + style.bend * k + style.wobble * Math.sin(i * 0.0045));
+    const at = Math.min(samples.length - 1, Math.max(0, src));
+    const i0 = Math.floor(at);
+    const i1 = Math.min(samples.length - 1, i0 + 1);
+    const frac = at - i0;
+    let value = samples[i0] * (1 - frac) + samples[i1] * frac;
+    if (style.grit > 0) value = Math.tanh(value * style.grit) / Math.tanh(style.grit) * 0.92;
+    out[i] = value;
+    src += ratioBase * pitchNow;
+    if (src > samples.length) src = samples.length;
+  }
+  return out;
+}
+
 /**
  * Builds the full film soundtrack on this machine: original music, per-character
  * spoken dialogue (fitted to each line's timed window), ducked music under
@@ -237,15 +283,16 @@ export async function buildFilmAudio(input: FilmAudioInput): Promise<Buffer> {
       // Fit the line to its window by speeding it up, never slower than it was
       // spoken. Up to 1.4x the pitch shift still sounds like the same character.
       const ratio = clamp(firstDur / line.target, 1, 1.4);
-      const sourceRate = Math.round((chosen.sampleRate || SAMPLE_RATE) * ratio);
-      const resampled = resampleLinear(chosen.samples, sourceRate, SAMPLE_RATE);
-      samples = resampled.length > 0 ? resampled : null;
+      const emotion = lineEmotion(line.text);
+      const performed = performLine(chosen.samples, chosen.sampleRate || SAMPLE_RATE, ratio, emotion);
+      samples = performed.length > 0 ? performed : null;
     } else {
       // Not a Kokoro voice, or it could not speak: use Piper or eSpeak.
       try {
         const decoded = decodeWav(await synthesizeSpeech(line.text, { ...line.speakerVoice }));
-        const resampled = resampleLinear(decoded.samples, decoded.sampleRate || SAMPLE_RATE, SAMPLE_RATE);
-        samples = resampled.length > 0 ? resampled : null;
+        const emotion = lineEmotion(line.text);
+        const performed = performLine(decoded.samples, decoded.sampleRate || SAMPLE_RATE, 1, emotion);
+        samples = performed.length > 0 ? performed : null;
       } catch (error) {
         console.error("[kage] speech synthesis failed for a line", error);
       }
@@ -266,7 +313,7 @@ export async function buildFilmAudio(input: FilmAudioInput): Promise<Buffer> {
       shaped[i] *= i / Math.max(1, fade);
       shaped[samples.length - 1 - i] *= i / Math.max(1, fade);
     }
-    addAt(voice, line.start, shaped, line.level);
+    addAt(voice, line.start, shaped, line.level * EMOTION_STYLE[lineEmotion(line.text)].gain);
     spokenLines += 1;
   }
 
@@ -279,7 +326,7 @@ export async function buildFilmAudio(input: FilmAudioInput): Promise<Buffer> {
     const v = Math.abs(voice[i]);
     const target = v > 0.015 ? 1 : 0;
     duck += (target - duck) * (target > duck ? 0.008 : 0.00035);
-    const musicHere = (i < musicSamples.length ? musicSamples[i] : 0) * (0.5 - 0.3 * duck);
+    const musicHere = (i < musicSamples.length ? musicSamples[i] : 0) * (0.42 - 0.28 * duck);
     // Effects follow the action but drop back while someone speaks, so voices stay clear.
     const sfxGain = 0.5 + 0.5 * (1 - duck);
     // Voices sit clearly above the music; effects support the action without covering speech.
