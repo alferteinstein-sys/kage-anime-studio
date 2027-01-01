@@ -1,0 +1,35 @@
+name: kage-assemble
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Assemble fight files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat .kage-upload/p-a*.b64 | tr -d '\n\r ' | base64 -d | xz -d | tar -xf -
+          check() { got=$(git hash-object "$1"); if [ "$got" != "$2" ]; then echo "MISMATCH $1 $got != $2"; exit 1; fi; echo "ok $1"; }
+          check lib/local/fight.ts 1e56e97123026d1d741a4c653124a29ec64a10df
+          check lib/local/camera.ts 55b4e14804d069cb98ec7f623d89db31bc9b1fc6
+          check lib/types.ts 76d2ec02b23693ad07bcb8f7b0e4c81581937262
+          check lib/local/validate.ts a9d3beb61fecc1281125d07e2dee90893f34134b
+          check lib/plan.ts 5527b186e9f201dad61715d9aadeb2781367ca67
+          check app/api/plan/route.ts bc9be88188525e04200581a616ea13d57f00edce
+          check lib/local/jobs.ts 9eac72338a8dd3a4707eba02fcf5cd43fd12cb73
+          check lib/local/painter.ts b65ed2f20338518a0431e4f90d98c1dfb92bf281
+          check lib/local/rig.ts 361be32f184e37082d3af382d97e3f768464ea5c
+          check lib/local/motion.ts a3c2cd2310a2ee500a70ac638a3eb1c8d1b65b79
+          check components/Studio.tsx 60d18d11f99fac6a6152e005436f7a1eda103428
+          rm -rf .kage-upload .github/workflows/kage-assemble.yml
+          git config user.name kage-bot
+          git config user.email kage-bot@users.noreply.github.com
+          git add -A
+          git commit -m "Animate stick fighters and bright cartoon style"
+          git push origin HEAD:main
