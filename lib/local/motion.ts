@@ -274,7 +274,7 @@ function hitFramesFor(scene: FilmScene, cast: CharacterSpec[], fps: number, fram
       const attacker = (spec?.role ?? "hero") !== "rival";
       if (!attacker) return;
       for (const hit of fightImpactTimes(scene.duration)) {
-        if (hit.reaction !== "block") seconds.push(hit.t);
+        if (hit.reaction !== "block" && hit.reaction !== "dodge") seconds.push(hit.t);
       }
     } else if (actor.action === "punch" || actor.action === "kick") {
       for (const t of singleActionImpacts(actor.action, scene.duration, phase)) seconds.push(t);
