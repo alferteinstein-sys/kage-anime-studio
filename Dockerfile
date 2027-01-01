@@ -15,9 +15,10 @@ RUN apt-get update \
 
 WORKDIR /app
 
-# Install Node dependencies first (cached layer).
-COPY package.json package-lock.json ./
-RUN npm ci
+# Install Node dependencies first (cached layer). The repo has no lock file,
+# so npm install is used instead of npm ci.
+COPY package.json ./
+RUN npm install --no-audit --no-fund
 
 # Copy the rest of the project.
 COPY . .
