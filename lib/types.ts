@@ -138,6 +138,8 @@ export interface CharacterSpec {
   /** Fight scenes: fantasy weapon and element carried by this fighter. */
   weapon?: WeaponKind;
   element?: ElementKey;
+  /** Fight scenes: set when this fighter is a monster, such as a dragon, instead of a stick fighter. */
+  monster?: "dragon";
 }
 
 /** One character that appears in a shot, with the clip it plays. */

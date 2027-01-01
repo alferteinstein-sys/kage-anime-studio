@@ -385,6 +385,7 @@ function parseOneCharacter(raw: unknown, index: number): CharacterSpec {
   const weapon = (WEAPON_KEYS as unknown[]).includes(c.weapon) ? (c.weapon as WeaponKind) : undefined;
   const element = (ELEMENT_KEYS as unknown[]).includes(c.element) ? (c.element as ElementKey) : undefined;
   const gear = weapon && element ? { weapon, element } : {};
+  const monster = c.monster === "dragon" ? { monster: "dragon" as const } : {};
   return {
     name: text(c.name, 24) || base.name,
     role,
@@ -401,6 +402,7 @@ function parseOneCharacter(raw: unknown, index: number): CharacterSpec {
     accessory: pick(c.accessory, ACCESSORIES, base.accessory),
     build,
     ...gear,
+    ...monster,
   };
 }
 

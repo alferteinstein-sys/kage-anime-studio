@@ -689,6 +689,168 @@ function spriteActor(o: ActorFrame, cutout: string): string {
   return `${shadow}${img}${blinkOverlay}${mouth}`;
 }
 
+
+/** A big cartoon dragon for fight scenes: bat wings, horns, spiked back, claws and fiery breath. */
+function drawDragonActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette: Palette, facing: 1 | -1): string {
+  const elem = spec.element ? ELEMENT_COLORS[spec.element] : ELEMENT_COLORS.fire;
+  const ink = INK;
+  const ow = 0.024;
+  const bodyCol = spec.top;
+  const bellyCol = spec.bottom;
+  const accent = spec.accent;
+  const t = o.t;
+  const flap = Math.sin(t * (pose.lift > 0.08 ? 11 : 4.4) + o.phase);
+  const spread = pose.lift > 0.08 ? 1 : 0.72 + 0.06 * flap;
+  const sway = Math.sin(t * 2.4 + o.phase);
+  const attack = clamp(pose.fast, 0, 1);
+  const jaw = 0.06 + 0.3 * attack + 0.03 * Math.sin(t * 5 + o.phase);
+  const tired = pose.expr === "dizzy" || pose.rootTilt < -0.4;
+  const P = (x: number, y: number): string => `${n(x)} ${n(y)}`;
+  const back: string[] = [];
+  const front: string[] = [];
+
+  // Bat wing behind the body, with finger bones and a scalloped membrane.
+  const wing = (fill: string): string => {
+    const rx0 = 0.04;
+    const ry0 = -0.46;
+    const ex = -0.14;
+    const ey = -0.62 - 0.16 * spread;
+    const tx = -0.58 * spread - 0.04;
+    const ty = -0.78 - 0.2 * spread - 0.07 * flap;
+    const f1: Pt = [-0.86 * spread, -0.48 - 0.16 * spread + 0.06 * flap];
+    const f2: Pt = [-0.64 * spread, -0.2 + 0.03 * flap];
+    const f3: Pt = [-0.34 * spread, -0.24 + 0.02 * flap];
+    const m12: Pt = [(f1[0] + f2[0]) / 2, (f1[1] + f2[1]) / 2];
+    const m23: Pt = [(f2[0] + f3[0]) / 2, (f2[1] + f3[1]) / 2];
+    return (
+      `<path d="M ${P(rx0, ry0)} L ${P(ex, ey)} Q ${P(tx, ty)} ${P(f1[0], f1[1])} Q ${P(m12[0], m12[1])} ${P(f2[0], f2[1])} Q ${P(m23[0], m23[1])} ${P(f3[0], f3[1])} Z" fill="${fill}" stroke="${ink}" stroke-width="${ow * 1.8}" stroke-linejoin="round"/>` +
+      line([rx0, ry0], [ex, ey], 0.05, ink) + line([rx0, ry0], [ex, ey], 0.028, accent) +
+      line([ex, ey], [tx, ty], 0.034, ink) + line([ex, ey], [tx, ty], 0.018, accent) +
+      line([ex, ey], f1, 0.024, ink) + line([ex, ey], f2, 0.024, ink) + line([ex, ey], f3, 0.022, ink)
+    );
+  };
+  back.push(wing(shade(bodyCol, 0.72)));
+
+  // Long tail with a spade tip.
+  const tailTip: Pt = [-0.86, -0.13 + 0.06 * sway];
+  const tail = `M ${P(-0.42, -0.3)} Q ${P(-0.66, -0.16 + 0.05 * sway)} ${P(tailTip[0], tailTip[1])}`;
+  back.push(`<path d="${tail}" fill="none" stroke="${ink}" stroke-width=".16" stroke-linecap="round"/>`);
+  back.push(`<path d="${tail}" fill="none" stroke="${shade(bodyCol, 0.82)}" stroke-width=".12" stroke-linecap="round"/>`);
+  back.push(`<polygon points="${P(tailTip[0] + 0.02, tailTip[1])} ${P(tailTip[0] - 0.1, tailTip[1] - 0.08)} ${P(tailTip[0] - 0.05, tailTip[1] + 0.01)} ${P(tailTip[0] - 0.11, tailTip[1] + 0.08)}" fill="${accent}" stroke="${ink}" stroke-width="${ow * 1.6}" stroke-linejoin="round"/>`);
+
+  // Legs: helper draws a bent scaly leg with three claws.
+  const leg = (pts: Array<[number, number]>, col: string, w: number): string => {
+    const d = `M ${P(pts[0][0], pts[0][1])} L ${P(pts[1][0], pts[1][1])} L ${P(pts[2][0], pts[2][1])}`;
+    const foot = pts[2];
+    let out = `<path d="${d}" fill="none" stroke="${ink}" stroke-width="${n(w + ow * 2)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    out += `<path d="${d}" fill="none" stroke="${col}" stroke-width="${n(w)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    for (let i = 0; i < 3; i += 1) {
+      const a = -0.25 + i * 0.35;
+      out += line(foot, [foot[0] + Math.cos(a) * 0.075, foot[1] + Math.sin(a) * 0.075], 0.034, ink);
+      out += line(foot, [foot[0] + Math.cos(a) * 0.075, foot[1] + Math.sin(a) * 0.075], 0.018, bellyCol);
+    }
+    return out;
+  };
+  // Far legs first.
+  back.push(leg([[-0.15, -0.22], [-0.12, -0.1], [-0.07, 0]], shade(bodyCol, 0.7), 0.1));
+  back.push(leg([[0.08, -0.24], [0.11, -0.11], [0.07, 0]], shade(bodyCol, 0.7), 0.1));
+
+  // Round scaled body with a lighter plated belly and glowing back spikes.
+  front.push(`<ellipse cx="-0.04" cy="-0.33" rx="0.36" ry="0.23" fill="${bodyCol}" stroke="${ink}" stroke-width="${ow * 2}"/>`);
+  front.push(`<ellipse cx="0.01" cy="-0.25" rx="0.28" ry="0.13" fill="${bellyCol}" stroke="${ink}" stroke-width="${ow * 1.4}"/>`);
+  for (let i = 0; i < 4; i += 1) {
+    const bx = -0.2 + i * 0.13;
+    front.push(line([bx, -0.3], [bx + 0.02, -0.14], 0.012, shade(bellyCol, 0.72), 0.8));
+  }
+  for (let i = 0; i < 5; i += 1) {
+    const sx = -0.3 + i * 0.12;
+    const sh = 0.09 + (i % 2) * 0.035;
+    front.push(`<polygon points="${P(sx - 0.05, -0.5)} ${P(sx, -0.5 - sh)} ${P(sx + 0.05, -0.5)}" fill="${accent}" stroke="${ink}" stroke-width="${ow * 1.5}" stroke-linejoin="round"/>`);
+  }
+  // Near legs over the body.
+  front.push(leg([[-0.28, -0.24], [-0.34, -0.1], [-0.3, 0]], bodyCol, 0.11));
+  front.push(leg([[0.16, -0.26], [0.25, -0.12], [0.22, 0]], bodyCol, 0.11));
+
+  // Near wing spread in front of the shoulder.
+  front.push(wing(accent));
+  // Wing claw at the elbow.
+  front.push(`<circle cx="${n(-0.14)}" cy="${n(-0.62 - 0.16 * spread)}" r="0.036" fill="${bellyCol}" stroke="${ink}" stroke-width="${ow * 1.4}"/>`);
+
+  // Long neck from the chest up to the head, with spikes.
+  const neck = `M ${P(0.18, -0.42)} Q ${P(0.28, -0.58)} ${P(0.43, -0.68)}`;
+  front.push(`<path d="${neck}" fill="none" stroke="${ink}" stroke-width=".19" stroke-linecap="round"/>`);
+  front.push(`<path d="${neck}" fill="none" stroke="${bodyCol}" stroke-width=".145" stroke-linecap="round"/>`);
+  front.push(`<polygon points="${P(0.22, -0.5)} ${P(0.18, -0.6)} ${P(0.29, -0.56)}" fill="${accent}" stroke="${ink}" stroke-width="${ow * 1.4}" stroke-linejoin="round"/>`);
+  front.push(`<polygon points="${P(0.32, -0.62)} ${P(0.3, -0.73)} ${P(0.4, -0.68)}" fill="${accent}" stroke="${ink}" stroke-width="${ow * 1.4}" stroke-linejoin="round"/>`);
+
+  // Head, horns, snout, eye and a hinged lower jaw.
+  front.push(`<path d="M ${P(0.38, -0.76)} Q ${P(0.5, -0.88)} ${P(0.63, -0.81)} L ${P(0.78, -0.71)} Q ${P(0.8, -0.67)} ${P(0.73, -0.65)} L ${P(0.54, -0.64)} Q ${P(0.42, -0.63)} ${P(0.37, -0.72)} Z" fill="${bodyCol}" stroke="${ink}" stroke-width="${ow * 2}" stroke-linejoin="round"/>`);
+  // Teeth on the upper jaw.
+  for (let i = 0; i < 3; i += 1) {
+    const tx = 0.6 + i * 0.055;
+    front.push(`<polygon points="${P(tx, -0.655)} ${P(tx + 0.025, -0.655)} ${P(tx + 0.012, -0.61)}" fill="#ffffff" stroke="${ink}" stroke-width="${ow}" stroke-linejoin="round"/>`);
+  }
+  // Lower jaw opens wide when the dragon attacks.
+  const jawDeg = jaw * 95;
+  front.push(
+    `<g transform="rotate(${n(jawDeg)} 0.5 -0.65)">` +
+      `<path d="M ${P(0.48, -0.66)} L ${P(0.72, -0.64)} L ${P(0.68, -0.56)} Q ${P(0.56, -0.52)} ${P(0.48, -0.57)} Z" fill="${shade(bodyCol, 0.86)}" stroke="${ink}" stroke-width="${ow * 1.9}" stroke-linejoin="round"/>` +
+      `<polygon points="${P(0.6, -0.585)} ${P(0.625, -0.585)} ${P(0.612, -0.545)}" fill="#ffffff" stroke="${ink}" stroke-width="${ow}" stroke-linejoin="round"/>` +
+      `</g>`,
+  );
+  // Horns sweeping back from the skull.
+  front.push(`<path d="M ${P(0.47, -0.84)} Q ${P(0.36, -1.02)} ${P(0.22, -1.04)} Q ${P(0.38, -0.94)} ${P(0.42, -0.78)} Z" fill="${bellyCol}" stroke="${ink}" stroke-width="${ow * 1.8}" stroke-linejoin="round"/>`);
+  front.push(`<path d="M ${P(0.55, -0.85)} Q ${P(0.52, -1.03)} ${P(0.42, -1.12)} Q ${P(0.54, -0.98)} ${P(0.51, -0.82)} Z" fill="${shade(bellyCol, 0.86)}" stroke="${ink}" stroke-width="${ow * 1.8}" stroke-linejoin="round"/>`);
+  // Glowing slit eye.
+  if (tired) {
+    front.push(`<path d="M ${P(0.5, -0.78)} L ${P(0.58, -0.7)} M ${P(0.58, -0.78)} L ${P(0.5, -0.7)}" stroke="${ink}" stroke-width=".028" stroke-linecap="round"/>`);
+  } else {
+    front.push(`<ellipse cx="0.54" cy="-0.74" rx="0.042" ry="0.036" fill="${elem.bright}" stroke="${ink}" stroke-width="${ow * 1.4}"/>`);
+    front.push(`<line x1="0.54" y1="-0.768" x2="0.54" y2="-0.712" stroke="${ink}" stroke-width=".02" stroke-linecap="round"/>`);
+    front.push(`<path d="M ${P(0.46, -0.79)} L ${P(0.61, -0.765)}" stroke="${ink}" stroke-width=".024" stroke-linecap="round"/>`);
+  }
+  front.push(`<circle cx="0.725" cy="-0.72" r="0.012" fill="${ink}"/>`);
+
+  // Fire breath pours out of the open mouth during attacks.
+  if (attack > 0.05) {
+    const fl = 0.24 + 0.62 * attack;
+    const flick = 0.05 * Math.sin(t * 24 + o.phase);
+    const fx0 = 0.72;
+    const fy0 = -0.65;
+    const outer = `M ${P(fx0, fy0 - 0.07)} Q ${P(fx0 + fl * 0.55, fy0 - 0.15)} ${P(fx0 + fl, fy0 + 0.02 + flick)} Q ${P(fx0 + fl * 0.55, fy0 + 0.18)} ${P(fx0, fy0 + 0.09)} Z`;
+    front.push(`<path d="${outer}" fill="${elem.main}" stroke="${ink}" stroke-width="${ow * 1.3}" opacity=".95"/>`);
+    const mid = `M ${P(fx0, fy0 - 0.04)} Q ${P(fx0 + fl * 0.45, fy0 - 0.08)} ${P(fx0 + fl * 0.78, fy0 + 0.02 + flick * 0.6)} Q ${P(fx0 + fl * 0.45, fy0 + 0.1)} ${P(fx0, fy0 + 0.05)} Z`;
+    front.push(`<path d="${mid}" fill="${elem.bright}"/>`);
+    const core = `M ${P(fx0, fy0 - 0.02)} Q ${P(fx0 + fl * 0.3, fy0 - 0.035)} ${P(fx0 + fl * 0.5, fy0 + 0.015)} Q ${P(fx0 + fl * 0.3, fy0 + 0.05)} ${P(fx0, fy0 + 0.025)} Z`;
+    front.push(`<path d="${core}" fill="${elem.glow}"/>`);
+    for (let i = 0; i < 5; i += 1) {
+      const k = (i + 0.5) / 5;
+      const px = fx0 + fl * (0.35 + 0.7 * k);
+      const py = fy0 + Math.sin(t * 18 + i * 1.7 + o.phase) * 0.08 * k;
+      front.push(`<circle cx="${n(px)}" cy="${n(py)}" r="${n(0.022 - k * 0.012)}" fill="${i % 2 === 0 ? elem.bright : elem.main}"/>`);
+    }
+  }
+
+  // Frame position: same drift, lift and knock-back clamp as the stick fighters.
+  let bodyCx = o.slotX * o.width + pose.drift * o.size * 0.6;
+  const actor = o.scene.actors[o.index];
+  if (o.style === "fight" && actor?.action === "fight") {
+    const margin = o.width * 0.03;
+    const reach = o.size * 0.7;
+    const lo = margin + reach;
+    const hi = o.width - margin - reach;
+    bodyCx = lo <= hi ? clamp(bodyCx, lo, hi) : o.width / 2;
+  }
+  const lift = Math.max(0, pose.lift) * o.size * 1.5;
+  const rot = -(pose.lean * 45) - pose.rootTilt * (180 / Math.PI);
+  const shadowScale = clamp(1 - Math.max(0, pose.lift) * 1.4, 0.45, 1);
+  const outer = [
+    `<ellipse cx="${n(bodyCx)}" cy="${n(o.groundY)}" rx="${n(o.size * 0.46 * shadowScale)}" ry="${n(o.size * 0.075 * shadowScale)}" fill="#000000" opacity="${n(0.4 * shadowScale)}"/>`,
+    `<ellipse cx="${n(bodyCx)}" cy="${n(o.groundY)}" rx="${n(o.size * 0.62 * shadowScale)}" ry="${n(o.size * 0.1 * shadowScale)}" fill="#000000" opacity="${n(0.14 * shadowScale)}"/>`,
+  ].join("");
+  return `${outer}<g transform="translate(${n(bodyCx)} ${n(o.groundY - lift)}) scale(${facing * o.size} ${o.size})"><g transform="rotate(${n(rot)} 0 -0.32)">${back.join("")}${front.join("")}</g></g>`;
+}
+
 function drawActor(o: ActorFrame): string {
   const actor = o.scene.actors[o.index];
   const cutout = o.characterImages?.[actor?.char ?? -1];
@@ -706,6 +868,10 @@ function drawActor(o: ActorFrame): string {
   const actionEff: AnimAction =
     o.flowDir !== 0 ? "walk" : actor.action === "door" ? (o.atDoor ? "door" : "idle") : actor.action;
   const pose = computePose(actionEff, o.t, clipDuration, o.phase, speaking, spec.role, facing === 1 ? 1 : -1);
+  // Dragons and other monsters replace the rival stick fighter with a real beast.
+  if (spec.monster === "dragon") {
+    return drawDragonActor(o, spec, pose, palette, facing === 1 ? 1 : -1);
+  }
   const edge = style === "stick" ? 0 : 1;
 
   // Stick figures use bright lines; the fight look uses ink-outlined colored stick bodies;
@@ -876,9 +1042,50 @@ function drawActor(o: ActorFrame): string {
     }
   }
 
+  // Shining steel armor for fight-scene fighters: plate, belt, pauldrons, bracers, knee guards and a horned helmet.
+  const armored = style === "fight";
+  const armorElem = spec.element ? ELEMENT_COLORS[spec.element] : null;
+  const plateLight = "#f4f9ff";
+  const plateMid = "#c6d6ea";
+  const plateDark = "#8299b8";
+  const armorTrim = armorElem ? armorElem.bright : spec.accent;
+  const armorGem = armorElem ? armorElem.glow : "#ffffff";
+  const aow = ow * 0.72;
+  const ptStr = (q: Pt[]): string => q.map((v) => `${n(v[0])},${n(v[1])}`).join(" ");
+  if (armored) {
+    // Back shoulder cap and far knee guard sit behind the torso.
+    back.push(`<circle cx="${n(shB[0])}" cy="${n(shB[1] - 0.01)}" r="${n(limbW * 1.5)}" fill="${plateDark}" stroke="${ink}" stroke-width="${n(aow * 1.3)}"/>`);
+    back.push(`<circle cx="${n(legB.k[0])}" cy="${n(legB.k[1])}" r="${n(limbW * 1.15)}" fill="${plateDark}" stroke="${ink}" stroke-width="${n(aow * 1.2)}"/>`);
+    // Chest plate with a lit bevel, raised ridge, glowing gem and a studded belt.
+    const cw = limbW * 1.9;
+    const cTop: Pt = [shoulder[0] - up[0] * 0.075, shoulder[1] - up[1] * 0.075];
+    const cBot: Pt = [up[0] * m.torso * 0.42, up[1] * m.torso * 0.42];
+    const eTL: Pt = [cTop[0] - perp[0] * cw * 1.0, cTop[1] - perp[1] * cw * 1.0];
+    const eTR: Pt = [cTop[0] + perp[0] * cw * 1.0, cTop[1] + perp[1] * cw * 1.0];
+    const eBR: Pt = [cBot[0] + perp[0] * cw * 0.85, cBot[1] + perp[1] * cw * 0.62];
+    const eBL: Pt = [cBot[0] - perp[0] * cw * 0.85, cBot[1] - perp[1] * cw * 0.62];
+    torso.push(`<polygon points="${ptStr([eTL, eTR, eBR, eBL])}" fill="${plateMid}" stroke="${ink}" stroke-width="${n(aow * 1.5)}" stroke-linejoin="round"/>`);
+    torso.push(`<polygon points="${ptStr([eTL, [(eTL[0] + eTR[0]) / 2, (eTL[1] + eTR[1]) / 2], [(eBL[0] + eBR[0]) / 2, (eBL[1] + eBR[1]) / 2], eBL])}" fill="${plateLight}"/>`);
+    const midL: Pt = [(eTL[0] + eBL[0]) / 2, (eTL[1] + eBL[1]) / 2];
+    const midR: Pt = [(eTR[0] + eBR[0]) / 2, (eTR[1] + eBR[1]) / 2];
+    torso.push(line(midL, midR, 0.014, plateDark, 0.85));
+    const gx = (eTL[0] + eTR[0] + eBL[0] + eBR[0]) / 4;
+    const gy = (eTL[1] + eTR[1] + eBL[1] + eBR[1]) / 4;
+    torso.push(`<circle cx="${n(gx)}" cy="${n(gy)}" r="${n(limbW * 0.95)}" fill="${armorTrim}" stroke="${ink}" stroke-width="${n(aow * 1.2)}"/>`);
+    torso.push(`<circle cx="${n(gx)}" cy="${n(gy)}" r="${n(limbW * 0.45)}" fill="${armorGem}"/>`);
+    torso.push(line(eBL, eBR, limbW * 0.62, armorTrim));
+  }
+
   // Near leg, drawn over the torso hem.
   front.push(limbDraw([0, 0], legA.k, limbW, spec.bottom, true));
   front.push(limbDraw(legA.k, legA.a, limbW * 0.86, spec.bottom, true));
+  if (armored) {
+    // Steel greave over the shin and a round knee guard with a glowing rivet.
+    front.push(line(legA.k, legA.a, limbW * 0.9 + aow * 1.3, ink) + line(legA.k, legA.a, limbW * 0.9, plateMid));
+    front.push(`<circle cx="${n(legA.k[0])}" cy="${n(legA.k[1])}" r="${n(limbW * 1.25)}" fill="${plateMid}" stroke="${ink}" stroke-width="${n(aow * 1.3)}"/>`);
+    front.push(`<circle cx="${n(legA.k[0] - limbW * 0.28)}" cy="${n(legA.k[1] - limbW * 0.3)}" r="${n(limbW * 0.5)}" fill="${plateLight}"/>`);
+    front.push(`<circle cx="${n(legA.k[0])}" cy="${n(legA.k[1])}" r="${n(limbW * 0.42)}" fill="${armorTrim}"/>`);
+  }
   if (style === "blocky") {
     front.push(`<g transform="translate(${n(legA.a[0])} ${n(legA.a[1])})"><rect x="${n(-limbW * 0.5)}" y="${n(-0.01)}" width="${n(limbW * 1.5)}" height="${n(m.foot * 0.5)}" rx="${n(limbW * 0.16)}" fill="${spec.accent}" stroke="${ink}" stroke-width="${n(ow)}"/></g>`);
   } else if (style !== "stick") {
@@ -911,6 +1118,20 @@ function drawActor(o: ActorFrame): string {
   const blinkPhase = (o.t * 0.35 + o.phase * 0.7) % 1;
   const blink = blinkPhase > 0.92 ? (blinkPhase - 0.92) / 0.08 : 0;
   headParts.push(faceMarkup(pose.expr, r, spec, style, mouthOpen, speaking, blink));
+  if (armored) {
+    // Horned steel helmet: brow guard, cheek plates, lit shine, a bright crest and a gem.
+    const hr = r * 1.12;
+    headParts.push(`<path d="M ${n(-hr)} ${n(-hr * 0.3)} Q ${n(-hr * 1.04)} ${n(-hr * 1.62)} ${n(0)} ${n(-hr * 1.56)} Q ${n(hr * 1.04)} ${n(-hr * 1.62)} ${n(hr)} ${n(-hr * 0.3)} L ${n(hr * 0.88)} ${n(-hr * 0.02)} L ${n(hr * 0.58)} ${n(-hr * 0.2)} L ${n(-hr * 0.58)} ${n(-hr * 0.2)} L ${n(-hr * 0.88)} ${n(-hr * 0.02)} Z" fill="${plateMid}" stroke="${ink}" stroke-width="${n(aow * 1.6)}" stroke-linejoin="round"/>`);
+    headParts.push(`<path d="M ${n(-hr * 0.7)} ${n(-hr * 0.36)} Q ${n(0)} ${n(-hr * 0.66)} ${n(hr * 0.7)} ${n(-hr * 0.36)} Q ${n(0)} ${n(-hr * 1.2)} ${n(-hr * 0.7)} ${n(-hr * 0.36)} Z" fill="${plateLight}"/>`);
+    // Crest fin on top.
+    headParts.push(`<path d="M ${n(-hr * 0.12)} ${n(-hr * 1.5)} Q ${n(hr * 0.3)} ${n(-hr * 2.15)} ${n(hr * 0.98)} ${n(-hr * 1.8)} Q ${n(hr * 0.45)} ${n(-hr * 1.6)} ${n(hr * 0.34)} ${n(-hr * 1.36)} Z" fill="${armorTrim}" stroke="${ink}" stroke-width="${n(aow * 1.4)}" stroke-linejoin="round"/>`);
+    // Two curved horns at the sides.
+    headParts.push(`<path d="M ${n(-hr * 0.82)} ${n(-hr * 0.9)} Q ${n(-hr * 1.68)} ${n(-hr * 1.42)} ${n(-hr * 1.2)} ${n(-hr * 2.05)} Q ${n(-hr * 1.02)} ${n(-hr * 1.48)} ${n(-hr * 0.55)} ${n(-hr * 1.16)} Z" fill="${plateLight}" stroke="${ink}" stroke-width="${n(aow * 1.4)}" stroke-linejoin="round"/>`);
+    headParts.push(`<path d="M ${n(hr * 0.82)} ${n(-hr * 0.9)} Q ${n(hr * 1.68)} ${n(-hr * 1.42)} ${n(hr * 1.2)} ${n(-hr * 2.05)} Q ${n(hr * 1.02)} ${n(-hr * 1.48)} ${n(hr * 0.55)} ${n(-hr * 1.16)} Z" fill="${plateLight}" stroke="${ink}" stroke-width="${n(aow * 1.4)}" stroke-linejoin="round"/>`);
+    // Brow gem.
+    headParts.push(`<circle cx="0" cy="${n(-hr * 0.62)}" r="${n(hr * 0.22)}" fill="${armorTrim}" stroke="${ink}" stroke-width="${n(aow * 1.2)}"/>`);
+    headParts.push(`<circle cx="${n(-hr * 0.05)}" cy="${n(-hr * 0.69)}" r="${n(hr * 0.09)}" fill="${armorGem}"/>`);
+  }
   if (style !== "stick" && style !== "fight") {
     // Soft cel shading on the jaw and under the fringe gives the face more depth.
     headParts.push(`<path d="M ${n(-0.62 * r)} ${n(0.58 * r)} Q ${n(0)} ${n(0.9 * r)} ${n(0.6 * r)} ${n(0.54 * r)}" fill="none" stroke="${ink}" stroke-opacity=".12" stroke-width="${n(0.11 * r)}" stroke-linecap="round"/>`);
@@ -1226,12 +1447,34 @@ function drawActor(o: ActorFrame): string {
   // Near arm and hand.
   front.push(limbDraw(shA, armA.e, limbW, style === "blocky" ? spec.top : spec.top, true));
   front.push(limbDraw(armA.e, armA.h, limbW * 0.86, style === "stick" ? stickLine : spec.skin, true));
+  if (armored) {
+    // Steel bracer over the forearm with a glowing rivet.
+    const br0: Pt = [lerp(armA.e[0], armA.h[0], 0.18), lerp(armA.e[1], armA.h[1], 0.18)];
+    front.push(line(br0, armA.h, limbW * 1.1 + aow * 1.3, ink) + line(br0, armA.h, limbW * 1.1, plateMid));
+    const brMid: Pt = [lerp(br0[0], armA.h[0], 0.5), lerp(br0[1], armA.h[1], 0.5)];
+    front.push(`<circle cx="${n(brMid[0])}" cy="${n(brMid[1])}" r="${n(limbW * 0.45)}" fill="${armorTrim}" stroke="${ink}" stroke-width="${n(aow)}"/>`);
+  }
   if (style === "fight") {
     front.push(`<circle cx="${n(armA.h[0])}" cy="${n(armA.h[1])}" r="${n(limbW * 1.0)}" fill="${spec.accent}" stroke="${ink}" stroke-width="${n(ow * 1.3)}"/>`);
+    if (armored) front.push(`<circle cx="${n(armA.h[0])}" cy="${n(armA.h[1])}" r="${n(limbW * 0.44)}" fill="${armorGem}"/>`);
   } else if (style !== "stick") {
     front.push(`<circle cx="${n(armA.h[0])}" cy="${n(armA.h[1])}" r="${n(limbW * 0.5)}" fill="${spec.skin}" stroke="${ink}" stroke-width="${n(ow)}"/>`);
     // Cuff accent at the wrist.
     front.push(line([lerp(armA.e[0], armA.h[0], 0.86), lerp(armA.e[1], armA.h[1], 0.86)], [lerp(armA.e[0], armA.h[0], 0.94), lerp(armA.e[1], armA.h[1], 0.94)], limbW * 0.92, spec.accent));
+  }
+
+  // Big rounded steel pauldron with a spike and glowing gem covers the near shoulder.
+  if (armored) {
+    const pc: Pt = [shA[0] - up[0] * 0.015, shA[1] - up[1] * 0.015];
+    const pr = limbW * 1.9;
+    front.push(`<circle cx="${n(pc[0])}" cy="${n(pc[1])}" r="${n(pr)}" fill="${plateMid}" stroke="${ink}" stroke-width="${n(aow * 1.5)}"/>`);
+    front.push(`<circle cx="${n(pc[0] - pr * 0.26)}" cy="${n(pc[1] - pr * 0.28)}" r="${n(pr * 0.54)}" fill="${plateLight}"/>`);
+    front.push(`<circle cx="${n(pc[0])}" cy="${n(pc[1])}" r="${n(pr * 0.46)}" fill="${armorTrim}" stroke="${ink}" stroke-width="${n(aow * 1.1)}"/>`);
+    front.push(`<circle cx="${n(pc[0] - pr * 0.12)}" cy="${n(pc[1] - pr * 0.14)}" r="${n(pr * 0.18)}" fill="${armorGem}"/>`);
+    const spTip: Pt = [pc[0] + up[0] * pr * 2.15 + perp[0] * pr * 0.2, pc[1] + up[1] * pr * 2.15 + perp[1] * pr * 0.2];
+    const spL: Pt = [pc[0] - perp[0] * pr * 0.55 + up[0] * pr * 0.6, pc[1] - perp[1] * pr * 0.55 + up[1] * pr * 0.6];
+    const spR: Pt = [pc[0] + perp[0] * pr * 0.55 + up[0] * pr * 0.6, pc[1] + perp[1] * pr * 0.55 + up[1] * pr * 0.6];
+    front.push(`<polygon points="${ptStr([spL, spTip, spR])}" fill="${armorTrim}" stroke="${ink}" stroke-width="${n(aow * 1.3)}" stroke-linejoin="round"/>`);
   }
 
   // Aura, slash, shield and dust effects (in body space so they follow the owner).
