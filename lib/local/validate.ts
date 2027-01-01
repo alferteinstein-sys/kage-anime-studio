@@ -23,7 +23,7 @@ import type {
 } from "../types";
 
 /** Fantasy weapons and elements a stick fighter can carry. */
-const WEAPON_KEYS: WeaponKind[] = ["sword", "blade", "staff", "hammer"];
+const WEAPON_KEYS: WeaponKind[] = ["sword", "blade", "staff", "hammer", "axe", "spear", "scythe"];
 const ELEMENT_KEYS: ElementKey[] = ["fire", "ice", "lightning", "wind", "earth"];
 
 export const SHOT_KEYS: ShotKey[] = [
