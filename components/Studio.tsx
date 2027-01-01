@@ -328,6 +328,7 @@ export default function Studio() {
   const [aspect, setAspect] = useState<Aspect>("16:9");
   const [quality, setQuality] = useState<Quality>("standard");
   const [styleChoice, setStyleChoice] = useState<"auto" | "fight" | "kids">("auto");
+  const [talk, setTalk] = useState(true);
   const [reference, setReference] = useState<ReferenceState>(INITIAL_REFERENCE);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
@@ -798,7 +799,13 @@ export default function Studio() {
     }
     if (runIdRef.current !== runId) return;
 
-    const jobPlan = activePlan;
+    // Silent mode: drop every spoken line so no voices are made and mouths stay shut.
+    const jobPlan = talk
+      ? activePlan
+      : {
+          ...activePlan,
+          scenes: activePlan.scenes.map((scene) => ({ ...scene, dialogue: "", lines: [] })),
+        };
     // Show the storyboard right away; the first poll replaces it with the server's real state.
     const queuedView: SceneState[] = jobPlan.scenes.map((scene) => ({
       ...scene,
@@ -1589,6 +1596,34 @@ export default function Studio() {
                       </span>
                     </button>
                   ))}
+                </div>
+              </div>
+
+              <div className="field-block">
+                <span className="field-label">Character voices</span>
+                <div className="segmented" role="group" aria-label="Character voices">
+                  <button
+                    type="button"
+                    className={`seg-btn ${talk ? "active" : ""}`}
+                    onClick={() => setTalk(true)}
+                    aria-pressed={talk}
+                  >
+                    <span>
+                      <strong>Talk</strong>
+                      <small>Voices on</small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`seg-btn ${!talk ? "active" : ""}`}
+                    onClick={() => setTalk(false)}
+                    aria-pressed={!talk}
+                  >
+                    <span>
+                      <strong>Silent</strong>
+                      <small>Music only</small>
+                    </span>
+                  </button>
                 </div>
               </div>
 

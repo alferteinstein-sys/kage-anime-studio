@@ -1005,6 +1005,99 @@ function drawActor(o: ActorFrame): string {
       front.push(`<polygon points="${poly(corners)}" fill="${elemPal.main}" stroke="${ink}" stroke-width="${n(ow * 1.8)}" stroke-linejoin="round"/>`);
       front.push(`<polygon points="${poly(corners.map((q): Pt => [(q[0] + headC[0]) / 2, (q[1] + headC[1]) / 2]))}" fill="${elemPal.bright}" opacity=".8"/>`);
       tipSparkle(weaponTip);
+    } else if (spec.weapon === "axe") {
+      const shaftTop = P(0, 0.39);
+      const shaftBot = P(0, -0.13);
+      weaponTip = P(0.28, 0.28);
+      // Wooden haft with ink outline, wrapped grip and a glowing butt cap.
+      front.push(line(shaftBot, shaftTop, 0.05 + ow * 1.7, ink));
+      front.push(line(shaftBot, shaftTop, 0.034, "#8a5a32"));
+      for (let i = 0; i < 3; i += 1) {
+        front.push(line(P(-0.026, -0.04 + i * 0.05), P(0.026, -0.04 + i * 0.05), 0.022, "#5c3b26"));
+      }
+      front.push(`<circle cx="${n(shaftBot[0])}" cy="${n(shaftBot[1])}" r="${n(0.038)}" fill="${elemPal.main}" stroke="${ink}" stroke-width="${n(ow)}"/>`);
+      front.push(`<circle cx="${n(shaftBot[0])}" cy="${n(shaftBot[1])}" r="${n(0.016)}" fill="${elemPal.glow}"/>`);
+      // Double-headed battle axe: two mirrored blades on the haft, each with an ink outline,
+      // element fill, bright curved cutting edge and white-hot core.
+      for (const side of [-1, 1]) {
+        const axeHead: Pt[] = [P(side * 0.02, 0.37), P(side * 0.1, 0.43), P(side * 0.21, 0.44), P(side * 0.27, 0.35), P(side * 0.29, 0.28), P(side * 0.24, 0.17), P(side * 0.13, 0.12), P(side * 0.02, 0.2), P(side * 0.06, 0.285)];
+        front.push(`<polygon points="${poly(axeHead)}" fill="${elemPal.main}" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`);
+        const axeEdge: Pt[] = [P(side * 0.16, 0.425), P(side * 0.215, 0.425), P(side * 0.26, 0.35), P(side * 0.275, 0.28), P(side * 0.23, 0.185), P(side * 0.16, 0.145), P(side * 0.2, 0.24), P(side * 0.195, 0.34)];
+        front.push(`<polygon points="${poly(axeEdge)}" fill="${elemPal.bright}"/>`);
+        const axeCore: Pt[] = [P(side * 0.22, 0.405), P(side * 0.25, 0.345), P(side * 0.26, 0.285), P(side * 0.225, 0.2), P(side * 0.235, 0.29)];
+        front.push(`<polygon points="${poly(axeCore)}" fill="${elemPal.glow}" opacity=".95"/>`);
+      }
+      // Twin collars holding the head on the haft, a top spike and a gem in the middle.
+      front.push(line(P(-0.055, 0.23), P(0.055, 0.23), 0.042 + ow * 1.4, ink));
+      front.push(line(P(-0.055, 0.23), P(0.055, 0.23), 0.028, elemPal.bright));
+      front.push(line(P(-0.055, 0.32), P(0.055, 0.32), 0.032 + ow * 1.2, ink));
+      front.push(line(P(-0.055, 0.32), P(0.055, 0.32), 0.02, elemPal.main));
+      front.push(`<polygon points="${poly([P(-0.045, 0.4), P(0, 0.52), P(0.045, 0.4)])}" fill="${elemPal.bright}" stroke="${ink}" stroke-width="${n(ow * 1.7)}" stroke-linejoin="round"/>`);
+      const gem = P(0, 0.275);
+      front.push(`<circle cx="${n(gem[0])}" cy="${n(gem[1])}" r="${n(0.036)}" fill="${elemPal.glow}" stroke="${ink}" stroke-width="${n(ow)}"/>`);
+      tipSparkle(weaponTip);
+    } else if (spec.weapon === "spear") {
+      const tail = P(0, -0.26);
+      const neck = P(0, 0.2);
+      const tip = P(0, 0.5);
+      weaponTip = tip;
+      // Long wooden shaft with ink outline, wrapped grip and a glowing butt cap.
+      front.push(line(tail, neck, 0.05 + ow * 1.7, ink));
+      front.push(line(tail, neck, 0.034, "#8a5a32"));
+      for (let i = 0; i < 3; i += 1) {
+        front.push(line(P(-0.026, -0.07 + i * 0.05), P(0.026, -0.07 + i * 0.05), 0.022, "#5c3b26"));
+      }
+      front.push(`<circle cx="${n(tail[0])}" cy="${n(tail[1])}" r="${n(0.038)}" fill="${elemPal.main}" stroke="${ink}" stroke-width="${n(ow)}"/>`);
+      front.push(`<circle cx="${n(tail[0])}" cy="${n(tail[1])}" r="${n(0.016)}" fill="${elemPal.glow}"/>`);
+      // Fluttering ribbon tassel under the head.
+      for (const side of [-1, 1]) {
+        const sway = 0.025 * Math.sin(o.t * 8 + o.phase + side);
+        const r0 = P(side * 0.01, 0.19);
+        const r1 = P(side * 0.06, 0.13);
+        const r2 = P(side * (0.035 + sway), 0.05);
+        front.push(`<path d="M ${n(r0[0])} ${n(r0[1])} Q ${n(r1[0])} ${n(r1[1])} ${n(r2[0])} ${n(r2[1])}" fill="none" stroke="${ink}" stroke-width=".034" stroke-linecap="round"/>`);
+        front.push(`<path d="M ${n(r0[0])} ${n(r0[1])} Q ${n(r1[0])} ${n(r1[1])} ${n(r2[0])} ${n(r2[1])}" fill="none" stroke="${elemPal.main}" stroke-width=".02" stroke-linecap="round"/>`);
+      }
+      // Collar ring below the blade.
+      front.push(line(P(-0.045, 0.2), P(0.045, 0.2), 0.042 + ow * 1.4, ink));
+      front.push(line(P(-0.045, 0.2), P(0.045, 0.2), 0.026, elemPal.bright));
+      // Steel leaf blade with ink outline, element fill, bright bevel and white-hot core.
+      const sb = 0.045;
+      const spearBlade: Pt[] = [P(-sb * 0.5, 0.2), P(-sb, 0.3), P(-sb * 0.55, 0.41), tip, P(sb * 0.55, 0.41), P(sb, 0.3), P(sb * 0.5, 0.2)];
+      front.push(`<polygon points="${poly(spearBlade)}" fill="${elemPal.main}" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`);
+      front.push(`<polygon points="${poly([P(0, 0.22), P(sb * 0.5, 0.3), P(0, 0.44), P(-sb * 0.5, 0.3)])}" fill="${elemPal.bright}"/>`);
+      front.push(`<polygon points="${poly([P(0, 0.25), P(sb * 0.22, 0.31), P(0, 0.41), P(-sb * 0.22, 0.31)])}" fill="${elemPal.glow}" opacity=".95"/>`);
+      for (let i = 0; i < 3; i += 1) {
+        const k = 0.25 + i * 0.045;
+        front.push(line(P(-sb * 0.4, k), P(sb * 0.4, k), 0.011, elemPal.main, 0.85));
+      }
+      tipSparkle(tip);
+    } else if (spec.weapon === "scythe") {
+      const tail = P(0, -0.22);
+      const top = P(0, 0.37);
+      weaponTip = P(0.36, 0.21);
+      // Dark crooked wooden shaft with ink outline and wrapped grip.
+      front.push(line(tail, top, 0.05 + ow * 1.7, ink));
+      front.push(line(tail, top, 0.034, "#6b3f2a"));
+      for (let i = 0; i < 3; i += 1) {
+        front.push(line(P(-0.026, -0.12 + i * 0.05), P(0.026, -0.12 + i * 0.05), 0.022, "#3f2a1c"));
+      }
+      front.push(`<circle cx="${n(tail[0])}" cy="${n(tail[1])}" r="${n(0.038)}" fill="${elemPal.main}" stroke="${ink}" stroke-width="${n(ow)}"/>`);
+      front.push(`<circle cx="${n(tail[0])}" cy="${n(tail[1])}" r="${n(0.016)}" fill="${elemPal.glow}"/>`);
+      // Collar at the top of the shaft.
+      front.push(line(P(-0.05, 0.34), P(0.05, 0.34), 0.042 + ow * 1.4, ink));
+      front.push(line(P(-0.05, 0.34), P(0.05, 0.34), 0.026, elemPal.bright));
+      // Long curved reaper blade: ink outline, element fill, bright bevel and glowing edge.
+      const scytheBlade: Pt[] = [P(0, 0.4), P(0.1, 0.44), P(0.23, 0.41), P(0.33, 0.32), P(0.39, 0.17), P(0.3, 0.23), P(0.2, 0.31), P(0.08, 0.34), P(0, 0.32)];
+      front.push(`<polygon points="${poly(scytheBlade)}" fill="${elemPal.main}" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`);
+      const scytheInset: Pt[] = [P(0.03, 0.37), P(0.11, 0.4), P(0.21, 0.37), P(0.29, 0.3), P(0.33, 0.22), P(0.26, 0.27), P(0.17, 0.33), P(0.07, 0.35)];
+      front.push(`<polygon points="${poly(scytheInset)}" fill="${elemPal.bright}"/>`);
+      const scytheCore: Pt[] = [P(0.07, 0.365), P(0.13, 0.38), P(0.2, 0.35), P(0.26, 0.3), P(0.28, 0.27), P(0.2, 0.33), P(0.12, 0.355)];
+      front.push(`<polygon points="${poly(scytheCore)}" fill="${elemPal.glow}" opacity=".95"/>`);
+      // Gem in the collar.
+      const sgem = P(0, 0.36);
+      front.push(`<circle cx="${n(sgem[0])}" cy="${n(sgem[1])}" r="${n(0.03)}" fill="${elemPal.glow}" stroke="${ink}" stroke-width="${n(ow)}"/>`);
+      tipSparkle(weaponTip);
     } else {
       // Sword or blade: a bold cartoon blade, a little shorter than the arm reach.
       const len = spec.weapon === "blade" ? 0.31 : 0.3;
@@ -1013,16 +1106,35 @@ function drawActor(o: ActorFrame): string {
       const bw = 0.052;
       // Soft element halo behind the blade.
       front.push(line(P(0, 0.03), P(0, len), 0.15, elemPal.main, 0.2 * glow));
-      // Grip and cross guard sit in the hand.
+      // Pommel: glowing gem set in an ink-outlined knob.
+      const pommel = P(0, -0.078);
+      front.push(`<circle cx="${n(pommel[0])}" cy="${n(pommel[1])}" r="${n(0.046)}" fill="${elemPal.main}" stroke="${ink}" stroke-width="${n(ow * 1.6)}"/>`);
+      front.push(`<circle cx="${n(pommel[0])}" cy="${n(pommel[1])}" r="${n(0.022)}" fill="${elemPal.glow}"/>`);
+      // Leather-wrapped grip with two wrap bands.
       front.push(line(P(0, -0.06), P(0, 0.035), 0.05 + ow * 1.5, ink));
       front.push(line(P(0, -0.06), P(0, 0.035), 0.034, "#5c3b26"));
-      front.push(line(P(-0.085, 0.04), P(0.085, 0.04), 0.05 + ow * 1.5, ink));
-      front.push(line(P(-0.085, 0.04), P(0.085, 0.04), 0.034, elemPal.main));
-      // Leaf-shaped blade: ink outline, element fill, bright edge and white-hot core.
+      front.push(line(P(-0.02, -0.036), P(0.02, -0.022), 0.012, "#8a5a32"));
+      front.push(line(P(-0.02, -0.008), P(0.02, 0.006), 0.012, "#8a5a32"));
+      front.push(line(P(-0.02, 0.02), P(0.02, 0.034), 0.012, "#8a5a32"));
+      // Cross guard with ink outline, element fill, round quillon tips and a centre gem.
+      front.push(line(P(-0.095, 0.04), P(0.095, 0.04), 0.05 + ow * 1.5, ink));
+      front.push(line(P(-0.095, 0.04), P(0.095, 0.04), 0.034, elemPal.main));
+      front.push(line(P(-0.085, 0.04), P(0.085, 0.04), 0.011, elemPal.bright, 0.9));
+      for (const side of [-1, 1]) {
+        const quillon = P(side * 0.1, 0.045);
+        front.push(`<circle cx="${n(quillon[0])}" cy="${n(quillon[1])}" r="${n(0.03)}" fill="${elemPal.bright}" stroke="${ink}" stroke-width="${n(ow * 1.4)}"/>`);
+      }
+      const guardGem = P(0, 0.045);
+      front.push(`<circle cx="${n(guardGem[0])}" cy="${n(guardGem[1])}" r="${n(0.026)}" fill="${elemPal.glow}" stroke="${ink}" stroke-width="${n(ow)}"/>`);
+      // Leaf-shaped blade: ink outline, element fill, bright edges, fuller groove and white-hot core.
       const outline: Pt[] = [P(-bw * 0.62, 0.055), P(-bw, len * 0.22), P(-bw * 0.82, len * 0.7), tip, P(bw * 0.82, len * 0.7), P(bw, len * 0.22), P(bw * 0.62, 0.055)];
       front.push(`<polygon points="${poly(outline)}" fill="${elemPal.main}" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`);
       front.push(`<polygon points="${poly([P(0, 0.075), P(bw * 0.52, len * 0.26), P(0, len * 0.93), P(-bw * 0.52, len * 0.26)])}" fill="${elemPal.bright}"/>`);
       front.push(`<polygon points="${poly([P(0, 0.11), P(bw * 0.24, len * 0.3), P(0, len * 0.84), P(-bw * 0.12, len * 0.32)])}" fill="${elemPal.glow}" opacity=".95"/>`);
+      // Fuller groove down the centre and a bright shine line along the cutting edge.
+      front.push(line(P(0, 0.085), P(0, len * 0.74), 0.014, elemPal.main, 0.8));
+      front.push(line(P(bw * 0.66, len * 0.18), P(bw * 0.56, len * 0.64), 0.01, "#ffffff", 0.75));
+      front.push(line(P(-bw * 0.66, len * 0.18), P(-bw * 0.56, len * 0.64), 0.01, "#ffffff", 0.55));
       if (spec.element === "fire") {
         // Flame tongues licking off both edges of the blade.
         for (let i = 0; i < 4; i += 1) {

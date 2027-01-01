@@ -290,7 +290,7 @@ function weatherText(weather: WeatherKey, amount: number): string {
 function pickStyle(idea: string): AnimStyle {
   if (/\b(roblox|blocky|blocks|noob|obby|voxel)\b/i.test(idea)) return "blocky";
   if (/\b(stick ?man|stick ?men|stick ?figure|stick ?figures|stickman)\b/i.test(idea)) return "fight";
-  if (/\b(fight|fights|fighting|battle|battles|duel|duels|versus|vs|box|boxes|boxing|punch|punches|punching|kick|kicks|kung ?fu|karate|brawl|clash|clashes|showdown|sparring|sword|swords|swordfight|weapon|weapons|blade|blades|saber|sabers|katana|katanas|fighters?|warriors?)\b/i.test(idea)) return "fight";
+  if (/\b(fight|fights|fighting|battle|battles|duel|duels|versus|vs|box|boxes|boxing|punch|punches|punching|kick|kicks|kung ?fu|karate|brawl|clash|clashes|showdown|sparring|sword|swords|swordfight|weapon|weapons|blade|blades|saber|sabers|katana|katanas|axe|axes|spear|spears|scythe|scythes|fighters?|warriors?)\b/i.test(idea)) return "fight";
   if (/\b(kids?|child|children|cartoon|chibi|kawaii|cute|funny|silly|comedy|puppy|kitten|fairy ?tale|preschool)\b/i.test(idea)) return "kids";
   return "anime";
 }
@@ -301,7 +301,7 @@ export function isBrightStyle(style: AnimStyle | undefined): boolean {
 }
 
 function pickGenre(idea: string): GenreKey {
-  if (/\b(fight|fights|fighting|battle|battles|duel|duels|versus|vs|combat|punch|punching|kick|kicks|sword|swords|swordfight|weapon|weapons|blade|blades|saber|katana|ninja|samurai|kung|box|boxes|boxing|clash|clashes|war|brawl|beat|enemy|monster|boss|fighters?|warriors?)\b/i.test(idea)) {
+  if (/\b(fight|fights|fighting|battle|battles|duel|duels|versus|vs|combat|punch|punching|kick|kicks|sword|swords|swordfight|weapon|weapons|blade|blades|saber|katana|ninja|samurai|kung|box|boxes|boxing|clash|clashes|war|brawl|beat|enemy|monster|boss|axe|axes|spear|spears|scythe|scythes|fighters?|warriors?)\b/i.test(idea)) {
     return "fight";
   }
   if (/\b(comedy|funny|silly|prank|joke|chaos|dance|party|meme|goofy|laugh|hilarious|festival)\b/i.test(idea)) {
@@ -572,9 +572,12 @@ function fighterGear(idea: string): Array<{ element: ElementKey; weapon: WeaponK
   for (const cue of ELEMENT_CUES) if (cue.re.test(idea) && !elements.includes(cue.key)) elements.push(cue.key);
   const weaponCues: Array<{ key: WeaponKind; re: RegExp }> = [
     { key: "sword", re: /\b(sword|swords|saber|sabers|katana|katanas|rapier|excalibur)\b/i },
-    { key: "blade", re: /\b(blade|blades|dagger|daggers|scimitar)\b/i },
-    { key: "staff", re: /\b(staff|staffs|staves|spear|spears|wand|wands|rod|rods|scepter)\b/i },
-    { key: "hammer", re: /\b(hammer|hammers|mace|maces|axe|axes|maul)\b/i },
+    { key: "blade", re: /\b(blade|blades|dagger|daggers|knife|knives|scimitar)\b/i },
+    { key: "staff", re: /\b(staff|staffs|staves|wand|wands|rod|rods|scepter)\b/i },
+    { key: "hammer", re: /\b(hammer|hammers|mace|maces|maul|mauls|club|clubs)\b/i },
+    { key: "axe", re: /\b(axe|axes|ax|hatchet|hatchets|tomahawk|battleaxe|battle-axe)\b/i },
+    { key: "spear", re: /\b(spear|spears|lance|lances|pike|pikes|trident|tridents|javelin|javelins|halberd|halberds)\b/i },
+    { key: "scythe", re: /\b(scythe|scythes|sickle|sickles|reaper|reapers)\b/i },
   ];
   const weapons: WeaponKind[] = [];
   for (const w of weaponCues) if (w.re.test(idea) && !weapons.includes(w.key)) weapons.push(w.key);
