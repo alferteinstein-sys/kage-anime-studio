@@ -1,7 +1,7 @@
-import type { CharacterSpec, DialogueLine, PaletteKey } from "../types";
+import type { CharacterSpec, CharacterVoice, DialogueLine, PaletteKey } from "../types";
 import { makeRng } from "./random";
 import { buildScore } from "./score";
-import { decodeWav, resampleLinear, synthesizeSpeech } from "./speech";
+import { decodeWav, resampleLinear, synthesizeKokoroBatch, synthesizeSpeech, type KokoroLine } from "./speech";
 
 const SAMPLE_RATE = 44100;
 
@@ -155,60 +155,110 @@ export async function buildFilmAudio(input: FilmAudioInput): Promise<Buffer> {
   const rng = makeRng(8801 + input.scenes.length * 131);
   let spokenLines = 0;
 
+  // Collect every spoken line of the film first, so the neural voices can be
+  // made in one child process instead of a new process for each line.
+  interface PendingLine {
+    start: number;
+    target: number;
+    text: string;
+    speakerVoice: CharacterVoice;
+    level: number;
+  }
+  const pending: PendingLine[] = [];
   for (const scene of input.scenes) {
     for (const line of scene.lines ?? []) {
       const speaker = input.cast[line.char] ?? input.cast[0];
       if (!speaker) continue;
       const text = line.text.trim();
       if (!text) continue;
-      const target = Math.max(0.5, line.end - line.start);
       const speakerVoice = speaker.voice ?? { variant: "en-us+m3", pitch: 44, speed: 158 };
-      let speed = speakerVoice.speed;
-      let samples: Float32Array = new Float32Array(0);
-      let synthesized = false;
-      for (let attempt = 0; attempt < 2 && !synthesized; attempt += 1) {
-        try {
-          // First pass at the character's natural speed; then fit the timed window by re-speaking.
-          const first = decodeWav(await synthesizeSpeech(text, { ...speakerVoice, speed }));
-          const firstDur = first.samples.length / (first.sampleRate || SAMPLE_RATE);
-          const fittedSpeed = clamp(Math.round(speed * (firstDur / target)), 100, 280);
-          if (Math.abs(fittedSpeed - speed) > 5) {
-            speed = fittedSpeed;
-            const second = decodeWav(await synthesizeSpeech(text, { ...speakerVoice, speed }));
-            const secondDur = second.samples.length / (second.sampleRate || SAMPLE_RATE);
-            const firstErr = Math.abs(firstDur - target);
-            const secondErr = Math.abs(secondDur - target);
-            const chosen = secondErr <= firstErr ? second : first;
-            samples = resampleLinear(chosen.samples, chosen.sampleRate || SAMPLE_RATE, SAMPLE_RATE);
-          } else {
-            samples = resampleLinear(first.samples, first.sampleRate || SAMPLE_RATE, SAMPLE_RATE);
-          }
-          synthesized = samples.length > 0;
-        } catch (error) {
-          console.error("[kage] speech synthesis failed for line", line.char, error);
-          if (attempt === 1) continue;
-        }
-      }
-      if (!synthesized || !samples || samples.length === 0) continue;
-      // Never let one spoken line run past its timed window; that is what causes overlapping dialogue.
-      const maxSamples = Math.max(1, Math.floor(target * SAMPLE_RATE));
-      if (samples.length > maxSamples) {
-        samples = samples.slice(0, maxSamples);
-        const fade = Math.min(Math.floor(0.015 * SAMPLE_RATE), Math.floor(samples.length / 4));
-        for (let i = 0; i < fade; i += 1) {
-          samples[samples.length - 1 - i] *= i / Math.max(1, fade);
-        }
-      }
-      const fade = Math.min(Math.floor(0.012 * SAMPLE_RATE), Math.floor(samples.length / 4));
-      const shaped = new Float32Array(samples);
-      for (let i = 0; i < fade; i += 1) {
-        shaped[i] *= i / Math.max(1, fade);
-        shaped[samples.length - 1 - i] *= i / Math.max(1, fade);
-      }
       const level = speaker.role === "rival" ? 1.15 : speaker.role === "mentor" ? 1.2 : 1.15;
-      addAt(voice, scene.start + line.start, shaped, level);
-      spokenLines += 1;
+      pending.push({
+        start: scene.start + line.start,
+        target: Math.max(0.5, line.end - line.start),
+        text,
+        speakerVoice,
+        level,
+      });
     }
+  }
+
+  // First pass: every Kokoro line at the character's own speed, in one process.
+  const firstPass: KokoroLine[] = pending.map((line, index) => ({
+    id: `a${index}`,
+    text: line.text,
+    voice: line.speakerVoice.variant,
+    speed: Math.min(1.35, Math.max(0.8, line.speakerVoice.speed / 160)),
+  }));
+  const firstVoices = await synthesizeKokoroBatch(firstPass);
+
+  // Second pass: only the lines that must be faster or slower to fit their window.
+  const retimed: KokoroLine[] = [];
+  const retimedSpeeds = new Map<number, string>();
+  pending.forEach((line, index) => {
+    const firstWav = firstVoices.get(`a${index}`);
+    if (!firstWav) return;
+    const decoded = decodeWav(firstWav);
+    const duration = decoded.samples.length / (decoded.sampleRate || SAMPLE_RATE);
+    const fitted = clamp(Math.round(line.speakerVoice.speed * (duration / line.target)), 100, 280);
+    if (Math.abs(fitted - line.speakerVoice.speed) > 5) {
+      const id = `b${index}`;
+      retimed.push({
+        id,
+        text: line.text,
+        voice: line.speakerVoice.variant,
+        speed: Math.min(1.35, Math.max(0.8, fitted / 160)),
+      });
+      retimedSpeeds.set(index, id);
+    }
+  });
+  const secondVoices = await synthesizeKokoroBatch(retimed);
+
+  for (let index = 0; index < pending.length; index += 1) {
+    const line = pending[index];
+    let samples: Float32Array | null = null;
+    const firstWav = firstVoices.get(`a${index}`);
+    if (firstWav) {
+      const firstDecoded = decodeWav(firstWav);
+      const firstDur = firstDecoded.samples.length / (firstDecoded.sampleRate || SAMPLE_RATE);
+      let chosen = firstDecoded;
+      const retimedId = retimedSpeeds.get(index);
+      const secondWav = retimedId ? secondVoices.get(retimedId) : undefined;
+      if (secondWav) {
+        const secondDecoded = decodeWav(secondWav);
+        const secondDur = secondDecoded.samples.length / (secondDecoded.sampleRate || SAMPLE_RATE);
+        if (Math.abs(secondDur - line.target) <= Math.abs(firstDur - line.target)) chosen = secondDecoded;
+      }
+      const resampled = resampleLinear(chosen.samples, chosen.sampleRate || SAMPLE_RATE, SAMPLE_RATE);
+      samples = resampled.length > 0 ? resampled : null;
+    } else {
+      // Not a Kokoro voice, or it could not speak: use Piper or eSpeak.
+      try {
+        const decoded = decodeWav(await synthesizeSpeech(line.text, { ...line.speakerVoice }));
+        const resampled = resampleLinear(decoded.samples, decoded.sampleRate || SAMPLE_RATE, SAMPLE_RATE);
+        samples = resampled.length > 0 ? resampled : null;
+      } catch (error) {
+        console.error("[kage] speech synthesis failed for a line", error);
+      }
+    }
+    if (!samples || samples.length === 0) continue;
+    // Never let one spoken line run past its timed window; that is what causes overlapping dialogue.
+    const maxSamples = Math.max(1, Math.floor(line.target * SAMPLE_RATE));
+    if (samples.length > maxSamples) {
+      samples = samples.slice(0, maxSamples);
+      const fadeOutTail = Math.min(Math.floor(0.015 * SAMPLE_RATE), Math.floor(samples.length / 4));
+      for (let i = 0; i < fadeOutTail; i += 1) {
+        samples[samples.length - 1 - i] *= i / Math.max(1, fadeOutTail);
+      }
+    }
+    const fade = Math.min(Math.floor(0.012 * SAMPLE_RATE), Math.floor(samples.length / 4));
+    const shaped = new Float32Array(samples);
+    for (let i = 0; i < fade; i += 1) {
+      shaped[i] *= i / Math.max(1, fade);
+      shaped[samples.length - 1 - i] *= i / Math.max(1, fade);
+    }
+    addAt(voice, line.start, shaped, line.level);
+    spokenLines += 1;
   }
 
   addSceneEffects(sfx, input.scenes, rng);

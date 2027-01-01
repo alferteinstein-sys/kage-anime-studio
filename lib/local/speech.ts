@@ -27,20 +27,37 @@ function kokoroScriptPath(): string {
   return path.join(process.cwd(), "scripts", "kokoro-say.mjs");
 }
 
-async function synthesizeKokoroInChild(text: string, variant: string, speed: number): Promise<Buffer | null> {
+export interface KokoroLine {
+  id: string;
+  text: string;
+  voice: string;
+  speed: number;
+}
+
+/**
+ * Speaks every line of a film in one child process: the model loads once, one
+ * WAV file is written per line, then the process exits and gives its memory
+ * back to the system. Lines that failed are simply missing from the result, so
+ * the caller can fall back to another engine for them.
+ */
+export async function synthesizeKokoroBatch(lines: KokoroLine[]): Promise<Map<string, Buffer>> {
+  const done = new Map<string, Buffer>();
+  const wanted = lines.filter((line) => line.text && line.id && isKokoroVoice(line.voice));
+  if (wanted.length === 0) return done;
   const script = kokoroScriptPath();
-  if (!existsSync(script)) return null;
+  if (!existsSync(script)) return done;
   const dir = mkdtempSync(path.join(tmpdir(), "kage-kokoro-"));
-  const outPath = path.join(dir, "line.wav");
-  const payload = JSON.stringify({ text, voice: variant, speed, out: outPath });
+  const jobPath = path.join(dir, "job.json");
+  writeFileSync(jobPath, JSON.stringify({ dir, lines: wanted }), "utf8");
   try {
     await new Promise<void>((resolve, reject) => {
-      const child = spawn(process.execPath, [script, payload], { stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn(process.execPath, [script, jobPath], { stdio: ["ignore", "pipe", "pipe"] });
       let stderr = "";
+      // A whole film of lines may need several minutes on a slow free server.
       const timer = setTimeout(() => {
         child.kill("SIGKILL");
-        reject(new Error("The Kokoro voice took too long."));
-      }, 240_000);
+        reject(new Error("The Kokoro voices took too long."));
+      }, 480_000);
       timer.unref?.();
       child.stderr?.on("data", (chunk) => {
         stderr += chunk.toString();
@@ -55,11 +72,16 @@ async function synthesizeKokoroInChild(text: string, variant: string, speed: num
         else reject(new Error(stderr.slice(-300) || `Kokoro exited ${code}`));
       });
     });
-    const wav = readFileSync(outPath);
-    return wav.length > 44 ? wav : null;
+    for (const line of wanted) {
+      try {
+        const wav = readFileSync(path.join(dir, `${line.id}.wav`));
+        if (wav.length > 44) done.set(line.id, wav);
+      } catch {
+        // This line did not speak; the caller uses another engine.
+      }
+    }
   } catch {
-    // The caller falls back to Piper or eSpeak.
-    return null;
+    // Every line falls back to another engine.
   } finally {
     try {
       rmSync(dir, { recursive: true, force: true });
@@ -67,6 +89,13 @@ async function synthesizeKokoroInChild(text: string, variant: string, speed: num
       // Temp folder is gone already.
     }
   }
+  return done;
+}
+
+/** Speaks one line through the child process, for a single line outside a film. */
+async function synthesizeKokoroInChild(text: string, variant: string, speed: number): Promise<Buffer | null> {
+  const done = await synthesizeKokoroBatch([{ id: "line", text, voice: variant, speed }]);
+  return done.get("line") ?? null;
 }
 
 /**

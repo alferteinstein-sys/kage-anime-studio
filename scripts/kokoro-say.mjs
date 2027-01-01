@@ -1,25 +1,29 @@
-// Speaks one line with the Kokoro neural voices and writes a WAV file.
-// It runs as its own short-lived process so the ~200 MB of model and ONNX
-// runtime memory goes back to the system the moment it exits.
+// Speaks the lines of one film with the Kokoro neural voices and writes a WAV
+// file per line. It runs as its own short-lived process so the ~200 MB of model
+// and ONNX runtime memory goes back to the system the moment it exits, and the
+// model is loaded once for the whole film.
 //
-// Usage: node scripts/kokoro-say.mjs '{"text":"hi","voice":"af_heart","speed":1,"out":"/tmp/x.wav"}'
-import { writeFileSync } from "node:fs";
+// Usage: node scripts/kokoro-say.mjs /path/to/job.json
+//   job.json: {"dir":"/tmp/x","lines":[{"id":"a0","text":"hi","voice":"af_heart","speed":1}]}
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 
-const arg = process.argv[2];
-if (!arg) {
-  console.error("missing json argument");
+const jobPath = process.argv[2];
+if (!jobPath) {
+  console.error("missing job file");
   process.exit(2);
 }
 let job;
 try {
-  job = JSON.parse(arg);
+  job = JSON.parse(readFileSync(jobPath, "utf8"));
 } catch (error) {
-  console.error("bad json:", error.message);
+  console.error("bad job file:", error.message);
   process.exit(2);
 }
-const { text, voice, speed, out } = job;
-if (!text || !voice || !out) {
-  console.error("text, voice and out are required");
+const dir = job.dir;
+const lines = Array.isArray(job.lines) ? job.lines : [];
+if (!dir || lines.length === 0) {
+  console.error("dir and lines are required");
   process.exit(2);
 }
 
@@ -51,11 +55,21 @@ const tts = await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX
   dtype: "q8",
   device: "cpu",
 });
-const audio = await tts.generate(text, { voice, speed });
-const samples = audio.audio;
-if (!samples || samples.length === 0) {
-  console.error("empty audio");
-  process.exit(3);
+
+let written = 0;
+for (const line of lines) {
+  if (!line || !line.id || !line.text || !line.voice) continue;
+  try {
+    const audio = await tts.generate(line.text, { voice: line.voice, speed: line.speed || 1 });
+    const samples = audio.audio;
+    if (!samples || samples.length === 0) {
+      console.error("empty audio for", line.id);
+      continue;
+    }
+    writeFileSync(path.join(dir, `${line.id}.wav`), encodeWav(samples, audio.sampling_rate || 24000));
+    written += 1;
+  } catch (error) {
+    console.error("line failed", line.id, error && error.message ? error.message : error);
+  }
 }
-writeFileSync(out, encodeWav(samples, audio.sampling_rate || 24000));
-process.exit(0);
+process.exit(written > 0 ? 0 : 3);
