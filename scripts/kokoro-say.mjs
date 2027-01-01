@@ -50,12 +50,12 @@ function encodeWav(samples, sampleRate) {
   return buffer;
 }
 
-// The q4 model is about three times faster to speak with on a small CPU and
-// needs less memory than q8, and still sounds like the same voice.
+// q8 is the model size that fits this small server: the q4 build needs more
+// memory to load and the instance was restarted in the middle of a film.
 const loadStart = Date.now();
 const { KokoroTTS } = await import("kokoro-js");
 const tts = await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", {
-  dtype: "q4",
+  dtype: "q8",
   device: "cpu",
 });
 console.log(`[kokoro] model loaded in ${((Date.now() - loadStart) / 1000).toFixed(1)} s, ${lines.length} line(s)`);
