@@ -1,4 +1,5 @@
 import type { AnimAction } from "../types";
+import { makeRng } from "./random";
 
 /** Face expression names shared by the 2D rig. */
 export type FightExpr = "neutral" | "determined" | "angry" | "happy" | "surprised" | "dizzy";
@@ -403,10 +404,12 @@ function buildScript(rawDuration: number): FightScript {
   const cached = scriptCache.get(duration);
   if (cached) return cached;
 
-  // Both fighters attack. Each turn one of them throws a punch or a kick, the
-  // other one blocks or takes the hit, and the next turn belongs to the other
-  // fighter, so the fight is a real back-and-forth. The last turn is a big
-  // knockdown, then the winner cheers.
+  // Both fighters attack, fast and mixing it up. The next strike is picked at
+  // random from whoever is free to move, so the fight is not one hit each in a
+  // row: one fighter can land a quick double, the other answers right after,
+  // and blocks and hits come in any order. The last blow is a big knockdown,
+  // thrown by the fighter who landed more hits, then the winner cheers.
+  const rng = makeRng(7301 + duration * 97);
   const victoryAt = Math.max(1.0, Math.min(duration - 0.35, duration - 1.0));
   const attacker: Key[] = [{ t: 0, pose: FIGHT_POSES.guard, ease: "linear" }];
   const defender: Key[] = [{ t: 0, pose: FIGHT_POSES.guard, ease: "linear" }];
@@ -421,49 +424,100 @@ function buildScript(rawDuration: number): FightScript {
     return at;
   };
 
+  // When each fighter is free to start a new move, how many hits each landed,
+  // and how many strikes in a row the same fighter has thrown.
+  const freeAt: [number, number] = [0, 0];
+  const landed: [number, number] = [0, 0];
+  let lastSide: 0 | 1 = rng() < 0.5 ? 0 : 1;
+  let streak = 0;
   let cursor = 0.2;
-  let turn = 0;
   let winner: 0 | 1 = 0;
-  for (;;) {
-    const side = (turn % 2) as 0 | 1;
-    const final = cursor + 1.35 >= victoryAt;
-    const kind: "punch" | "kick" | "big" = final ? "big" : turn % 4 === 1 ? "kick" : "punch";
-    const reaction: Reaction = final ? "knockdown" : turn % 5 === 4 ? "block" : "hit";
-    const wind = kind === "kick" ? 0.4 : kind === "big" ? 0.55 : 0.36;
-    const strikeT = kind === "kick" ? 0.17 : 0.15;
-    const recover = 0.3;
-    const impact = cursor + wind + strikeT * 0.85;
 
-    addKey(side, cursor + wind, FIGHT_POSES[kind === "kick" ? "kickWind" : kind === "big" ? "bigWindup" : "windup"], "inout");
-    addKey(side, cursor + wind + strikeT, FIGHT_POSES[kind === "kick" ? "kick" : "punch"], "back");
-    addKey(side, cursor + wind + strikeT + recover, FIGHT_POSES.guard, "inout");
+  for (let guard = 0; guard < 400; guard += 1) {
+    const readyA = freeAt[0] <= cursor;
+    const readyB = freeAt[1] <= cursor;
+    if (!readyA && !readyB) {
+      cursor = Math.min(freeAt[0], freeAt[1]);
+      continue;
+    }
+    let side: 0 | 1;
+    if (readyA && readyB) {
+      // Fresh side at random, but never one fighter three times in a row.
+      side = streak >= 2 ? ((1 - lastSide) as 0 | 1) : rng() < 0.5 ? 0 : 1;
+    } else {
+      side = readyA ? 0 : 1;
+      // If that would be the third strike in a row for the same fighter, give
+      // the other one a moment to recover so the fight swaps back and forth.
+      const otherSide = (1 - side) as 0 | 1;
+      if (side === lastSide && streak >= 2 && freeAt[otherSide] - cursor < 0.5) {
+        cursor = freeAt[otherSide];
+        continue;
+      }
+    }
+    if (side === lastSide) streak += 1;
+    else {
+      streak = 0;
+      lastSide = side;
+    }
+    const other = (1 - side) as 0 | 1;
+
+    const isKick = rng() < 0.34;
+    let kind: "punch" | "kick" | "big" = isKick ? "kick" : "punch";
+    let wind = (isKick ? 0.25 : 0.19) + (rng() - 0.5) * 0.06;
+    let strikeT = isKick ? 0.15 : 0.11;
+    // The closing blow: a big windup and a knockdown.
+    const final = cursor + wind + strikeT + 0.95 >= victoryAt;
+    if (final) {
+      kind = "big";
+      wind = 0.4;
+      strikeT = 0.2;
+    }
+    const recover = 0.15;
+    const impact = cursor + wind + strikeT * 0.85;
+    const reaction: Reaction = final ? "knockdown" : rng() < 0.32 ? "block" : "hit";
+
+    const windPos = kind === "kick" ? "kickWind" : kind === "big" ? "bigWindup" : "windup";
+    const hitPos = kind === "kick" ? "kick" : "punch";
+    addKey(side, cursor + wind, FIGHT_POSES[windPos], "inout");
+    addKey(side, cursor + wind + strikeT, FIGHT_POSES[hitPos], "back");
+    const backAt = addKey(side, cursor + wind + strikeT + recover, FIGHT_POSES.guard, "inout");
+    freeAt[side] = backAt;
+
     const strike: Strike = { start: cursor + wind, end: cursor + wind + strikeT, impact, reaction, leg: kind === "kick" };
     if (side === 0) strikes.push(strike);
     else defenderStrikes.push(strike);
 
-    const other = (1 - side) as 0 | 1;
     if (reaction === "block") {
-      addKey(other, impact - 0.1, FIGHT_POSES.block, "out");
-      addKey(other, impact + 0.22, FIGHT_POSES.block, "linear");
-      addKey(other, impact + 0.48, FIGHT_POSES.guard, "inout");
+      addKey(other, impact - 0.09, FIGHT_POSES.block, "out");
+      addKey(other, impact + 0.18, FIGHT_POSES.block, "linear");
+      const doneAt = addKey(other, impact + 0.36, FIGHT_POSES.guard, "inout");
+      freeAt[other] = Math.max(freeAt[other], doneAt);
     } else if (reaction === "knockdown") {
-      addKey(other, impact + 0.05, FIGHT_POSES.hit, "out");
-      addKey(other, impact + 0.24, FIGHT_POSES.fall, "in");
-      addKey(other, impact + 0.75, FIGHT_POSES.fall, "linear");
+      addKey(other, impact + 0.04, FIGHT_POSES.hit, "out");
+      addKey(other, impact + 0.2, FIGHT_POSES.fall, "in");
+      addKey(other, impact + 0.7, FIGHT_POSES.fall, "linear");
       winner = side;
       break;
     } else {
-      addKey(other, impact + 0.05, FIGHT_POSES.hit, "out");
-      addKey(other, impact + 0.28, FIGHT_POSES.hit, "linear");
-      addKey(other, impact + 0.58, FIGHT_POSES.guard, "inout");
+      landed[side] += 1;
+      addKey(other, impact + 0.04, FIGHT_POSES.hit, "out");
+      addKey(other, impact + 0.2, FIGHT_POSES.hit, "linear");
+      const doneAt = addKey(other, impact + 0.36, FIGHT_POSES.guard, "inout");
+      freeAt[other] = Math.max(freeAt[other], doneAt);
     }
-    cursor += 1.2;
-    turn += 1;
+    // Next strike follows quickly, so the fight keeps moving.
+    cursor += 0.5 + rng() * 0.2;
+  }
+
+  // If the loop ran out before a knockdown was placed, the fight still ends
+  // with the score leader cheering.
+  if (lastT[0] < victoryAt && lastT[1] < victoryAt) {
+    winner = landed[0] === landed[1] ? (rng() < 0.5 ? 0 : 1) : landed[0] > landed[1] ? 0 : 1;
   }
 
   // The winner raises both fists once the loser is down; the loser stays down.
   const winnerKeys = winner === 0 ? attacker : defender;
-  const winAt = Math.min(duration - 0.05, lastT[winner] + 0.45);
+  const winAt = Math.min(duration - 0.05, lastT[winner] + 0.4);
   addKey(winner, winAt, FIGHT_POSES.victory, "out");
   if (winAt < duration) winnerKeys.push({ t: duration, pose: FIGHT_POSES.victory, ease: "linear" });
   const loser = (1 - winner) as 0 | 1;
