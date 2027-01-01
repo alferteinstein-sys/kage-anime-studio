@@ -190,29 +190,10 @@ export async function buildFilmAudio(input: FilmAudioInput): Promise<Buffer> {
     voice: line.speakerVoice.variant,
     speed: Math.min(1.35, Math.max(0.8, line.speakerVoice.speed / 160)),
   }));
+  // One pass only. The neural voice model is the slow part on a small server, so
+  // every line is spoken once, and a line that is a little too long for its
+  // window is gently sped up (pitch and all, like a cartoon voice) afterwards.
   const firstVoices = await synthesizeKokoroBatch(firstPass);
-
-  // Second pass: only the lines that must be faster or slower to fit their window.
-  const retimed: KokoroLine[] = [];
-  const retimedSpeeds = new Map<number, string>();
-  pending.forEach((line, index) => {
-    const firstWav = firstVoices.get(`a${index}`);
-    if (!firstWav) return;
-    const decoded = decodeWav(firstWav);
-    const duration = decoded.samples.length / (decoded.sampleRate || SAMPLE_RATE);
-    const fitted = clamp(Math.round(line.speakerVoice.speed * (duration / line.target)), 100, 280);
-    if (Math.abs(fitted - line.speakerVoice.speed) > 5) {
-      const id = `b${index}`;
-      retimed.push({
-        id,
-        text: line.text,
-        voice: line.speakerVoice.variant,
-        speed: Math.min(1.35, Math.max(0.8, fitted / 160)),
-      });
-      retimedSpeeds.set(index, id);
-    }
-  });
-  const secondVoices = await synthesizeKokoroBatch(retimed);
 
   for (let index = 0; index < pending.length; index += 1) {
     const line = pending[index];
@@ -221,15 +202,12 @@ export async function buildFilmAudio(input: FilmAudioInput): Promise<Buffer> {
     if (firstWav) {
       const firstDecoded = decodeWav(firstWav);
       const firstDur = firstDecoded.samples.length / (firstDecoded.sampleRate || SAMPLE_RATE);
-      let chosen = firstDecoded;
-      const retimedId = retimedSpeeds.get(index);
-      const secondWav = retimedId ? secondVoices.get(retimedId) : undefined;
-      if (secondWav) {
-        const secondDecoded = decodeWav(secondWav);
-        const secondDur = secondDecoded.samples.length / (secondDecoded.sampleRate || SAMPLE_RATE);
-        if (Math.abs(secondDur - line.target) <= Math.abs(firstDur - line.target)) chosen = secondDecoded;
-      }
-      const resampled = resampleLinear(chosen.samples, chosen.sampleRate || SAMPLE_RATE, SAMPLE_RATE);
+      const chosen = firstDecoded;
+      // Fit the line to its window by speeding it up, never slower than it was
+      // spoken. Up to 1.4x the pitch shift still sounds like the same character.
+      const ratio = clamp(firstDur / line.target, 1, 1.4);
+      const sourceRate = Math.round((chosen.sampleRate || SAMPLE_RATE) * ratio);
+      const resampled = resampleLinear(chosen.samples, sourceRate, SAMPLE_RATE);
       samples = resampled.length > 0 ? resampled : null;
     } else {
       // Not a Kokoro voice, or it could not speak: use Piper or eSpeak.
