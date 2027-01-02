@@ -69,16 +69,16 @@ function sunOrMoon(c: Ctx, cx: number, cy: number, r: number, moon: boolean): st
   if (moon) {
     // Detailed moon: soft halo, limb shading, bright rim and shaded craters with lit edges.
     const craters: Array<[number, number, number]> = [
-      [-0.38, -0.3, 0.27], [0.26, -0.36, 0.2], [0.36, 0.28, 0.3], [-0.24, 0.36, 0.22],
-      [0.04, -0.04, 0.17], [-0.54, 0.1, 0.13], [0.52, -0.06, 0.1], [-0.02, 0.6, 0.12], [0.08, 0.24, 0.09],
+      [-0.38, -0.3, 0.2], [0.26, -0.36, 0.15], [0.36, 0.28, 0.22], [-0.24, 0.36, 0.16],
+      [0.04, -0.04, 0.12], [-0.55, 0.12, 0.09], [0.54, -0.06, 0.08], [0.02, 0.62, 0.08],
     ];
     let g =
       `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r * 3.8)}" fill="url(#halo)"/>` +
       `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r * 1.35)}" fill="${p.glow}" fill-opacity=".14"/>` +
       `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r)}" fill="${shade(p.glow, 0.97)}"/>`;
     for (const [ux, uy, ur] of craters) {
-      g += `<circle cx="${f(cx + ux * r)}" cy="${f(cy + uy * r)}" r="${f(ur * r)}" fill="${p.shadow}" fill-opacity=".16"/>`;
-      g += `<circle cx="${f(cx + ux * r - ur * r * 0.14)}" cy="${f(cy + uy * r - ur * r * 0.14)}" r="${f(ur * r * 0.72)}" fill="${p.shadow}" fill-opacity=".09"/>`;
+      g += `<circle cx="${f(cx + ux * r)}" cy="${f(cy + uy * r)}" r="${f(ur * r)}" fill="${p.shadow}" fill-opacity=".1"/>`;
+      g += `<circle cx="${f(cx + ux * r - ur * r * 0.14)}" cy="${f(cy + uy * r - ur * r * 0.14)}" r="${f(ur * r * 0.72)}" fill="${p.shadow}" fill-opacity=".05"/>`;
       g += `<path d="M ${f(cx + (ux - ur) * r)} ${f(cy + uy * r)} A ${f(ur * r)} ${f(ur * r)} 0 0 1 ${f(cx + ux * r)} ${f(cy + (uy - ur) * r)}" fill="none" stroke="#ffffff" stroke-width="${f(Math.max(1.5, ur * r * 0.1))}" stroke-linecap="round" opacity=".55"/>`;
     }
     g += `<path d="M ${f(cx - r * 0.94)} ${f(cy - r * 0.1)} A ${f(r * 0.95)} ${f(r * 0.95)} 0 0 1 ${f(cx - r * 0.1)} ${f(cy - r * 0.94)}" fill="none" stroke="#ffffff" stroke-width="${f(r * 0.05)}" stroke-linecap="round" opacity=".7"/>`;
@@ -1003,6 +1003,41 @@ function paintArenaTheme(c: Ctx, themeKey: ArenaEnvKey): string {
   parts.push(`<path d="M ${f(-W * 0.05)} ${f(topY + H * 0.12)} ${rim}" fill="none" stroke="${stoneLight}" stroke-width="${f(H * 0.035)}" stroke-linecap="round"/>`);
   parts.push(`<path d="M ${f(-W * 0.05)} ${f(topY + H * 0.085)} ${`Q ${f(W * 0.5)} ${f(topY - H * 0.105)} ${f(W * 1.05)} ${f(topY + H * 0.085)}`}" fill="none" stroke="${stoneInk}" stroke-width="4" opacity=".7"/>`);
 
+  // Top gallery: a row of small pillars, arches and fluttering pennants along the rim,
+  // so the colosseum has a real skyline against the sky.
+  {
+    const rimY = (u: number): number => (1 - u) * (1 - u) * (topY + H * 0.12) + 2 * u * (1 - u) * (topY - H * 0.07) + u * u * (topY + H * 0.12);
+    const posts = 22;
+    for (let i = 0; i <= posts; i += 1) {
+      const u = i / posts;
+      const x = W * (-0.04 + u * 1.08);
+      const y = rimY(u) - H * 0.015;
+      const ph = H * (0.03 + 0.012 * Math.sin(u * Math.PI));
+      const pw = W * 0.011;
+      parts.push(`<rect x="${f(x - pw / 2)}" y="${f(y - ph)}" width="${f(pw)}" height="${f(ph + H * 0.02)}" fill="${stoneLight}" stroke="${stoneInk}" stroke-width="3"/>`);
+      parts.push(`<rect x="${f(x + pw * 0.1)}" y="${f(y - ph)}" width="${f(pw * 0.4)}" height="${f(ph + H * 0.02)}" fill="${stoneDark}" opacity=".35"/>`);
+      if (i % 2 === 0) {
+        const poleH = H * 0.045;
+        const wave = Math.sin(i * 1.3) * H * 0.008;
+        parts.push(`<line x1="${f(x)}" y1="${f(y - ph)}" x2="${f(x)}" y2="${f(y - ph - poleH)}" stroke="${stoneInk}" stroke-width="3" stroke-linecap="round"/>`);
+        parts.push(`<path d="M ${f(x)} ${f(y - ph - poleH)} L ${f(x + W * 0.028)} ${f(y - ph - poleH + H * 0.012 + wave)} L ${f(x)} ${f(y - ph - poleH + H * 0.026)} Z" fill="${i % 4 === 0 ? bannerRed : bannerBlue}" stroke="${stoneInk}" stroke-width="2.5" stroke-linejoin="round"/>`);
+      }
+    }
+    for (let i = 0; i < posts; i += 1) {
+      const u0 = i / posts;
+      const u1 = (i + 1) / posts;
+      const xa = W * (-0.04 + u0 * 1.08);
+      const xb = W * (-0.04 + u1 * 1.08);
+      const ya = rimY(u0) - H * 0.012;
+      const yb = rimY(u1) - H * 0.012;
+      const archH = H * (0.022 + 0.008 * Math.sin(((u0 + u1) / 2) * Math.PI));
+      parts.push(`<path d="M ${f(xa)} ${f(ya)} Q ${f((xa + xb) / 2)} ${f(Math.min(ya, yb) - archH * 2)} ${f(xb)} ${f(yb)}" fill="none" stroke="${stoneLight}" stroke-width="${f(H * 0.008)}" stroke-linecap="round" opacity=".9"/>`);
+      parts.push(`<path d="M ${f(xa)} ${f(ya)} Q ${f((xa + xb) / 2)} ${f(Math.min(ya, yb) - archH * 2)} ${f(xb)} ${f(yb)}" fill="none" stroke="${stoneInk}" stroke-width="2.5" opacity=".55"/>`);
+    }
+    // Warm haze behind the far wall pushes it back and adds air between the layers.
+    parts.push(`<rect x="0" y="${f(topY - H * 0.02)}" width="${f(W)}" height="${f(H * 0.3)}" fill="${p.skyBottom}" opacity=".06"/>`);
+  }
+
   // Stone block seams and weathered shadows along the curved outer wall.
   for (let row = 0; row < 4; row += 1) {
     const yy = topY + H * (0.15 + row * 0.1);
@@ -1032,11 +1067,31 @@ function paintArenaTheme(c: Ctx, themeKey: ArenaEnvKey): string {
       const x = fx * W + (c.rng() - 0.5) * W * 0.012;
       const y = yTier + H * 0.032 - arch * H * 0.044 + (c.rng() - 0.5) * H * 0.012;
       const col = [bannerRed, bannerBlue, gold, "#7a4fd0", "#2f9a6a", "#e07a2f", p.highlight][(i + t) % 7];
+      // Shoulders and body under each head so the crowd reads as people, not dots.
+      parts.push(`<ellipse cx="${f(x)}" cy="${f(y + H * 0.022)}" rx="${f(H * 0.019)}" ry="${f(H * 0.014)}" fill="${shade(col, 0.62)}" stroke="${stoneInk}" stroke-width="2"/>`);
       parts.push(`<circle cx="${f(x)}" cy="${f(y)}" r="${f(H * 0.017)}" fill="${col}" stroke="${stoneInk}" stroke-width="2.5"/>`);
+      parts.push(`<path d="M ${f(x - H * 0.011)} ${f(y - H * 0.006)} Q ${f(x)} ${f(y - H * 0.019)} ${f(x + H * 0.011)} ${f(y - H * 0.006)}" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" opacity=".35"/>`);
       if ((i + t) % 3 === 0) {
         parts.push(`<line x1="${f(x - H * 0.011)}" y1="${f(y - H * 0.011)}" x2="${f(x - H * 0.026)}" y2="${f(y - H * 0.036)}" stroke="${col}" stroke-width="${f(H * 0.009)}" stroke-linecap="round"/><line x1="${f(x + H * 0.011)}" y1="${f(y - H * 0.011)}" x2="${f(x + H * 0.026)}" y2="${f(y - H * 0.036)}" stroke="${col}" stroke-width="${f(H * 0.009)}" stroke-linecap="round"/>`);
       }
+      if ((i * 7 + t) % 11 === 0) {
+        // A supporter waving a little flag.
+        parts.push(`<line x1="${f(x + H * 0.02)}" y1="${f(y + H * 0.01)}" x2="${f(x + H * 0.045)}" y2="${f(y - H * 0.045)}" stroke="${stoneInk}" stroke-width="2.5" stroke-linecap="round"/>`);
+        parts.push(`<path d="M ${f(x + H * 0.045)} ${f(y - H * 0.045)} L ${f(x + H * 0.075)} ${f(y - H * 0.036)} L ${f(x + H * 0.048)} ${f(y - H * 0.026)} Z" fill="${col}" stroke="${stoneInk}" stroke-width="2" stroke-linejoin="round"/>`);
+      }
     }
+    // Stone section columns break up each tier and frame the crowd.
+    for (const fx of [0.07, 0.2, 0.33, 0.67, 0.8, 0.93]) {
+      const arch = Math.sin(fx * Math.PI);
+      const cy = yTier + H * 0.03 - arch * H * 0.044;
+      const cw = W * 0.014;
+      parts.push(`<rect x="${f(fx * W - cw / 2)}" y="${f(cy - H * 0.05)}" width="${f(cw)}" height="${f(H * 0.075)}" fill="${stoneLight}" stroke="${stoneInk}" stroke-width="3"/>`);
+      parts.push(`<rect x="${f(fx * W + cw * 0.1)}" y="${f(cy - H * 0.05)}" width="${f(cw * 0.35)}" height="${f(H * 0.075)}" fill="${stoneDark}" opacity=".4"/>`);
+      parts.push(`<rect x="${f(fx * W - cw * 0.85)}" y="${f(cy - H * 0.058)}" width="${f(cw * 1.7)}" height="${f(H * 0.014)}" rx="3" fill="${stoneLight}" stroke="${stoneInk}" stroke-width="3"/>`);
+      parts.push(`<rect x="${f(fx * W - cw * 0.85)}" y="${f(cy + H * 0.02)}" width="${f(cw * 1.7)}" height="${f(H * 0.012)}" rx="3" fill="${stoneLight}" stroke="${stoneInk}" stroke-width="3"/>`);
+    }
+    // Lighter far tier and darker near tier give the stands depth.
+    parts.push(`<path d="M 0 ${f(yTier)} Q ${f(W * 0.5)} ${f(yTier - H * 0.055)} ${f(W)} ${f(yTier)} L ${f(W)} ${f(yTier + H * 0.06)} Q ${f(W * 0.5)} ${f(yTier)} 0 ${f(yTier + H * 0.06)} Z" fill="${t === 0 ? p.skyBottom : p.shadow}" opacity="${t === 0 ? 0.18 : 0.1}"/>`);
   }
 
   // Central gate: a dark archway with a wooden portcullis and a stone frame.
@@ -1065,6 +1120,28 @@ function paintArenaTheme(c: Ctx, themeKey: ArenaEnvKey): string {
     parts.push(`<line x1="${f(bx - bw / 2)}` + `" y1="${f(by + H * 0.025)}" x2="${f(bx + bw / 2)}" y2="${f(by + H * 0.025)}" stroke="${gold}" stroke-width="${f(H * 0.014)}"/>`);
     const ey = by + bh * 0.42;
     parts.push(`<polygon points="${f(bx)},${f(ey - H * 0.05)} ${f(bx + bw * 0.26)},${f(ey)} ${f(bx)},${f(ey + H * 0.05)} ${f(bx - bw * 0.26)},${f(ey)}" fill="${gold}" stroke="${stoneInk}" stroke-width="3"/>`);
+    parts.push(`<polygon points="${f(bx)},${f(ey - H * 0.05)} ${f(bx + bw * 0.26)},${f(ey)} ${f(bx)},${f(ey)}" fill="#ffffff" opacity=".22"/>`);
+    // Cloth folds and a shaded edge give each banner weight.
+    parts.push(`<path d="M ${f(bx + bw * 0.16)} ${f(by + H * 0.03)} Q ${f(bx + bw * 0.08)} ${f(by + bh * 0.5)} ${f(bx + bw * 0.2)} ${f(by + bh * 0.86)}" fill="none" stroke="${stoneInk}" stroke-width="3" opacity=".3"/>`);
+    parts.push(`<path d="M ${f(bx - bw * 0.2)} ${f(by + H * 0.03)} Q ${f(bx - bw * 0.26)} ${f(by + bh * 0.45)} ${f(bx - bw * 0.16)} ${f(by + bh * 0.8)}" fill="none" stroke="#ffffff" stroke-width="4" opacity=".22"/>`);
+    parts.push(`<path d="M ${f(bx + bw / 2)} ${f(by)} L ${f(bx + bw / 2)} ${f(by + bh)} L ${f(bx)} ${f(by + bh - H * 0.045)} L ${f(bx + bw * 0.1)} ${f(by + bh)} Z" fill="${stoneInk}" opacity=".16"/>`);
+    // A second trim band near the swallowtail.
+    parts.push(`<line x1="${f(bx - bw * 0.44)}" y1="${f(by + bh * 0.82)}" x2="${f(bx + bw * 0.44)}" y2="${f(by + bh * 0.8)}" stroke="${gold}" stroke-width="${f(H * 0.008)}" opacity=".85"/>`);
+  }
+  // Swagged rope garlands with small pennants between the tall banners.
+  for (let i = 0; i < bannerXs.length - 1; i += 1) {
+    const xa = W * bannerXs[i];
+    const xb = W * bannerXs[i + 1];
+    const gy = topY + H * 0.05;
+    const sag = H * 0.05;
+    parts.push(`<path d="M ${f(xa)} ${f(gy)} Q ${f((xa + xb) / 2)} ${f(gy + sag)} ${f(xb)} ${f(gy)}" fill="none" stroke="${stoneInk}" stroke-width="4" opacity=".8"/>`);
+    for (let j = 1; j <= 5; j += 1) {
+      const k = j / 6;
+      const px = xa + (xb - xa) * k;
+      const py = gy + sag * 2 * k * (1 - k);
+      const fcol = j % 2 === 0 ? gold : (i % 2 === 0 ? bannerBlue : bannerRed);
+      parts.push(`<path d="M ${f(px - W * 0.011)} ${f(py)} L ${f(px + W * 0.011)} ${f(py)} L ${f(px)} ${f(py + H * 0.03)} Z" fill="${fcol}" stroke="${stoneInk}" stroke-width="2.5" stroke-linejoin="round"/>`);
+    }
   }
 
   // Sand fighting floor with a ring line, scuffs and pebbles.
@@ -1073,11 +1150,46 @@ function paintArenaTheme(c: Ctx, themeKey: ArenaEnvKey): string {
   parts.push(`<path d="M ${f(-W * 0.05)} ${f(horizon + H * 0.075)} Q ${f(W * 0.5)} ${f(horizon + H * 0.165)} ${f(W * 1.05)} ${f(horizon + H * 0.075)}" fill="none" stroke="${stoneDark}" stroke-width="8" opacity=".55"/>`);
   parts.push(`<path d="M ${f(-W * 0.05)} ${f(horizon + H * 0.1)} Q ${f(W * 0.5)} ${f(horizon + H * 0.19)} ${f(W * 1.05)} ${f(horizon + H * 0.1)}" fill="none" stroke="${bannerRed}" stroke-width="5" opacity=".5"/>`);
   parts.push(`<rect x="0" y="${f(horizon)}" width="${f(W)}" height="6" fill="${stoneInk}" opacity=".45"/>`);
-  for (let i = 0; i < 54; i += 1) {
+  // Warm pool of sunlight on the middle of the fighting floor.
+  parts.push(`<ellipse cx="${f(W * 0.5)}" cy="${f(horizon + (H - horizon) * 0.42)}" rx="${f(W * 0.34)}" ry="${f((H - horizon) * 0.34)}" fill="${p.glow}" opacity=".16"/>`);
+  parts.push(`<ellipse cx="${f(W * 0.5)}" cy="${f(horizon + (H - horizon) * 0.42)}" rx="${f(W * 0.2)}" ry="${f((H - horizon) * 0.2)}" fill="${p.highlight}" opacity=".12"/>`);
+  // Flagstone perspective lines running out from the far edge, like a paved ring around the sand.
+  for (let i = -9; i <= 9; i += 1) {
+    const x0 = W * 0.5 + i * W * 0.028;
+    const x1 = W * 0.5 + i * W * 0.14;
+    parts.push(`<line x1="${f(x0)}" y1="${f(horizon + H * 0.05)}" x2="${f(x1)}" y2="${f(H)}" stroke="${stoneDark}" stroke-width="${i % 3 === 0 ? 4 : 2.5}" opacity="${i % 3 === 0 ? 0.26 : 0.16}"/>`);
+  }
+  // Curved slab joints across the floor, closer together near the far edge.
+  for (const k of [0.1, 0.2, 0.34, 0.52, 0.76]) {
+    const y = horizon + (H - horizon) * k;
+    const bulge = H * 0.04 * (0.4 + k);
+    parts.push(`<path d="M ${f(-W * 0.04)} ${f(y)} Q ${f(W * 0.5)} ${f(y + bulge)} ${f(W * 1.04)} ${f(y)}" fill="none" stroke="${stoneDark}" stroke-width="${k < 0.3 ? 2.5 : 3.5}" opacity="${k < 0.3 ? 0.2 : 0.28}"/>`);
+    parts.push(`<path d="M ${f(-W * 0.04)} ${f(y - 3)} Q ${f(W * 0.5)} ${f(y + bulge - 3)} ${f(W * 1.04)} ${f(y - 3)}" fill="none" stroke="${p.highlight}" stroke-width="2" opacity=".14"/>`);
+  }
+  // Dusty haze at the far edge of the sand where it meets the wall.
+  for (let i = 0; i < 3; i += 1) {
+    parts.push(`<ellipse cx="${f(W * (0.3 + i * 0.2))}" cy="${f(horizon + H * 0.045)}" rx="${f(W * 0.22)}" ry="${f(H * 0.03)}" fill="${p.highlight}" opacity="${0.1 + i * 0.02}"/>`);
+  }
+  // Long shadows from the two foreground pillars fall across the sand.
+  for (const side of [0, 1]) {
+    const px = side === 0 ? W * 0.045 : W * 0.955;
+    parts.push(`<polygon points="${f(px)},${f(horizon + H * 0.03)} ${f(px + (side === 0 ? W * 0.13 : -W * 0.13))},${f(horizon + H * 0.09)} ${f(px + (side === 0 ? W * 0.2 : -W * 0.2))},${f(horizon + H * 0.2)} ${f(px + (side === 0 ? W * 0.02 : -W * 0.02))},${f(horizon + H * 0.3)}" fill="${stoneInk}" opacity=".12"/>`);
+  }
+  for (let i = 0; i < 70; i += 1) {
     const x = c.rng() * W;
     const y = horizon + H * (0.04 + c.rng() * 0.36);
-    const s = 3 + c.rng() * 5;
+    const s = (3 + c.rng() * 5) * (0.5 + (y - horizon) / (H - horizon));
     parts.push(`<ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(s)}" ry="${f(s * 0.4)}" fill="${i % 3 === 0 ? "#f7e2b5" : sandDark}" fill-opacity=".8"/>`);
+    if (i % 5 === 0) {
+      // Tiny pebble with a bright top edge.
+      parts.push(`<ellipse cx="${f(x + 3)}" cy="${f(y - 1)}" rx="${f(s * 0.7)}" ry="${f(s * 0.26)}" fill="${p.highlight}" opacity=".45"/>`);
+    }
+  }
+  // Dust puffs hanging low over the sand.
+  for (let i = 0; i < 5; i += 1) {
+    const x = W * (0.12 + i * 0.19);
+    const y = horizon + H * (0.07 + (i % 2) * 0.04);
+    parts.push(cloud(x, y, W * 0.09, p.highlight, 0.1));
   }
   for (let i = 0; i < 6; i += 1) {
     const x = W * (0.18 + i * 0.12) + (c.rng() - 0.5) * W * 0.04;
@@ -1103,6 +1215,22 @@ function paintArenaTheme(c: Ctx, themeKey: ArenaEnvKey): string {
     parts.push(`<path d="M ${f(px - pw * 0.34)} ${f(by)} Q ${f(px - pw * 0.42)} ${f(by - fh * 0.55)} ${f(px)} ${f(by - fh)} Q ${f(px + pw * 0.42)} ${f(by - fh * 0.55)} ${f(px + pw * 0.34)} ${f(by)} Z" fill="${t.flameOuter}" stroke="${stoneInk}" stroke-width="4"/>`);
     parts.push(`<path d="M ${f(px - pw * 0.16)} ${f(by)} Q ${f(px - pw * 0.2)} ${f(by - fh * 0.35)} ${f(px)} ${f(by - fh * 0.68)} Q ${f(px + pw * 0.2)} ${f(by - fh * 0.35)} ${f(px + pw * 0.16)} ${f(by)} Z" fill="${t.flameInner}"/>`);
   }
+  // Foreground framing: darker stone bases of the pillars and low dust at the bottom
+  // corners pull the whole picture back and add a near layer in front of the action.
+  for (const side of [0, 1]) {
+    const x0 = side === 0 ? 0 : W;
+    const xe = side === 0 ? W * 0.1 : W * 0.9;
+    parts.push(`<path d="M ${f(x0)} ${f(H)} L ${f(x0)} ${f(H * 0.9)} Q ${f(xe)} ${f(H * 0.93)} ${f(xe)} ${f(H)} Z" fill="${stoneInk}" opacity=".5"/>`);
+    parts.push(cloud(side === 0 ? W * 0.05 : W * 0.95, H * 0.985, W * 0.14, p.highlight, 0.14));
+  }
+  // Near dust motes drifting in the sun in front of the stands.
+  for (let i = 0; i < 26; i += 1) {
+    const x = W * (0.04 + c.rng() * 0.92);
+    const y = horizon * (0.3 + c.rng() * 0.6);
+    parts.push(`<circle cx="${f(x)}" cy="${f(y)}" r="${f(1.5 + c.rng() * 2.6)}" fill="${p.glow}" opacity="${f(0.18 + c.rng() * 0.3)}"/>`);
+  }
+  // Soft shadow under the lip of the stands where the wall meets the sand.
+  parts.push(`<rect x="0" y="${f(horizon - H * 0.01)}" width="${f(W)}" height="${f(H * 0.03)}" fill="${stoneInk}" opacity=".18"/>`);
   t.after(c, parts);
   return parts.join("");
 }
@@ -1273,6 +1401,15 @@ function finishingLayer(c: Ctx, scene: FilmScene, focusX: number, focusY: number
   }
   // Soft depth fog near the horizon gives the scene a sense of distance.
   parts.push(`<rect x="0" y="${f(c.horizon - c.H * 0.05)}" width="${c.W}" height="${f(c.H * 0.11)}" fill="${c.p.highlight}" fill-opacity=".07"/>`);
+  // Second, wider fog band and a pale horizon strip add more air between the far and near layers.
+  parts.push(`<rect x="0" y="${f(c.horizon - c.H * 0.11)}" width="${c.W}" height="${f(c.H * 0.22)}" fill="${c.p.skyBottom}" fill-opacity=".07"/>`);
+  parts.push(`<rect x="0" y="${f(c.horizon - c.H * 0.016)}" width="${c.W}" height="${f(c.H * 0.032)}" fill="${c.p.glow}" fill-opacity=".14"/>`);
+  // Near foreground framing: soft dark ground shapes in the bottom corners and low mist
+  // give every place a close layer in front of the action.
+  parts.push(`<path d="M 0 ${f(H)} L 0 ${f(H * 0.93)} Q ${f(W * 0.07)} ${f(H * 0.895)} ${f(W * 0.16)} ${f(H)} Z" fill="${p.shadow}" fill-opacity=".55"/>`);
+  parts.push(`<path d="M ${f(W)} ${f(H)} L ${f(W)} ${f(H * 0.93)} Q ${f(W * 0.93)} ${f(H * 0.895)} ${f(W * 0.84)} ${f(H)} Z" fill="${p.shadow}" fill-opacity=".55"/>`);
+  parts.push(cloud(W * 0.08, H * 0.985, W * 0.16, p.highlight, 0.09));
+  parts.push(cloud(W * 0.92, H * 0.985, W * 0.16, p.highlight, 0.09));
   if (scene.speedLines) parts.push(speedLines(c, focusX, focusY, scene.id));
   // Depth: darker top and bottom, soft reflection glow near the horizon.
   parts.push(`<rect width="${W}" height="${f(H * 0.2)}" fill="url(#topFade)" opacity=".5"/>`);
