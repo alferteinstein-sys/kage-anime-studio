@@ -391,6 +391,7 @@ function parseOneCharacter(raw: unknown, index: number): CharacterSpec {
   const element = (ELEMENT_KEYS as unknown[]).includes(c.element) ? (c.element as ElementKey) : undefined;
   const gear = weapon && element ? { weapon, element } : {};
   const monster = c.monster === "dragon" ? { monster: "dragon" as const } : {};
+  const mount = c.mount === "horse" || c.mount === "polarBear" ? { mount: c.mount as "horse" | "polarBear" } : {};
   return {
     name: text(c.name, 24) || base.name,
     role,
@@ -408,6 +409,7 @@ function parseOneCharacter(raw: unknown, index: number): CharacterSpec {
     build,
     ...gear,
     ...monster,
+    ...mount,
   };
 }
 

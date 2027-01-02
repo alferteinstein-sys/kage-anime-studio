@@ -145,6 +145,8 @@ export interface CharacterSpec {
   element?: ElementKey;
   /** Fight scenes: set when this fighter is a monster, such as a dragon, instead of a stick fighter. */
   monster?: "dragon";
+  /** Fight scenes: armored mount this fighter rides into battle. */
+  mount?: "horse" | "polarBear";
 }
 
 /** One character that appears in a shot, with the clip it plays. */

@@ -1317,6 +1317,332 @@ function drawDragonActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palett
   ].join("");
   return `${outer}<g transform="translate(${n(bodyCx)} ${n(o.groundY - lift)}) scale(${facing * o.size} ${o.size})"><g transform="rotate(${n(rot)} 0 -0.32)">${back.join("")}${front.join("")}</g></g>`;
 }
+function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette: Palette, facing: 1 | -1): string {
+  const kind: "horse" | "polarBear" = spec.mount === "polarBear" ? "polarBear" : "horse";
+  const elem = spec.element ? ELEMENT_COLORS[spec.element] : ELEMENT_COLORS.fire;
+  const ink = INK;
+  const ow = 0.016;
+  const t = o.t;
+  const pulse = 0.7 + 0.3 * Math.sin(t * 6 + o.phase);
+  const trim = elem.bright;
+  const gem = elem.glow;
+  const sLight = "#f4f8ff";
+  const sMid = "#cfe0f2";
+  const sDark = "#93a8c6";
+  const sDeep = "#5b6f90";
+  const gid = `mt${o.index}`;
+  const P = (x: number, y: number): string => `${n(x)} ${n(y)}`;
+  const attack = clamp(pose.fast, 0, 1);
+  const stride = clamp(Math.abs(pose.drift) * 2 + attack * 1.1 + Math.max(0, pose.lift) * 2.2, 0, 1.4);
+  const gallopRate = 3 + 5 * stride;
+  const bob = Math.sin(t * gallopRate * 0.9 + o.phase) * (0.008 + 0.012 * stride);
+  const sway = Math.sin(t * gallopRate * 0.5 + o.phase);
+  const defs =
+    `<defs>` +
+    `<radialGradient id="${gid}gl" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="${gem}" stop-opacity=".95"/><stop offset=".45" stop-color="${trim}" stop-opacity=".5"/><stop offset="1" stop-color="${elem.main}" stop-opacity="0"/></radialGradient>` +
+    `<linearGradient id="${gid}st" x1="0.1" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="${sLight}"/><stop offset="0.5" stop-color="${sMid}"/><stop offset="1" stop-color="${sDark}"/></linearGradient>` +
+    `<linearGradient id="${gid}st2" x1="0.1" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="${sMid}"/><stop offset="0.5" stop-color="${sDark}"/><stop offset="1" stop-color="${sDeep}"/></linearGradient>` +
+    `<linearGradient id="${gid}bl" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${elem.bright}"/><stop offset="0.6" stop-color="${elem.main}"/><stop offset="1" stop-color="${elem.glow}"/></linearGradient>` +
+    `</defs>`;
+  const aura = (x: number, y: number, r: number): string =>
+    `<circle cx="${n(x)}" cy="${n(y)}" r="${n(r)}" fill="url(#${gid}gl)" opacity="${n(0.9 * pulse)}"/>`;
+  const jewel = (x: number, y: number, r: number): string =>
+    aura(x, y, r * 3.4) +
+    `<path d="M ${P(x, y - r)} L ${P(x + r * 0.82, y)} L ${P(x, y + r)} L ${P(x - r * 0.82, y)} Z" fill="${gem}" stroke="${ink}" stroke-width=".018" stroke-linejoin="round"/>` +
+    `<path d="M ${P(x, y - r * 0.45)} L ${P(x + r * 0.36, y)} L ${P(x, y + r * 0.45)} L ${P(x - r * 0.36, y)} Z" fill="#ffffff" opacity=".85"/>`;
+  const plate = (d: string, fill: string): string => `<path d="${d}" fill="${fill}" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`;
+  const coat = kind === "horse" ? "#9c6438" : "#eef4fb";
+  const coatLite = kind === "horse" ? "#c08a58" : "#ffffff";
+  const coatDark = kind === "horse" ? "#6a4126" : "#bfd0e4";
+  const coatDeep = kind === "horse" ? "#4a2d1a" : "#8fa7c2";
+
+  const back: string[] = [];
+  const front: string[] = [];
+
+  // Four legs with an alternating, weight-shifting stride that speeds up in a charge.
+  const leg = (hx: number, hy: number, ph: number, far: boolean, frontLeg: boolean, w: number): string => {
+    const wave = Math.sin(t * gallopRate + o.phase + ph);
+    const up = Math.max(0, wave) * (0.02 + 0.075 * stride);
+    const fwd = wave * (0.025 + 0.09 * stride);
+    const col = far ? coatDark : coat;
+    const lite = far ? coat : coatLite;
+    const knee: Pt = [hx + (frontLeg ? 0.035 : -0.03) + fwd * 0.55, hy + (kind === "horse" ? 0.17 : 0.11) - up * 0.55];
+    const hoof: Pt = [hx + fwd, -0.014 - up];
+    let g = "";
+    g += line([hx, hy], knee, w + ow * 2.2, ink);
+    g += line(knee, hoof, w * 0.82 + ow * 2.2, ink);
+    g += line([hx, hy], knee, w, col);
+    g += line(knee, hoof, w * 0.82, col);
+    g += line([hx, hy + 0.02] as Pt, [knee[0] - w * 0.18, knee[1] - 0.02] as Pt, w * 0.3, lite, 0.55);
+    // steel knee plate and a glowing hoof band
+    if (!far) {
+      g += `<circle cx="${n(knee[0] + 0.01)}" cy="${n(knee[1])}" r="${n(w * 0.62)}" fill="url(#${gid}st)" stroke="${ink}" stroke-width="${n(ow * 1.6)}"/>`;
+      g += jewel(knee[0] + 0.01, knee[1], 0.022);
+      const cuff: Pt = [hoof[0] + (knee[0] - hoof[0]) * 0.18, hoof[1] + (knee[1] - hoof[1]) * 0.18];
+      g += line(hoof, cuff, w * 0.95 + ow * 1.6, ink);
+      g += line(hoof, cuff, w * 0.95, sMid);
+      g += line([cuff[0] - w * 0.4, cuff[1] + 0.006], [cuff[0] + w * 0.4, cuff[1] + 0.006], w * 0.9, trim, 0.85 * pulse);
+    }
+    // hoof or paw
+    if (kind === "horse") {
+      g += `<path d="M ${P(hoof[0] - 0.045, hoof[1] - 0.02)} L ${P(hoof[0] + 0.035, hoof[1] - 0.02)} L ${P(hoof[0] + 0.055, hoof[1] + 0.026)} L ${P(hoof[0] - 0.05, hoof[1] + 0.026)} Z" fill="${sDeep}" stroke="${ink}" stroke-width="${n(ow * 1.8)}" stroke-linejoin="round"/>`;
+      g += `<line x1="${n(hoof[0] - 0.02)}" y1="${n(hoof[1] + 0.026)}" x2="${n(hoof[0] - 0.01)}" y2="${n(hoof[1] - 0.018)}" stroke="${trim}" stroke-width="${n(ow * 1.2)}" opacity="${n(0.8 * pulse)}"/>`;
+    } else {
+      g += `<path d="M ${P(hoof[0] - w * 0.75, hoof[1] - 0.02)} Q ${P(hoof[0] - w * 0.5, hoof[1] + 0.035)} ${P(hoof[0] + 0.02, hoof[1] + 0.028)} L ${P(hoof[0] + w * 0.9, hoof[1] + 0.022)} Q ${P(hoof[0] + w * 0.8, hoof[1] - 0.02)} ${P(hoof[0] + w * 0.3, hoof[1] - 0.02)} Z" fill="${far ? coatDark : coat}" stroke="${ink}" stroke-width="${n(ow * 1.8)}" stroke-linejoin="round"/>`;
+      for (let c = 0; c < 3; c += 1) {
+        g += `<path d="M ${P(hoof[0] + w * 0.45 + c * 0.028, hoof[1] + 0.01)} L ${P(hoof[0] + w * 0.62 + c * 0.03, hoof[1] + 0.045)} L ${P(hoof[0] + w * 0.7 + c * 0.03, hoof[1] + 0.016)} Z" fill="#fff8e6" stroke="${ink}" stroke-width="${n(ow * 1.2)}" stroke-linejoin="round"/>`;
+      }
+    }
+    return g;
+  };
+
+  if (kind === "horse") {
+    // far legs
+    back.push(leg(-0.26, -0.46, 2.2, true, false, 0.062));
+    back.push(leg(0.18, -0.46, 1.1, true, true, 0.056));
+    // tail
+    const tx = -0.36;
+    back.push(
+      `<path d="M ${P(tx, -0.62)} Q ${P(tx - 0.14, -0.56 + sway * 0.03)} ${P(tx - 0.19 + sway * 0.04, -0.28)} Q ${P(tx - 0.09, -0.40)} ${P(tx - 0.02, -0.52)} Z" fill="${coatDeep}" stroke="${ink}" stroke-width="${n(ow * 2)}" stroke-linejoin="round"/>`,
+    );
+    // barrel
+    const barrel =
+      `M -0.36 -0.56 C -0.38 -0.68 -0.27 -0.73 -0.10 -0.71 C 0.06 -0.73 0.22 -0.71 0.30 -0.60 C 0.37 -0.52 0.34 -0.40 0.22 -0.36 C 0.06 -0.32 -0.16 -0.32 -0.29 -0.38 C -0.35 -0.42 -0.37 -0.48 -0.36 -0.56 Z`;
+    front.push(`<path d="${barrel}" fill="${coat}" stroke="${ink}" stroke-width="${n(ow * 2.4)}" stroke-linejoin="round"/>`);
+    front.push(`<path d="M -0.30 -0.42 C -0.10 -0.36 0.10 -0.36 0.24 -0.40 L 0.22 -0.37 C 0.06 -0.33 -0.16 -0.33 -0.29 -0.38 Z" fill="${coatDeep}" opacity=".7"/>`);
+    front.push(`<path d="M -0.28 -0.66 Q -0.1 -0.71 0.12 -0.69" fill="none" stroke="${coatLite}" stroke-width=".03" stroke-linecap="round" opacity=".6"/>`);
+  } else {
+    // far bear legs
+    back.push(leg(-0.28, -0.44, 2.2, true, false, 0.115));
+    back.push(leg(0.16, -0.44, 1.1, true, true, 0.11));
+    // stubby tail
+    back.push(`<circle cx="${n(-0.40)}" cy="${n(-0.58)}" r=".055" fill="${coatDark}" stroke="${ink}" stroke-width="${n(ow * 1.9)}"/>`);
+    // big bear body
+    const barrel =
+      `M -0.40 -0.54 C -0.42 -0.70 -0.30 -0.78 -0.10 -0.77 C 0.08 -0.79 0.26 -0.76 0.34 -0.62 C 0.40 -0.52 0.36 -0.38 0.22 -0.33 C 0.04 -0.28 -0.18 -0.28 -0.32 -0.36 C -0.39 -0.40 -0.41 -0.46 -0.40 -0.54 Z`;
+    front.push(`<path d="${barrel}" fill="${coat}" stroke="${ink}" stroke-width="${n(ow * 2.4)}" stroke-linejoin="round"/>`);
+    front.push(`<path d="M -0.34 -0.40 C -0.12 -0.32 0.10 -0.32 0.26 -0.38 L 0.22 -0.33 C 0.04 -0.28 -0.18 -0.28 -0.32 -0.36 Z" fill="${coatDeep}" opacity=".55"/>`);
+    front.push(`<path d="M -0.30 -0.70 Q -0.08 -0.76 0.16 -0.73" fill="none" stroke="${coatLite}" stroke-width=".04" stroke-linecap="round" opacity=".8"/>`);
+  }
+
+  // ---------- neck and head ----------
+  const headX = kind === "horse" ? 0.40 : 0.40;
+  const headY = kind === "horse" ? -0.86 : -0.76;
+  if (kind === "horse") {
+    front.push(line([0.20, -0.60], [0.34, -0.82], 0.19, ink));
+    front.push(line([0.20, -0.60], [0.34, -0.82], 0.15, coat));
+    // mane
+    front.push(
+      `<path d="M ${P(0.17, -0.68)} Q ${P(0.22, -0.88)} ${P(0.36, -1.02)} Q ${P(0.30, -0.86)} ${P(0.30, -0.72)} Z" fill="${coatDeep}" stroke="${ink}" stroke-width="${n(ow * 1.8)}" stroke-linejoin="round"/>`,
+    );
+    // armored neck bands
+    for (let i = 0; i < 3; i += 1) {
+      const u = 0.2 + i * 0.27;
+      const cx0 = 0.20 + (0.34 - 0.20) * u;
+      const cy0 = -0.60 + (-0.82 + 0.60) * u;
+      front.push(line([cx0 - 0.085, cy0 + 0.02], [cx0 + 0.085, cy0 - 0.01], 0.058, ink));
+      front.push(line([cx0 - 0.085, cy0 + 0.02], [cx0 + 0.085, cy0 - 0.01], 0.038, i % 2 ? sMid : sDark));
+      front.push(line([cx0 - 0.075, cy0 + 0.035], [cx0 + 0.075, cy0 + 0.005], 0.011, trim, 0.9 * pulse));
+    }
+    jewel(0.28, -0.68, 0.032);
+    // head
+    const head = `<g transform="translate(${n(headX)} ${n(headY)})">
+      <path d="M -0.05 -0.02 Q -0.06 -0.14 0.02 -0.14 L 0.06 -0.05 Z" fill="${coat}" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>
+      <path d="M -0.09 -0.045 Q -0.13 -0.03 -0.10 0.005 L -0.06 0.02 Z" fill="${coatDark}" stroke="${ink}" stroke-width="${n(ow * 1.6)}"/>
+      <path d="M -0.08 -0.05 C -0.02 -0.11 0.10 -0.09 0.15 -0.03 L 0.23 0.05 Q 0.24 0.11 0.16 0.10 L 0.02 0.09 Q -0.07 0.07 -0.09 0.00 Z" fill="${coat}" stroke="${ink}" stroke-width="${n(ow * 2.1)}" stroke-linejoin="round"/>
+      <path d="M -0.04 0.05 Q 0.06 0.10 0.16 0.09" fill="none" stroke="${coatLite}" stroke-width=".022" stroke-linecap="round" opacity=".6"/>
+      <circle cx="0.07" cy="-0.015" r="0.022" fill="${ink}"/>
+      <circle cx="0.063" cy="-0.022" r="0.007" fill="#ffffff"/>
+      <ellipse cx="0.215" cy="0.068" rx="0.016" ry="0.012" fill="${ink}"/>
+    </g>`;
+    front.push(head);
+    // chanfron (face armor) with a glowing horn and gem
+    front.push(
+      `<g transform="translate(${n(headX)} ${n(headY)})">` +
+        plate(`M -0.07 -0.065 C -0.02 -0.135 0.12 -0.105 0.16 -0.045 L 0.20 0.0 L 0.12 0.035 L 0.03 -0.03 Q -0.03 -0.05 -0.07 -0.02 Z`, `url(#${gid}st)`) +
+        `<path d="M -0.065 -0.062 C -0.015 -0.128 0.115 -0.10 0.155 -0.042 L 0.195 0.0" fill="none" stroke="${trim}" stroke-width=".014" opacity="${n(0.9 * pulse)}"/>` +
+        `<path d="M 0.03 -0.12 Q 0.06 -0.30 0.16 -0.33 Q 0.11 -0.20 0.11 -0.09 Z" fill="url(#${gid}st)" stroke="${ink}" stroke-width="${n(ow * 2)}" stroke-linejoin="round"/>` +
+        `<path d="M 0.06 -0.14 Q 0.09 -0.26 0.15 -0.30" fill="none" stroke="${sLight}" stroke-width=".012" opacity=".8"/>` +
+        `<path d="M 0.05 -0.07 L 0.14 -0.055 L 0.17 -0.01" fill="none" stroke="${ink}" stroke-width="${n(ow * 1.4)}" opacity=".7"/>` +
+        `</g>`,
+    );
+    // brow gem sits on the forehead
+    jewel(headX + 0.09, headY - 0.07, 0.03);
+  } else {
+    front.push(line([0.20, -0.60], [0.32, -0.78], 0.24, ink));
+    front.push(line([0.20, -0.60], [0.32, -0.78], 0.20, coat));
+    // head
+    const head = `<g transform="translate(${n(headX)} ${n(headY)})">
+      <circle cx="-0.10" cy="-0.11" r="0.05" fill="${coat}" stroke="${ink}" stroke-width="${n(ow * 2)}"/>
+      <circle cx="-0.10" cy="-0.11" r="0.024" fill="${coatDark}"/>
+      <circle cx="0.055" cy="-0.14" r="0.05" fill="${coat}" stroke="${ink}" stroke-width="${n(ow * 2)}"/>
+      <circle cx="0.055" cy="-0.14" r="0.024" fill="${coatDark}"/>
+      <circle cx="0.0" cy="0.0" r="0.145" fill="${coat}" stroke="${ink}" stroke-width="${n(ow * 2.3)}"/>
+      <path d="M 0.07 -0.045 Q 0.18 -0.06 0.24 0.0 Q 0.25 0.07 0.16 0.075 Q 0.07 0.07 0.05 0.02 Z" fill="${coat}" stroke="${ink}" stroke-width="${n(ow * 2)}" stroke-linejoin="round"/>
+      <ellipse cx="0.235" cy="0.005" rx="0.035" ry="0.026" fill="#20242c" stroke="${ink}" stroke-width="${n(ow * 1.2)}"/>
+      <circle cx="0.225" cy="-0.006" r="0.008" fill="#ffffff" opacity=".7"/>
+      <circle cx="0.055" cy="-0.045" r="0.022" fill="${ink}"/>
+      <circle cx="0.048" cy="-0.052" r="0.007" fill="#ffffff"/>
+      <path d="M 0.10 0.055 Q 0.15 0.09 0.20 0.06" fill="none" stroke="${ink}" stroke-width=".012" stroke-linecap="round"/>
+    </g>`;
+    front.push(head);
+    // spiked collar
+    front.push(line([0.10, -0.66], [0.24, -0.62], 0.09, ink));
+    front.push(line([0.10, -0.66], [0.24, -0.62], 0.065, `url(#${gid}st)`));
+    front.push(line([0.09, -0.70], [0.24, -0.66], 0.016, trim, 0.9 * pulse));
+    for (let s = 0; s < 3; s += 1) {
+      const sx = 0.11 + s * 0.05;
+      const sy = -0.70 - s * 0.015;
+      front.push(
+        `<path d="M ${P(sx - 0.028, sy)} L ${P(sx + 0.005, sy - 0.095)} L ${P(sx + 0.03, sy + 0.005)} Z" fill="url(#${gid}st)" stroke="${ink}" stroke-width="${n(ow * 1.7)}" stroke-linejoin="round"/>`,
+      );
+    }
+    // helm brow plate with gem and horns
+    front.push(
+      `<g transform="translate(${n(headX)} ${n(headY)})">` +
+        plate(`M -0.14 -0.055 C -0.14 -0.14 -0.02 -0.17 0.10 -0.145 C 0.16 -0.13 0.175 -0.09 0.15 -0.06 L 0.06 -0.075 Q -0.04 -0.06 -0.14 -0.055 Z`, `url(#${gid}st)`) +
+        `<path d="M -0.135 -0.058 C -0.13 -0.136 -0.02 -0.165 0.10 -0.14 C 0.155 -0.126 0.17 -0.09 0.148 -0.063" fill="none" stroke="${trim}" stroke-width=".014" opacity="${n(0.9 * pulse)}"/>` +
+        `<path d="M -0.10 -0.14 Q -0.22 -0.22 -0.18 -0.34 Q -0.10 -0.25 0.01 -0.165 Z" fill="url(#${gid}st)" stroke="${ink}" stroke-width="${n(ow * 2)}" stroke-linejoin="round"/>` +
+        `<path d="M 0.02 -0.165 Q 0.10 -0.28 0.12 -0.38 Q 0.02 -0.27 -0.03 -0.155 Z" fill="url(#${gid}st)" stroke="${ink}" stroke-width="${n(ow * 2)}" stroke-linejoin="round"/>` +
+        `<path d="M 0.02 -0.07 L 0.14 -0.085" fill="none" stroke="${ink}" stroke-width="${n(ow * 1.3)}" opacity=".7"/>` +
+        `</g>`,
+    );
+    jewel(headX + 0.03, headY - 0.09, 0.03);
+  }
+
+  // ---------- body armor and saddle ----------
+  // Rump shield plate on both mounts.
+  front.push(plate(`M -0.40 -0.60 C -0.36 -0.72 -0.20 -0.77 -0.05 -0.74 L -0.06 -0.46 C -0.18 -0.42 -0.32 -0.44 -0.39 -0.50 Z`, `url(#${gid}st)`));
+  front.push(`<path d="M -0.39 -0.60 C -0.35 -0.71 -0.20 -0.76 -0.06 -0.73 L -0.07 -0.47" fill="none" stroke="${trim}" stroke-width=".015" opacity="${n(0.9 * pulse)}"/>`);
+  jewel(-0.22, -0.58, 0.04);
+  // shoulder / chest plate with spikes and gem.
+  const shy = kind === "horse" ? -0.56 : -0.60;
+  front.push(plate(`M 0.10 ${shy - 0.12} C 0.22 ${shy - 0.16} 0.34 ${shy - 0.09} 0.36 ${shy + 0.03} C 0.34 ${shy + 0.13} 0.24 ${shy + 0.16} 0.14 ${shy + 0.12} C 0.08 ${shy + 0.06} 0.07 ${shy - 0.05} 0.10 ${shy - 0.12} Z`, `url(#${gid}st)`));
+  front.push(`<path d="M 0.11 ${shy - 0.115} C 0.22 ${shy - 0.155} 0.33 ${shy - 0.085} 0.355 ${shy + 0.025}" fill="none" stroke="${trim}" stroke-width=".016" opacity="${n(0.9 * pulse)}"/>`);
+  front.push(`<path d="M 0.16 ${shy - 0.05} L 0.24 ${shy - 0.03} L 0.20 ${shy + 0.06} Z" fill="${sLight}" opacity=".55"/>`);
+  jewel(0.24, shy - 0.01, 0.04);
+  // big shoulder spikes
+  front.push(`<path d="M 0.13 ${shy - 0.10} L 0.03 ${shy - 0.28} L 0.20 ${shy - 0.12} Z" fill="url(#${gid}st)" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`);
+  front.push(`<path d="M 0.21 ${shy - 0.11} L 0.19 ${shy - 0.31} L 0.29 ${shy - 0.07} Z" fill="url(#${gid}st)" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`);
+  // saddle blanket and saddle
+  const sx = kind === "horse" ? -0.04 : -0.06;
+  const sy = kind === "horse" ? -0.74 : -0.80;
+  front.push(plate(`M ${sx - 0.17} ${sy + 0.03} L ${sx + 0.17} ${sy + 0.02} L ${sx + 0.15} ${sy + 0.20} L ${sx + 0.02} ${sy + 0.25} L ${sx - 0.14} ${sy + 0.18} Z`, spec.accent));
+  front.push(`<path d="M ${sx - 0.16} ${sy + 0.05} L ${sx + 0.16} ${sy + 0.04}" stroke="${trim}" stroke-width=".014" opacity="${n(0.8 * pulse)}"/>`);
+  front.push(`<path d="M ${sx - 0.13} ${sy - 0.01} Q ${sx} ${sy + 0.03} ${sx + 0.13} ${sy - 0.01} L ${sx + 0.12} ${sy + 0.05} L ${sx - 0.12} ${sy + 0.05} Z" fill="#4b3220" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`);
+
+  // Near legs drawn after the body so they sit in front.
+  if (kind === "horse") {
+    front.push(leg(-0.20, -0.46, 0.15, false, false, 0.068));
+    front.push(leg(0.24, -0.46, 3.25, false, true, 0.062));
+  } else {
+    front.push(leg(-0.22, -0.44, 0.15, false, false, 0.125));
+    front.push(leg(0.22, -0.44, 3.25, false, true, 0.12));
+  }
+  // Stirrup and leather strap under the saddle.
+  front.push(line([sx + 0.03, sy + 0.08], [sx + 0.05, sy + 0.30], 0.018, "#3a2718"));
+  front.push(`<path d="M ${sx - 0.01} ${sy + 0.30} L ${sx + 0.11} ${sy + 0.30} L ${sx + 0.09} ${sy + 0.37} L ${sx + 0.01} ${sy + 0.37} Z" fill="none" stroke="${sLight}" stroke-width=".014"/>`);
+
+  // ---------- the rider ----------
+  const rider: string[] = [];
+  const swing = Math.sin(t * 2.6 + o.phase) * 0.14;
+  const ang = -1.55 + swing + attack * 1.95;
+  const lean = -0.10 - attack * 0.10;
+  // far leg
+  rider.push(line([0.0, 0.0], [0.10, 0.04], 0.055, ink));
+  rider.push(line([0.10, 0.04], [0.07, 0.19], 0.05, ink));
+  rider.push(line([0.0, 0.0], [0.10, 0.04], 0.036, sDeep));
+  rider.push(line([0.10, 0.04], [0.07, 0.19], 0.032, sDeep));
+  // cape
+  rider.push(
+    `<path d="M -0.01 -0.24 Q ${P(-0.14, -0.20 + sway * 0.02)} ${P(-0.20, -0.02 + sway * 0.05)} Q ${P(-0.08, -0.06)} ${P(-0.02, -0.08)} Z" fill="${spec.accent}" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`,
+  );
+  // near leg: cuisse, knee cop and greave into the stirrup
+  rider.push(line([0.0, -0.01], [0.11, 0.05], 0.06, ink));
+  rider.push(line([0.11, 0.05], [0.08, 0.24], 0.052, ink));
+  rider.push(line([0.0, -0.01], [0.11, 0.05], 0.04, sMid));
+  rider.push(line([0.11, 0.05], [0.08, 0.24], 0.034, sLight));
+  rider.push(`<circle cx="0.11" cy="0.05" r="0.042" fill="url(#${gid}st)" stroke="${ink}" stroke-width="${n(ow * 1.7)}"/>`);
+  rider.push(jewel(0.11, 0.05, 0.02));
+  rider.push(line([0.085, 0.245], [0.15, 0.26], 0.05, ink));
+  rider.push(line([0.085, 0.255], [0.155, 0.268], 0.032, sDark));
+  rider.push(line([0.075, 0.20], [0.095, 0.21], 0.03, trim, 0.9 * pulse));
+  // torso plate
+  rider.push(plate(`M -0.07 0.0 L 0.08 0.0 L 0.10 -0.24 L -0.01 -0.30 L -0.09 -0.16 Z`, `url(#${gid}st)`));
+  rider.push(`<path d="M -0.04 -0.26 L 0.03 -0.15 L 0.085 -0.25" fill="none" stroke="${trim}" stroke-width=".016" opacity="${n(0.9 * pulse)}"/>`);
+  rider.push(line([-0.07, -0.03], [0.08, -0.03], 0.026, "#3a2718"));
+  rider.push(`<circle cx="0.03" cy="-0.03" r="0.018" fill="${gem}" stroke="${ink}" stroke-width=".012"/>`);
+  jewel(0.025, -0.17, 0.03);
+  // near arm holding the blade
+  const hand: Pt = [0.21, -0.17 + attack * 0.03];
+  rider.push(line([0.04, -0.24], [0.14, -0.10], 0.052, ink));
+  rider.push(line([0.14, -0.10], hand, 0.05, ink));
+  rider.push(line([0.04, -0.24], [0.14, -0.10], 0.034, sMid));
+  rider.push(line([0.14, -0.10], hand, 0.032, sLight));
+  rider.push(jewel(0.14, -0.10, 0.018));
+  // pauldron with spike and gem
+  rider.push(`<circle cx="0.015" cy="-0.26" r="0.075" fill="url(#${gid}st)" stroke="${ink}" stroke-width="${n(ow * 1.9)}"/>`);
+  rider.push(`<path d="M -0.035 -0.31 Q -0.11 -0.36 -0.10 -0.44 Q -0.03 -0.39 0.02 -0.33 Z" fill="url(#${gid}st)" stroke="${ink}" stroke-width="${n(ow * 1.8)}" stroke-linejoin="round"/>`);
+  rider.push(`<path d="M -0.05 -0.265 Q 0.01 -0.335 0.075 -0.275" fill="none" stroke="${trim}" stroke-width=".014" opacity="${n(0.9 * pulse)}"/>`);
+  rider.push(jewel(0.02, -0.265, 0.026));
+  // helm: steel shell, dark visor with a glowing slit, brow glow, horns and plume
+  const hx = 0.075 + lean * 0.2;
+  const hy = -0.41;
+  rider.push(
+    `<path d="M ${P(hx - 0.06, hy - 0.075)} Q ${P(hx - 0.22, hy - 0.14)} ${P(hx - 0.25, hy - 0.02 + sway * 0.02)} Q ${P(hx - 0.15, hy + 0.01)} ${P(hx - 0.06, hy + 0.01)} Z" fill="${trim}" stroke="${ink}" stroke-width="${n(ow * 1.8)}" stroke-linejoin="round"/>`,
+  );
+  rider.push(`<path d="M ${P(hx - 0.05, hy - 0.07)} Q ${P(hx - 0.18, hy - 0.12)} ${P(hx - 0.22, hy - 0.03)}" fill="none" stroke="${gem}" stroke-width=".02" opacity="${n(0.7 * pulse)}"/>`);
+  rider.push(`<circle cx="${n(hx)}" cy="${n(hy)}" r="0.09" fill="url(#${gid}st)" stroke="${ink}" stroke-width="${n(ow * 2)}"/>`);
+  rider.push(`<path d="M ${P(hx - 0.07, hy - 0.01)} L ${P(hx + 0.085, hy - 0.015)} L ${P(hx + 0.07, hy + 0.035)} L ${P(hx - 0.03, hy + 0.05)} Z" fill="#1c2230" stroke="${ink}" stroke-width="${n(ow * 1.4)}"/>`);
+  rider.push(`<line x1="${n(hx - 0.045)}" y1="${n(hy + 0.012)}" x2="${n(hx + 0.07)}" y2="${n(hy + 0.008)}" stroke="${gem}" stroke-width=".018" stroke-linecap="round" opacity="${n(0.95 * pulse)}"/>`);
+  rider.push(aura(hx + 0.01, hy + 0.01, 0.075));
+  rider.push(`<path d="M ${P(hx - 0.065, hy - 0.04)} Q ${P(hx - 0.02, hy - 0.09)} ${P(hx + 0.08, hy - 0.05)}" fill="none" stroke="${trim}" stroke-width=".016" opacity="${n(0.9 * pulse)}"/>`);
+  rider.push(`<path d="M ${P(hx - 0.055, hy - 0.06)} Q ${P(hx - 0.14, hy - 0.14)} ${P(hx - 0.15, hy - 0.24)} Q ${P(hx - 0.07, hy - 0.16)} ${P(hx - 0.01, hy - 0.08)} Z" fill="url(#${gid}st)" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`);
+  rider.push(`<path d="M ${P(hx + 0.03, hy - 0.08)} Q ${P(hx + 0.12, hy - 0.19)} ${P(hx + 0.16, hy - 0.26)} Q ${P(hx + 0.07, hy - 0.17)} ${P(hx + 0.00, hy - 0.07)} Z" fill="url(#${gid}st)" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`);
+  // blade: glowing elemental sword with a slash arc on attack
+  const dir: Pt = [Math.cos(ang), Math.sin(ang)];
+  const perp: Pt = [-dir[1], dir[0]];
+  const bladeBase: Pt = [hand[0] + dir[0] * 0.06, hand[1] + dir[1] * 0.06];
+  const bladeTip: Pt = [hand[0] + dir[0] * 0.48, hand[1] + dir[1] * 0.48];
+  if (attack > 0.12) {
+    const arcR = 0.44;
+    const a0 = ang - 1.05;
+    const a1 = ang + 0.08;
+    const p0: Pt = [hand[0] + Math.cos(a0) * arcR, hand[1] + Math.sin(a0) * arcR];
+    const p1: Pt = [hand[0] + Math.cos(a1) * arcR, hand[1] + Math.sin(a1) * arcR];
+    rider.push(`<path d="M ${P(p0[0], p0[1])} A ${n(arcR)} ${n(arcR)} 0 0 1 ${P(p1[0], p1[1])}" fill="none" stroke="${trim}" stroke-width="${n(0.075 * attack + 0.02)}" stroke-linecap="round" opacity="${n(0.55 * attack)}"/>`);
+    rider.push(`<path d="M ${P(p0[0], p0[1])} A ${n(arcR)} ${n(arcR)} 0 0 1 ${P(p1[0], p1[1])}" fill="none" stroke="#ffffff" stroke-width=".022" stroke-linecap="round" opacity="${n(0.7 * attack)}"/>`);
+  }
+  rider.push(line([bladeBase[0], bladeBase[1]], [bladeTip[0], bladeTip[1]], 0.1, trim, 0.28 * pulse));
+  rider.push(`<path d="M ${P(bladeBase[0] + perp[0] * 0.042, bladeBase[1] + perp[1] * 0.042)} L ${P(bladeTip[0], bladeTip[1])} L ${P(bladeBase[0] - perp[0] * 0.042, bladeBase[1] - perp[1] * 0.042)} Z" fill="url(#${gid}bl)" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`);
+  rider.push(line([bladeBase[0], bladeBase[1]], [bladeTip[0] - dir[0] * 0.03, bladeTip[1] - dir[1] * 0.03], 0.012, "#ffffff", 0.8));
+  rider.push(line([hand[0] - perp[0] * 0.07, hand[1] - perp[1] * 0.07], [hand[0] + perp[0] * 0.07, hand[1] + perp[1] * 0.07], 0.03, ink));
+  rider.push(line([hand[0] - perp[0] * 0.06, hand[1] - perp[1] * 0.06], [hand[0] + perp[0] * 0.06, hand[1] + perp[1] * 0.06], 0.018, trim));
+  rider.push(`<circle cx="${n(hand[0])}" cy="${n(hand[1])}" r="0.035" fill="url(#${gid}st)" stroke="${ink}" stroke-width="${n(ow * 1.8)}"/>`);
+
+  front.push(`<g transform="translate(${n(sx)} ${n(sy - 0.02 + bob)}) rotate(${n(-attack * 6)})">${rider.join("")}</g>`);
+
+  // Frame position: same drift, lift and knock-back clamp as the other actors.
+  let bodyCx = o.slotX * o.width + pose.drift * o.size * 0.6;
+  const actor = o.scene.actors[o.index];
+  if (o.style === "fight" && actor?.action === "fight") {
+    const margin = o.width * 0.03;
+    const reach = o.size * 0.7;
+    const lo = margin + reach;
+    const hi = o.width - margin - reach;
+    bodyCx = lo <= hi ? clamp(bodyCx, lo, hi) : o.width / 2;
+  }
+  const lift = Math.max(0, pose.lift) * o.size * 1.5;
+  const rotTilt = Math.atan2(Math.sin(pose.rootTilt), Math.cos(pose.rootTilt));
+  const rot = -(pose.lean * 45) - rotTilt * (180 / Math.PI);
+  const shadowScale = clamp(1 - Math.max(0, pose.lift) * 1.4, 0.45, 1);
+  const outer = defs + [
+    `<ellipse cx="${n(bodyCx)}" cy="${n(o.groundY)}" rx="${n(o.size * 0.56 * shadowScale)}" ry="${n(o.size * 0.085 * shadowScale)}" fill="#000000" opacity="${n(0.4 * shadowScale)}"/>`,
+    `<ellipse cx="${n(bodyCx)}" cy="${n(o.groundY)}" rx="${n(o.size * 0.74 * shadowScale)}" ry="${n(o.size * 0.11 * shadowScale)}" fill="#000000" opacity="${n(0.14 * shadowScale)}"/>`,
+  ].join("");
+  const mounted = bob < 0 ? -0.008 : 0.008;
+  return `${outer}<g transform="translate(${n(bodyCx)} ${n(o.groundY - lift)}) scale(${facing * o.size} ${o.size})"><g transform="rotate(${n(rot)} 0 -0.32)"><g transform="translate(0 ${n(-mounted)})">${back.join("")}${front.join("")}</g></g></g>`;
+}
 function drawActor(o: ActorFrame): string {
   const actor = o.scene.actors[o.index];
   const cutout = o.characterImages?.[actor?.char ?? -1];
@@ -1337,6 +1663,10 @@ function drawActor(o: ActorFrame): string {
   // Dragons and other monsters replace the rival stick fighter with a real beast.
   if (spec.monster === "dragon") {
     return drawDragonActor(o, spec, pose, palette, facing === 1 ? 1 : -1);
+  }
+  // Armored mounts: the fighter rides an armored horse or polar bear into battle.
+  if (spec.mount === "horse" || spec.mount === "polarBear") {
+    return drawMountActor(o, spec, pose, palette, facing === 1 ? 1 : -1);
   }
   const edge = style === "stick" ? 0 : 1;
 

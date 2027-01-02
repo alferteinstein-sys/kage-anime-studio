@@ -321,7 +321,7 @@ function weatherText(weather: WeatherKey, amount: number): string {
 function pickStyle(idea: string): AnimStyle {
   if (/\b(roblox|blocky|blocks|noob|obby|voxel)\b/i.test(idea)) return "blocky";
   if (/\b(stick ?man|stick ?men|stick ?figure|stick ?figures|stickman)\b/i.test(idea)) return "fight";
-  if (/\b(fight|fights|fighting|battle|battles|duel|duels|versus|vs|box|boxes|boxing|punch|punches|punching|kick|kicks|kung ?fu|karate|brawl|clash|clashes|showdown|sparring|sword|swords|swordfight|weapon|weapons|blade|blades|saber|sabers|katana|katanas|axe|axes|spear|spears|scythe|scythes|fighters?|warriors?|dragons?|wyverns?|drakes?|monsters?|beasts?|serpents?|trolls?|ogres?|demons?)\b/i.test(idea)) return "fight";
+  if (/\b(fight|fights|fighting|battle|battles|duel|duels|versus|vs|box|boxes|boxing|punch|punches|punching|kick|kicks|kung ?fu|karate|brawl|clash|clashes|showdown|sparring|sword|swords|swordfight|weapon|weapons|blade|blades|saber|sabers|katana|katanas|axe|axes|spear|spears|scythe|scythes|fighters?|warriors?|dragons?|wyverns?|drakes?|monsters?|beasts?|serpents?|trolls?|ogres?|demons?|horses?|steeds?|polar bears?|ice bears?|horsemen?|mounted)\b/i.test(idea)) return "fight";
   if (/\b(kids?|child|children|cartoon|chibi|kawaii|cute|funny|silly|comedy|puppy|kitten|fairy ?tale|preschool)\b/i.test(idea)) return "kids";
   return "anime";
 }
@@ -332,7 +332,7 @@ export function isBrightStyle(style: AnimStyle | undefined): boolean {
 }
 
 function pickGenre(idea: string): GenreKey {
-  if (/\b(fight|fights|fighting|battle|battles|duel|duels|versus|vs|combat|punch|punching|kick|kicks|sword|swords|swordfight|weapon|weapons|blade|blades|saber|katana|ninja|samurai|kung|box|boxes|boxing|clash|clashes|war|brawl|beat|enemy|monster|monsters|boss|axe|axes|spear|spears|scythe|scythes|fighters?|warriors?|dragons?|wyverns?|drakes?|beasts?|serpents?|trolls?|ogres?|demons?)\b/i.test(idea)) {
+  if (/\b(fight|fights|fighting|battle|battles|duel|duels|versus|vs|combat|punch|punching|kick|kicks|sword|swords|swordfight|weapon|weapons|blade|blades|saber|katana|ninja|samurai|kung|box|boxes|boxing|clash|clashes|war|brawl|beat|enemy|monster|monsters|boss|axe|axes|spear|spears|scythe|scythes|fighters?|warriors?|dragons?|wyverns?|drakes?|beasts?|serpents?|trolls?|ogres?|demons?|horses?|steeds?|polar bears?|ice bears?|horsemen?|mounted)\b/i.test(idea)) {
     return "fight";
   }
   if (/\b(comedy|funny|silly|prank|joke|chaos|dance|party|meme|goofy|laugh|hilarious|festival)\b/i.test(idea)) {
@@ -831,6 +831,22 @@ function buildCast(
   // If the prompt asks for a dragon or another monster, the rival becomes that monster.
   if (style === "fight") {
     const gear = fighterGear(idea);
+    // Armored mounts: a horse or a polar bear the fighters ride into battle.
+    const mountCues: Array<{ key: "horse" | "polarBear"; idx: number; plural: boolean }> = [];
+    const horseMatch = idea.match(/\b(horses?|steeds?|stallions?|ponies|pony|mustangs?|mares?|horsemen?|horseman|mounted)\b/i);
+    if (horseMatch) {
+      mountCues.push({ key: "horse", idx: horseMatch.index ?? 0, plural: /^(horses|steeds|stallions|ponies|horsemen|mounted)$/i.test(horseMatch[1]) });
+    }
+    const bearMatch = idea.match(/\b(polar bears?|ice bears?|white bears?|arctic bears?|bears?)\b/i);
+    if (bearMatch) {
+      mountCues.push({ key: "polarBear", idx: bearMatch.index ?? 0, plural: /^(polar bears|ice bears|white bears|arctic bears|bears)$/i.test(bearMatch[1]) });
+    }
+    mountCues.sort((a, b) => a.idx - b.idx);
+    if (mountCues.length) {
+      hero.mount = mountCues[0].key;
+      if (mountCues[0].plural) rival.mount = mountCues[0].key;
+      if (mountCues.length > 1) rival.mount = mountCues[1].key;
+    }
     const monsterWord = idea.match(/\b(dragon|dragons|wyvern|wyverns|drake|drakes|monster|monsters|beast|beasts|serpent|serpents|troll|trolls|demon|demons|ogre|ogres)\b/i);
     if (monsterWord) {
       const kind = monsterWord[1].toLowerCase();
@@ -868,6 +884,7 @@ function buildCast(
       hero.element = hElement;
       hero.weapon = gear[0].weapon;
       rival.monster = "dragon";
+      rival.mount = undefined;
       rival.element = mElement;
       rival.weapon = undefined;
       rival.top = mc.top;
