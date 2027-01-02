@@ -13,8 +13,8 @@ jobs:
       - run: |
           cat .kage-up3/c-* | xz -d > /tmp/k.patch
           patch -p1 --no-backup-if-mismatch < /tmp/k.patch
-          test "$(git hash-object <lib/local/fight.ts>)" = "440d7e5512e8a86e9ba0f741911b3394e8dd077c"
-          test "$(git hash-object <lib/local/rig.ts>)" = "c048a12de6683c8f31d400a980202b4ca1614c67"
+          test "$(git hash-object lib/local/fight.ts)" = "440d7e5512e8a86e9ba0f741911b3394e8dd077c"
+          test "$(git hash-object lib/local/rig.ts)" = "c048a12de6683c8f31d400a980202b4ca1614c67"
           rm -rf .kage-up3 .github/workflows/kage-assemble.yml
           git config user.name "KAGE Bot"
           git config user.email "kage-bot@users.noreply.github.com"
