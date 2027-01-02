@@ -295,7 +295,7 @@ function weatherText(weather: WeatherKey, amount: number): string {
 function pickStyle(idea: string): AnimStyle {
   if (/\b(roblox|blocky|blocks|noob|obby|voxel)\b/i.test(idea)) return "blocky";
   if (/\b(stick ?man|stick ?men|stick ?figure|stick ?figures|stickman)\b/i.test(idea)) return "fight";
-  if (/\b(fight|fights|fighting|battle|battles|duel|duels|versus|vs|box|boxes|boxing|punch|punches|punching|kick|kicks|kung ?fu|karate|brawl|clash|clashes|showdown|sparring|sword|swords|swordfight|weapon|weapons|blade|blades|saber|sabers|katana|katanas|axe|axes|spear|spears|scythe|scythes|fighters?|warriors?)\b/i.test(idea)) return "fight";
+  if (/\b(fight|fights|fighting|battle|battles|duel|duels|versus|vs|box|boxes|boxing|punch|punches|punching|kick|kicks|kung ?fu|karate|brawl|clash|clashes|showdown|sparring|sword|swords|swordfight|weapon|weapons|blade|blades|saber|sabers|katana|katanas|axe|axes|spear|spears|scythe|scythes|fighters?|warriors?|dragons?|wyverns?|drakes?|monsters?|beasts?|serpents?|trolls?|ogres?|demons?)\b/i.test(idea)) return "fight";
   if (/\b(kids?|child|children|cartoon|chibi|kawaii|cute|funny|silly|comedy|puppy|kitten|fairy ?tale|preschool)\b/i.test(idea)) return "kids";
   return "anime";
 }
@@ -306,7 +306,7 @@ export function isBrightStyle(style: AnimStyle | undefined): boolean {
 }
 
 function pickGenre(idea: string): GenreKey {
-  if (/\b(fight|fights|fighting|battle|battles|duel|duels|versus|vs|combat|punch|punching|kick|kicks|sword|swords|swordfight|weapon|weapons|blade|blades|saber|katana|ninja|samurai|kung|box|boxes|boxing|clash|clashes|war|brawl|beat|enemy|monster|boss|axe|axes|spear|spears|scythe|scythes|fighters?|warriors?)\b/i.test(idea)) {
+  if (/\b(fight|fights|fighting|battle|battles|duel|duels|versus|vs|combat|punch|punching|kick|kicks|sword|swords|swordfight|weapon|weapons|blade|blades|saber|katana|ninja|samurai|kung|box|boxes|boxing|clash|clashes|war|brawl|beat|enemy|monster|monsters|boss|axe|axes|spear|spears|scythe|scythes|fighters?|warriors?|dragons?|wyverns?|drakes?|beasts?|serpents?|trolls?|ogres?|demons?)\b/i.test(idea)) {
     return "fight";
   }
   if (/\b(comedy|funny|silly|prank|joke|chaos|dance|party|meme|goofy|laugh|hilarious|festival)\b/i.test(idea)) {
