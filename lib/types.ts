@@ -173,6 +173,12 @@ export interface CharacterSpec {
   monster?: "dragon";
   /** Fight scenes: armored mount this fighter rides into battle. */
   mount?: "horse" | "polarBear" | "armoredWolf" | "armoredStag";
+  /** Fight scenes: armor plate color, taken from the prompt words or seeded for this plan. */
+  armor?: string;
+  /** Fight scenes: armor silhouette style (plate, scale, rune, crystal). */
+  armorStyle?: "plate" | "scale" | "rune" | "crystal";
+  /** Fight scenes: signature move name, for example "Fire Lance Charge". */
+  ability?: string;
 }
 
 /** One character that appears in a shot, with the clip it plays. */

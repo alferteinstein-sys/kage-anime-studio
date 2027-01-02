@@ -1657,6 +1657,18 @@ function finishingLayer(c: Ctx, scene: FilmScene, focusX: number, focusY: number
     const skew = W * (0.15 + rng() * 0.12);
     parts.push(`<path d="M ${f(x)} 0 L ${f(x + wTop)} 0 L ${f(x + wBot + skew)} ${f(c.horizon)} L ${f(x + skew)} ${f(c.horizon)} Z" fill="${shaftColor}" fill-opacity="${f(0.035 + rng() * 0.035)}"/>`);
   }
+  // Dramatic key light: one strong beam from the upper left, with a bright core and a
+  // cool counter-rim from the right. Pure SVG shapes, so the paint cost stays low.
+  parts.push(
+    `<path d="M ${f(W * 0.01)} 0 L ${f(W * 0.15)} 0 L ${f(W * 0.5)} ${f(c.horizon)} L ${f(W * 0.3)} ${f(c.horizon)} Z" fill="${p.highlight}" fill-opacity=".06"/>` +
+      `<path d="M ${f(W * 0.04)} 0 L ${f(W * 0.085)} 0 L ${f(W * 0.4)} ${f(c.horizon)} L ${f(W * 0.34)} ${f(c.horizon)} Z" fill="${p.glow}" fill-opacity=".07"/>` +
+      `<path d="M ${f(W * 0.82)} 0 L ${f(W * 0.92)} 0 L ${f(W * 0.78)} ${f(c.horizon * 0.8)} L ${f(W * 0.72)} ${f(c.horizon * 0.8)} Z" fill="${p.highlight}" fill-opacity=".04"/>`,
+  );
+  // Deep framing shadows in the top corners pull the eye toward the lit middle of the scene.
+  parts.push(
+    `<path d="M 0 0 L ${f(W * 0.24)} 0 Q ${f(W * 0.06)} ${f(H * 0.12)} 0 ${f(H * 0.32)} Z" fill="${p.shadow}" fill-opacity=".34"/>` +
+      `<path d="M ${f(W)} 0 L ${f(W * 0.78)} 0 Q ${f(W * 0.94)} ${f(H * 0.1)} ${f(W)} ${f(H * 0.28)} Z" fill="${p.shadow}" fill-opacity=".3"/>`,
+  );
   // Floating light motes in the air.
   const motes = Math.round(20 * clamp((W * H) / (1280 * 720), 0.6, 2.2));
   for (let i = 0; i < motes; i += 1) {

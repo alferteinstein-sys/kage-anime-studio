@@ -687,20 +687,163 @@ function fighterGear(idea: string): Array<{ element: ElementKey; weapon: WeaponK
     { key: "spear", re: /\b(spear|spears|lance|lances|pike|pikes|trident|tridents|javelin|javelins|halberd|halberds)\b/i },
     { key: "scythe", re: /\b(scythe|scythes|sickle|sickles|reaper|reapers)\b/i },
   ];
-  const weapons: WeaponKind[] = [];
-  for (const w of weaponCues) if (w.re.test(idea) && !weapons.includes(w.key)) weapons.push(w.key);
+  // Weapons and elements are ordered by where they appear in the prompt, so the first fighter named
+  // gets the first gear named.
+  const weaponHits: Array<{ key: WeaponKind; idx: number }> = [];
+  for (const w of weaponCues) {
+    const m = w.re.exec(idea);
+    if (m && !weaponHits.some((h) => h.key === w.key)) weaponHits.push({ key: w.key, idx: m.index });
+  }
+  weaponHits.sort((a, b) => a.idx - b.idx);
+  const weapons = weaponHits.map((w) => w.key);
+  const elementHits: Array<{ key: ElementKey; idx: number }> = [];
+  for (const cue of ELEMENT_CUES) {
+    if (!elements.includes(cue.key)) continue;
+    const m = cue.re.exec(idea);
+    elementHits.push({ key: cue.key, idx: m ? m.index : 0 });
+  }
+  elementHits.sort((a, b) => a.idx - b.idx);
   const defaultWeapon = (e: ElementKey): WeaponKind => ELEMENT_CUES.find((c) => c.key === e)?.weapon ?? "sword";
   const fallback: ElementKey[] = ["fire", "ice", "lightning", "wind", "earth"];
-  const picks: ElementKey[] = [];
+  const picks: Array<ElementKey | undefined> = [undefined, undefined];
+  if (weaponHits.length === 2) {
+    // Each element goes to the weapon named nearest to it ("lightning axe knight" keeps its lightning).
+    for (const eh of elementHits) {
+      const slot = Math.abs(weaponHits[0].idx - eh.idx) <= Math.abs(weaponHits[1].idx - eh.idx) ? 0 : 1;
+      if (!picks[slot]) picks[slot] = eh.key;
+    }
+  }
+  for (const eh of elementHits) {
+    if (picks.includes(eh.key)) continue;
+    if (!picks[0]) picks[0] = eh.key;
+    else if (!picks[1]) picks[1] = eh.key;
+  }
   for (const e of [...elements, ...fallback]) {
-    if (picks.length < 2 && !picks.includes(e)) picks.push(e);
+    for (let i = 0; i < 2; i += 1) {
+      if (!picks[i] && !picks.includes(e)) picks[i] = e;
+    }
   }
   return [0, 1].map((i) => {
-    const element = picks[i];
+    const element = picks[i] as ElementKey;
     const weapon =
       weapons.length === 0 ? defaultWeapon(element) : weapons.length === 1 ? weapons[0] : weapons[i % weapons.length];
     return { element, weapon };
   });
+}
+
+/* ---------- prompt-driven looks: armor color, hair color, armor style and signature move ---------- */
+
+const LOOK_COLORS: Array<{ name: string; re: RegExp; hex: string }> = [
+  { name: "red", re: /\b(red|crimson|scarlet|ruby)\b/i, hex: "#b8323a" },
+  { name: "green", re: /\b(green|emerald|jade)\b/i, hex: "#2f8a52" },
+  { name: "blue", re: /\b(blue|azure|sapphire|cobalt|navy)\b/i, hex: "#2f63c4" },
+  { name: "gold", re: /\b(gold|golden|yellow|amber)\b/i, hex: "#d4a02f" },
+  { name: "black", re: /\b(black|obsidian|ebony|onyx)\b/i, hex: "#2b2d3f" },
+  { name: "white", re: /\b(white|ivory|pearl)\b/i, hex: "#e6ecf5" },
+  { name: "silver", re: /\b(silver|steel|chrome|platinum)\b/i, hex: "#b9c6d8" },
+  { name: "purple", re: /\b(purple|violet|amethyst)\b/i, hex: "#7443b5" },
+  { name: "bronze", re: /\b(bronze|copper|orange|rust)\b/i, hex: "#b26a34" },
+  { name: "teal", re: /\b(teal|turquoise|cyan)\b/i, hex: "#2c9c94" },
+  { name: "pink", re: /\b(pink|rose|magenta)\b/i, hex: "#d45f95" },
+  { name: "brown", re: /\b(brown|leather|tan)\b/i, hex: "#7a5232" },
+];
+
+const ARMOR_STYLES: Array<{ key: NonNullable<CharacterSpec["armorStyle"]>; re: RegExp; weak?: boolean }> = [
+  { key: "plate", re: /\b(plate|plated|cuirass|chainmail|chain[- ]mail|breastplate|full[- ]plate)\b/i },
+  { key: "plate", re: /\b(knights?|paladins?|armored|armoured|squire)\b/i, weak: true },
+  { key: "scale", re: /\b(scales?|scaled|dragonscale|dragon-scale|serpent[- ]scale)\b/i },
+  { key: "crystal", re: /\b(crystals?|glacial|frost[- ]armor|ice[- ]armor|icy[- ]armor)\b/i },
+  { key: "rune", re: /\b(runes?|runic|enchanted|arcane|spell[- ]forged|magic[- ]armor)\b/i },
+];
+
+const ARMOR_POOL = ["#3b6fc9", "#c7d7ea", "#2f8a52", "#b63c44", "#d4a02f", "#7443b5", "#b26a34", "#2c9c94", "#4a4f6a", "#d9dde6"];
+const ARMOR_STYLE_POOL: Array<NonNullable<CharacterSpec["armorStyle"]>> = ["plate", "scale", "rune", "crystal"];
+const FIGHTER_HAIR_POOL = ["#b8323a", "#d4a02f", "#2b2440", "#5b3a8c", "#c7d7ea", "#2f8a52", "#e8e4ff", "#d45f95", "#2f63c4"];
+const ABILITY_MOVES: Record<WeaponKind, string> = {
+  sword: "Blade Storm",
+  blade: "Twin Fang",
+  staff: "Star Surge",
+  hammer: "Quake Smash",
+  axe: "Cleaving Fury",
+  spear: "Lance Charge",
+  scythe: "Reap Cyclone",
+};
+
+type LookMention = { hex: string; idx: number; rival: boolean; weak?: boolean };
+
+/** Finds color words used for armor or hair, and marks which side of "vs" they sit on. */
+function lookMentions(idea: string): { armor: LookMention[]; hair: LookMention[] } {
+  const vs = idea.search(/\b(vs\.?|versus|against|fights?|fighting|battles?|battling|duels?|clashes?|clash)\b/i);
+  const armor: LookMention[] = [];
+  const hair: LookMention[] = [];
+  for (const c of LOOK_COLORS) {
+    const word = c.re.source.replace(/^\\b\(|\)\\b$/g, "");
+    const add = (list: LookMention[], idx: number, weak = false) => list.push({ hex: c.hex, idx, rival: vs > 0 && idx > vs, weak });
+    const armorRe = new RegExp(`\\b(${word})[\\s-]+(plate|armor|armour|mail|helm|helmet|cuirass|greaves|pauldrons|armored|armoured|clad)\\b`, "gi");
+    let m: RegExpExecArray | null;
+    while ((m = armorRe.exec(idea))) add(armor, m.index);
+    // Weak match: color before a class word, as in "silver bear knight" or "purple rune mage".
+    const classRe = new RegExp(`\\b(${word})\\b[\\s\\w-]{0,22}?\\b(knight|knights|paladin|warrior|mage|wizard|sorcerer|witch|archer|rogue|assassin|rider|monk|druid|berserker|champion|fighter|guardian|guard|bear|dragon)\\b`, "gi");
+    while ((m = classRe.exec(idea))) add(armor, m.index, true);
+    const hairBefore = new RegExp(`\\b(${word})[\\s-]+hair(ed)?\\b`, "gi");
+    while ((m = hairBefore.exec(idea))) add(hair, m.index);
+    const hairAfter = new RegExp(`\\bhair\\s+(is\\s+|of\\s+|in\\s+)?(${word})\\b`, "gi");
+    while ((m = hairAfter.exec(idea))) add(hair, m.index);
+  }
+  const byIdx = (a: LookMention, b: LookMention) => a.idx - b.idx;
+  return { armor: armor.sort(byIdx), hair: hair.sort(byIdx) };
+}
+
+interface FighterLook {
+  armor: string;
+  armorStyle: NonNullable<CharacterSpec["armorStyle"]>;
+  hair: string;
+}
+
+/** Builds two distinct fighter looks. Prompt words win; missing parts come from seeded pools. */
+function fighterLooks(idea: string, rng: () => number): [FighterLook, FighterLook] {
+  const mentions = lookMentions(idea);
+  const styleMentions: Array<{ key: NonNullable<CharacterSpec["armorStyle"]>; idx: number; rival: boolean; weak?: boolean }> = [];
+  const vs = idea.search(/\b(vs\.?|versus|against|fights?|fighting|battles?|battling|duels?|clashes?|clash)\b/i);
+  for (const s of ARMOR_STYLES) {
+    const m = s.re.exec(idea);
+    if (m) styleMentions.push({ key: s.key, idx: m.index, rival: vs > 0 && m.index > vs, weak: s.weak });
+  }
+  styleMentions.sort((a, b) => a.idx - b.idx);
+  const pickSide = <T extends { rival: boolean; weak?: boolean }>(list: T[]): [T | undefined, T | undefined] => {
+    const strong = list.filter((x) => !x.weak);
+    return [strong.find((x) => !x.rival) ?? list.find((x) => !x.rival), strong.find((x) => x.rival) ?? list.find((x) => x.rival)];
+  };
+  const [armorHero, armorRival] = pickSide(mentions.armor);
+  const [hairHero, hairRival] = pickSide(mentions.hair);
+  const [styleHero, styleRival] = pickSide(styleMentions);
+  const randomFrom = <T,>(pool: T[], avoid?: T): T => {
+    const options = pool.filter((p) => p !== avoid);
+    return options[Math.floor(rng() * options.length) % options.length];
+  };
+  const heroArmor = armorHero?.hex ?? randomFrom(ARMOR_POOL);
+  const rivalArmor = armorRival?.hex ?? randomFrom(ARMOR_POOL, heroArmor);
+  const heroStyle = styleHero?.key ?? randomFrom(ARMOR_STYLE_POOL);
+  const rivalStyle = styleRival?.key ?? randomFrom(ARMOR_STYLE_POOL, heroStyle);
+  const heroHair = hairHero?.hex ?? randomFrom(FIGHTER_HAIR_POOL);
+  const rivalHair = hairRival?.hex ?? randomFrom(FIGHTER_HAIR_POOL, heroHair);
+  return [
+    { armor: heroArmor, armorStyle: heroStyle, hair: heroHair },
+    { armor: rivalArmor, armorStyle: rivalStyle, hair: rivalHair },
+  ];
+}
+
+/** Signature move name for a fighter, for example "Fire Lance Charge". */
+function abilityFor(spec: CharacterSpec): string | undefined {
+  if (!spec.weapon || !spec.element) return undefined;
+  return `${cap(spec.element)} ${ABILITY_MOVES[spec.weapon]}`;
+}
+
+/** Short readable armor description, for example "green scale armor". */
+function armorLabel(spec: CharacterSpec): string {
+  if (!spec.armor) return "";
+  const name = LOOK_COLORS.find((c) => c.hex.toLowerCase() === spec.armor?.toLowerCase())?.name ?? "bright";
+  return `${name} ${spec.armorStyle ?? "plate"} armor`;
 }
 
 /** Readable weapon label for prompts, for example "fire sword". */
@@ -916,8 +1059,33 @@ function buildCast(
 
   // Fight plans are always exactly two fighters, each with a fantasy weapon and element.
   // If the prompt asks for a dragon or another monster, the rival becomes that monster.
+  // Story prompts that name hair colors ("red-haired girl") keep them on the cast too.
+  if (style !== "stick" && style !== "fight") {
+    const mentions = lookMentions(idea);
+    const heroHair = mentions.hair.find((m) => !m.rival);
+    const rivalHair = mentions.hair.find((m) => m.rival);
+    if (heroHair) hero.hair = heroHair.hex;
+    if (rivalHair) rival.hair = rivalHair.hex;
+    const heroArmor = mentions.armor.find((m) => !m.rival);
+    const rivalArmor = mentions.armor.find((m) => m.rival);
+    if (heroArmor) hero.armor = heroArmor.hex;
+    if (rivalArmor) rival.armor = rivalArmor.hex;
+  }
   if (style === "fight") {
     const gear = fighterGear(idea);
+    // Prompt words set armor colors, hair colors and armor styles; the rest comes from seeded pools,
+    // so every new prompt gives two new looks and never repeats the last one.
+    const looks = fighterLooks(idea, rng);
+    hero.armor = looks[0].armor;
+    hero.armorStyle = looks[0].armorStyle;
+    hero.hair = looks[0].hair;
+    rival.armor = looks[1].armor;
+    rival.armorStyle = looks[1].armorStyle;
+    rival.hair = looks[1].hair;
+    // Proportions differ per prompt too: one tall heavy fighter, one lean quick fighter.
+    const bulky = rng() < 0.5;
+    hero.build = bulky ? 1.08 : 0.95;
+    rival.build = bulky ? 0.96 : 1.09;
     // Armored mounts: a horse or a polar bear the fighters ride into battle.
     const mountCues: Array<{ key: NonNullable<CharacterSpec["mount"]>; idx: number; plural: boolean }> = [];
     const horseMatch = idea.match(/\b(horses?|steeds?|stallions?|ponies|pony|mustangs?|mares?|horsemen?|horseman|mounted)\b/i);
@@ -965,6 +1133,14 @@ function buildCast(
         }
       }
       const mElement: ElementKey = nearEl ?? "fire";
+      // When the monster is named first ("a crimson dragon battles a silver bear knight"),
+      // the human side of the prompt supplies the hero look.
+      const battleIdx = idea.search(/\b(vs\.?|versus|against|fights?|fighting|battles?|battling|duels?|clashes?|clash)\b/i);
+      if (mIdx < battleIdx) {
+        hero.armor = looks[1].armor;
+        hero.armorStyle = looks[1].armorStyle;
+        hero.hair = looks[1].hair;
+      }
       // The hero brings the element that best counters the monster, or the other element named in the prompt.
       const counter: Record<ElementKey, ElementKey> = { fire: "ice", ice: "lightning", lightning: "earth", earth: "wind", wind: "fire" };
       const otherGear = gear.find((g) => g.element !== mElement);
@@ -976,7 +1152,19 @@ function buildCast(
         earth: { top: "#6f5a3f", bottom: "#c2a878", accent: "#8fe06f" },
         wind: { top: "#3f8f7a", bottom: "#d0f2e2", accent: "#bff7ff" },
       };
-      const mc = monsterColors[mElement];
+      const mc = { ...monsterColors[mElement] };
+      // A color word right next to the monster ("black dragon", "crimson dragon") tints its hide.
+      let nearColor: { hex: string; dist: number } | null = null;
+      for (const c of LOOK_COLORS) {
+        const re = new RegExp(c.re.source, "gi");
+        let hit: RegExpExecArray | null = re.exec(idea);
+        while (hit) {
+          const dist = Math.abs(hit.index - mIdx);
+          if (dist < 30 && (!nearColor || dist < nearColor.dist)) nearColor = { hex: c.hex, dist };
+          hit = re.exec(idea);
+        }
+      }
+      if (nearColor) mc.top = nearColor.hex;
       hero.element = hElement;
       hero.weapon = gear[0].weapon;
       rival.monster = "dragon";
@@ -988,10 +1176,15 @@ function buildCast(
       rival.accent = mc.accent;
       rival.hair = mc.accent;
       rival.eye = mc.accent;
+      // The dragon is a monster, not an armored knight: clear the knight look so prompts stay true.
+      rival.armor = nearColor?.hex;
+      rival.armorStyle = undefined;
       rival.name = `${mElement[0].toUpperCase()}${mElement.slice(1)} ${isDragon ? "Dragon" : "Beast"}`;
-      hero.name = "The Armored Knight";
       rival.build = 1.12;
-      hero.personality = `A brave knight in shining armor who fights the ${rival.name} with ${withArticle(gearLabel(hero))}.`;
+      hero.build = 0.98;
+      hero.ability = abilityFor(hero);
+      rival.ability = `${cap(mElement)} ${isDragon ? "Sky Roar" : "Wild Fury"}`;
+      hero.personality = `A brave knight in ${armorLabel(hero)} who fights the ${rival.name} with ${withArticle(gearLabel(hero))}${hero.ability ? ` and the ${hero.ability} move` : ""}.`;
       rival.personality = `A huge ${mElement} ${isDragon ? "dragon" : "beast"} with horns, wings and fiery breath.`;
       return [hero, rival];
     }
@@ -1008,8 +1201,10 @@ function buildCast(
     hero.element = gear[0].element;
     rival.weapon = gear[1].weapon;
     rival.element = gear[1].element;
-    hero.personality = `A brave ${facts.subject} who fights with ${withArticle(gearLabel(hero))}.`;
-    rival.personality = `A proud rival who fights with ${withArticle(gearLabel(rival))}.`;
+    hero.ability = abilityFor(hero);
+    rival.ability = abilityFor(rival);
+    hero.personality = `A brave ${facts.subject} in ${armorLabel(hero)} who fights with ${withArticle(gearLabel(hero))}${hero.ability ? ` and the ${hero.ability} move` : ""}.`;
+    rival.personality = `A proud rival in ${armorLabel(rival)} who fights with ${withArticle(gearLabel(rival))}${rival.ability ? ` and the ${rival.ability} move` : ""}.`;
     return [hero, rival];
   }
 
@@ -1837,9 +2032,10 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
   const castLine = cast
     .map((c) => {
       const gear = gearLabel(c);
+      const look = [c.armor ? armorLabel(c) : "", c.ability ? `move ${c.ability}` : ""].filter(Boolean).join(", ");
       return c.role === "hero"
-        ? `${c.name} (lead, colors and face locked from the reference image, ${c.hairStyle} hair, ${c.accessory === "none" ? "no prop" : c.accessory}${gear ? `, wields ${withArticle(gear)}` : ""}, voice ${c.voice.variant})`
-        : `${c.name} (${c.role}, ${c.personality} ${c.hairStyle} hair, ${c.accessory === "none" ? "no prop" : c.accessory}${gear ? `, wields ${withArticle(gear)}` : ""}, voice ${c.voice.variant})`;
+        ? `${c.name} (lead, colors and face locked from the reference image, ${c.hairStyle} hair${look ? `, ${look}` : ""}, ${c.accessory === "none" ? "no prop" : c.accessory}${gear ? `, wields ${withArticle(gear)}` : ""}, voice ${c.voice.variant})`
+        : `${c.name} (${c.role}, ${c.personality} ${c.hairStyle} hair${look ? `, ${look}` : ""}, ${c.accessory === "none" ? "no prop" : c.accessory}${gear ? `, wields ${withArticle(gear)}` : ""}, voice ${c.voice.variant})`;
     })
     .join("; ");
 

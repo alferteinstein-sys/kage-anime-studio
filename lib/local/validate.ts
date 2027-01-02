@@ -412,6 +412,14 @@ function parseOneCharacter(raw: unknown, index: number): CharacterSpec {
   const animal = (animalKeys as readonly unknown[]).includes(c.animal)
     ? { animal: c.animal as AnimalKind }
     : {};
+  // Fight looks must survive validation: armor tint, armor style and signature move.
+  const armor = typeof c.armor === "string" && /^#[0-9a-f]{6}$/i.test(c.armor) ? { armor: c.armor } : {};
+  const armorStyles = ["plate", "scale", "rune", "crystal"] as const;
+  const armorStyle = (armorStyles as readonly unknown[]).includes(c.armorStyle)
+    ? { armorStyle: c.armorStyle as (typeof armorStyles)[number] }
+    : {};
+  const abilityText = text(c.ability, 60);
+  const ability = abilityText ? { ability: abilityText } : {};
   return {
     name: text(c.name, 24) || base.name,
     role,
@@ -431,6 +439,9 @@ function parseOneCharacter(raw: unknown, index: number): CharacterSpec {
     ...animal,
     ...monster,
     ...mount,
+    ...armor,
+    ...armorStyle,
+    ...ability,
   };
 }
 

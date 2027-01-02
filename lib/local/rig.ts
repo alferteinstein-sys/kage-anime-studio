@@ -1188,12 +1188,15 @@ function drawDragonActor(o: ActorFrame, spec: CharacterSpec, poseIn: Pose, _pale
     head.push(`<path d="M ${P(0.135, -0.155)} L ${P(0.205, -0.125)} M ${P(0.205, -0.165)} L ${P(0.135, -0.12)}" stroke="${ink}" stroke-width=".03" stroke-linecap="round"/>`);
   } else {
     const pulse = 0.75 + 0.25 * Math.sin(t * 7 + o.phase);
-    head.push(`<ellipse cx="0.17" cy="-0.145" rx="0.055" ry="0.04" fill="${elem.main}" opacity="${n(0.45 * pulse)}"/>`);
-    head.push(`<path d="M ${P(0.128, -0.143)} Q ${P(0.168, -0.19)} ${P(0.212, -0.148)} Q ${P(0.175, -0.112)} ${P(0.128, -0.143)} Z" fill="${elem.bright}" stroke="${ink}" stroke-width="${n(ow * 1.8)}" stroke-linejoin="round"/>`);
-    head.push(`<ellipse cx="0.174" cy="-0.146" rx="0.011" ry="0.028" fill="${ink}" transform="rotate(-8 0.174 -0.146)"/>`);
-    head.push(`<circle cx="0.158" cy="-0.157" r="0.009" fill="#ffffff"/>`);
-    head.push(`<path d="M ${P(0.112, -0.178)} Q ${P(0.165, -0.212)} ${P(0.224, -0.172)}" fill="none" stroke="${ink}" stroke-width=".027" stroke-linecap="round"/>`);
-    head.push(`<path d="M ${P(0.128, -0.185)} Q ${P(0.17, -0.208)} ${P(0.212, -0.182)}" fill="none" stroke="${bodyLite}" stroke-width=".012" stroke-linecap="round" opacity=".5"/>`);
+    // The brow moves with the mood: lowered when angry, lifted when happy or surprised.
+    const browLift = pose.expr === "surprised" || pose.expr === "happy" ? -0.02 : pose.expr === "angry" ? 0.012 : 0;
+    const browTilt = pose.expr === "angry" ? 0.024 : pose.expr === "surprised" || pose.expr === "happy" ? -0.01 : 0;
+    head.push(`<ellipse cx="0.17" cy="${-0.145 + browLift * 0.4}" rx="0.055" ry="0.04" fill="${elem.main}" opacity="${n(0.45 * pulse)}"/>`);
+    head.push(`<path d="M ${P(0.128, -0.143 + browLift * 0.4)} Q ${P(0.168, -0.19 + browLift * 0.4)} ${P(0.212, -0.148 + browLift * 0.4)} Q ${P(0.175, -0.112 + browLift * 0.4)} ${P(0.128, -0.143 + browLift * 0.4)} Z" fill="${elem.bright}" stroke="${ink}" stroke-width="${n(ow * 1.8)}" stroke-linejoin="round"/>`);
+    head.push(`<ellipse cx="0.174" cy="${-0.146 + browLift * 0.4}" rx="0.011" ry="0.028" fill="${ink}" transform="rotate(-8 0.174 -0.146)"/>`);
+    head.push(`<circle cx="0.158" cy="${-0.157 + browLift * 0.4}" r="0.009" fill="#ffffff"/>`);
+    head.push(`<path d="M ${P(0.112, -0.178 + browLift + browTilt)} Q ${P(0.165, -0.212 + browLift)} ${P(0.224, -0.172 + browLift - browTilt)}" fill="none" stroke="${ink}" stroke-width=".027" stroke-linecap="round"/>`);
+    head.push(`<path d="M ${P(0.128, -0.185 + browLift + browTilt * 0.8)} Q ${P(0.17, -0.208 + browLift)} ${P(0.212, -0.182 + browLift - browTilt * 0.8)}" fill="none" stroke="${bodyLite}" stroke-width=".012" stroke-linecap="round" opacity=".5"/>`);
   }
   // Dragon head armor: armored brow plate, snout guard and cheek plate with glowing trim and gems.
   head.push(`<path d="M ${P(0.03, -0.2)} C ${P(0.08, -0.3)} ${P(0.2, -0.3)} ${P(0.275, -0.2)} L ${P(0.25, -0.172)} C ${P(0.19, -0.235)} ${P(0.09, -0.23)} ${P(0.045, -0.165)} Z" fill="${dMid}" stroke="${ink}" stroke-width="${n(ow * 2.2)}" stroke-linejoin="round"/>`);
@@ -2380,10 +2383,13 @@ function drawActor(o: ActorFrame): string {
   // Shining steel armor for fight-scene fighters: breastplate, layered pauldrons, bracers, leg plates and a horned helm.
   const armored = style === "fight";
   const armorElem = spec.element ? ELEMENT_COLORS[spec.element] : null;
-  const plateLight = "#f8fbff";
-  const plateMid = "#c7d7ea";
-  const plateDark = "#8ea4c2";
-  const plateDeep = "#5b7191";
+  // Armor tint follows the plan: prompt colors like "green plate" give green plates, not steel.
+  const armorBase = spec.armor ?? "#c7d7ea";
+  const plateLight = spec.armor ? shade(armorBase, 1.28) : "#f8fbff";
+  const plateMid = spec.armor ? armorBase : "#c7d7ea";
+  const plateDark = spec.armor ? shade(armorBase, 0.78) : "#8ea4c2";
+  const plateDeep = spec.armor ? shade(armorBase, 0.52) : "#5b7191";
+  const armorStyle = spec.armorStyle ?? "plate";
   // A polished steel gradient swept across every plate gives the suit real metal depth.
   const steelGid = `r${o.index}steel`;
   gradientDefs.push(
@@ -2416,6 +2422,30 @@ function drawActor(o: ActorFrame): string {
     back.push(line(legB.k, legB.a, limbW * 1.32 + aow * 2, ink) + line(legB.k, legB.a, limbW * 1.32, plateDark));
     back.push(`<circle cx="${n(legB.k[0])}" cy="${n(legB.k[1])}" r="${n(limbW * 1.3)}" fill="${plateDeep}" stroke="${ink}" stroke-width="${n(aow * 1.9)}"/>`);
 
+    // Style extras on the chest: scale rows, rune ring or crystal facets set each suit apart.
+    let styleExtra = "";
+    if (armorStyle === "scale") {
+      for (let row = 0; row < 4; row += 1) {
+        for (let k = -1; k <= 1; k += 1) {
+          const sx = k * 0.05 + (row % 2 ? 0.024 : 0);
+          const sy = -0.216 + row * 0.04;
+          styleExtra += `<path d="M ${pp(sx - 0.026, sy)} Q ${pp(sx, sy + 0.026)} ${pp(sx + 0.026, sy)}" fill="none" stroke="${plateDark}" stroke-width=".011" stroke-linecap="round" opacity=".72"/>`;
+        }
+      }
+      styleExtra += `<path d="M ${pp(-0.088, -0.228)} Q ${pp(0, -0.2)} ${pp(0.088, -0.228)}" fill="none" stroke="${armorTrim}" stroke-width=".014" stroke-linecap="round" opacity="${n(0.7 * glowPulse)}"/>`;
+    } else if (armorStyle === "rune") {
+      styleExtra += `<circle cx="0" cy="${n(-0.128)}" r=".066" fill="none" stroke="${armorTrim}" stroke-width=".015" opacity="${n(0.62 * glowPulse)}"/>`;
+      styleExtra += `<circle cx="0" cy="${n(-0.128)}" r=".083" fill="none" stroke="${armorGem}" stroke-width=".01" opacity="${n(0.4 * glowPulse)}" stroke-dasharray=".018 .022"/>`;
+      for (let i = 0; i < 6; i += 1) {
+        const a = (i / 6) * Math.PI * 2 + 0.3;
+        styleExtra += line([Math.cos(a) * 0.077, -0.128 + Math.sin(a) * 0.077], [Math.cos(a) * 0.096, -0.128 + Math.sin(a) * 0.096], 0.012, armorGem, 0.85);
+      }
+    } else if (armorStyle === "crystal") {
+      styleExtra += `<path d="M 0 -0.2 L .055 -.155 L .038 -.07 L 0 -.04 L -.038 -.07 L -.055 -.155 Z" fill="${plateLight}" opacity=".38" stroke="${armorTrim}" stroke-width=".011" stroke-linejoin="round"/>`;
+      styleExtra += `<path d="M 0 -0.2 L 0 -.04 M -.055 -.155 L .055 -.155" fill="none" stroke="${plateLight}" stroke-width=".01" opacity=".7"/>`;
+      styleExtra += `<path d="M ${pp(-0.11, -0.22)} L ${pp(-0.155, -0.285)} L ${pp(-0.075, -0.25)} Z" fill="${plateLight}" stroke="${ink}" stroke-width=".012" stroke-linejoin="round" opacity=".95"/>`;
+      styleExtra += `<path d="M ${pp(0.11, -0.22)} L ${pp(0.155, -0.285)} L ${pp(0.075, -0.25)} Z" fill="${plateMid}" stroke="${ink}" stroke-width=".012" stroke-linejoin="round" opacity=".95"/>`;
+    }
     // Breastplate: sculpted shape with a neck scoop, lit half, ridge, trim and a centre gem.
     torso.push(
       `<g transform="rotate(${n(leanDeg)})">` +
@@ -2437,6 +2467,7 @@ function drawActor(o: ActorFrame): string {
         `<path d="M ${pp(0.06, 0.057)} L ${pp(0.024, 0.064)}" fill="none" stroke="${armorTrim}" stroke-width=".038" stroke-linecap="round" opacity="${n(0.45 * glowPulse)}"/>` +
         `<path d="M ${pp(-0.06, 0.056)} L ${pp(-0.024, 0.063)}" fill="none" stroke="${armorTrim}" stroke-width=".016" stroke-linecap="round"/>` +
         `<path d="M ${pp(0.06, 0.057)} L ${pp(0.024, 0.064)}" fill="none" stroke="${armorTrim}" stroke-width=".016" stroke-linecap="round"/>` +
+        styleExtra +
         `</g>`,
     );
   }
@@ -2539,6 +2570,23 @@ function drawActor(o: ActorFrame): string {
       headParts.push(`<path d="M ${n(side * hr * 1.16)} ${n(-hr * 1.28)} Q ${n(side * hr * 1.22)} ${n(-hr * 1.34)} ${n(side * hr * 1.3)} ${n(-hr * 1.36)}" fill="none" stroke="${plateDark}" stroke-width="${n(hr * 0.08)}" stroke-linecap="round"/>`);
     }
     headParts.push(gemAt([hr * 0.03, -hr * 0.84], hr * 0.17, armorTrim, armorGem, aow * 1.7));
+    // Helm crest varies by armor style so each fighter reads as a different silhouette.
+    if (armorStyle === "scale") {
+      for (let i = 0; i < 4; i += 1) {
+        const fx = -hr * (0.35 + i * 0.24);
+        const fh = hr * (0.42 - i * 0.06);
+        headParts.push(`<path d="M ${n(fx + hr * 0.2)} ${n(-hr * 1.52)} L ${n(fx - hr * 0.06)} ${n(-hr * 1.52 - fh)} L ${n(fx - hr * 0.24)} ${n(-hr * 1.48)} Z" fill="${plateDark}" stroke="${ink}" stroke-width="${n(aow * 1.9)}" stroke-linejoin="round"/>`);
+      }
+    } else if (armorStyle === "crystal") {
+      for (const side of [-1, 1]) {
+        headParts.push(`<path d="M ${n(side * hr * 0.6)} ${n(-hr * 1.36)} L ${n(side * hr * 1.05)} ${n(-hr * 2.15)} L ${n(side * hr * 1.18)} ${n(-hr * 1.22)} Z" fill="${side < 0 ? plateLight : plateMid}" stroke="${ink}" stroke-width="${n(aow * 2.1)}" stroke-linejoin="round"/>`);
+        headParts.push(`<path d="M ${n(side * hr * 0.74)} ${n(-hr * 1.4)} L ${n(side * hr * 1.03)} ${n(-hr * 1.95)}" fill="none" stroke="${armorGem}" stroke-width=".012" opacity="${n(0.8 * glowPulse)}"/>`);
+      }
+    } else if (armorStyle === "rune") {
+      const halo = 0.75 + 0.25 * Math.sin(o.t * 3 + o.phase);
+      headParts.push(`<ellipse cx="0" cy="${n(-hr * 2.05)}" rx="${n(hr * 0.72)}" ry="${n(hr * 0.24)}" fill="none" stroke="${armorGem}" stroke-width="${n(hr * 0.1)}" opacity="${n(0.75 * halo)}"/>`);
+      headParts.push(`<ellipse cx="0" cy="${n(-hr * 2.05)}" rx="${n(hr * 0.95)}" ry="${n(hr * 0.33)}" fill="none" stroke="${armorTrim}" stroke-width=".013" opacity="${n(0.55 * halo)}" stroke-dasharray=".04 .05"/>`);
+    }
   }
   if (style !== "stick" && style !== "fight") {
     // Soft cel shading on the jaw and under the fringe gives the face more depth.
@@ -3088,6 +3136,13 @@ function drawActor(o: ActorFrame): string {
     for (let i = 0; i < 4; i += 1) {
       const dx = -0.22 - i * 0.02 + i * 0.13;
       fx.push(`<ellipse cx="${n(dx)}" cy="${n(-0.006 - (i % 2) * 0.006)}" rx="${n(0.05 + 0.01 * i)}" ry="${n(0.016)}" fill="${palette.highlight}" opacity="${n(0.32 * pose.dust)}"/>`);
+      fx.push(`<ellipse cx="${n(dx + 0.02)}" cy="${n(-0.02 - (i % 2) * 0.014)}" rx="${n(0.034 + 0.008 * i)}" ry="${n(0.012)}" fill="${palette.highlight}" opacity="${n(0.22 * pose.dust)}" stroke="${ink}" stroke-width=".01" stroke-opacity=".35"/>`);
+    }
+    // Small flying grit kicked up with the dust cloud.
+    for (let i = 0; i < 5; i += 1) {
+      const gx = -0.26 + i * 0.11;
+      const gy = -0.05 - (i % 3) * 0.022 * pose.dust;
+      fx.push(`<circle cx="${n(gx)}" cy="${n(gy)}" r="${n(0.009 + (i % 2) * 0.004)}" fill="${palette.highlight}" opacity="${n(0.55 * pose.dust)}"/>`);
     }
   }
 
