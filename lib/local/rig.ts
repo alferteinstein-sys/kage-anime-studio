@@ -1992,6 +1992,12 @@ function drawActor(o: ActorFrame): string {
   const plateMid = "#c7d7ea";
   const plateDark = "#8ea4c2";
   const plateDeep = "#5b7191";
+  // A polished steel gradient swept across every plate gives the suit real metal depth.
+  const steelGid = `r${o.index}steel`;
+  gradientDefs.push(
+    `<linearGradient id="${steelGid}" x1="0.1" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="${plateLight}"/><stop offset="0.5" stop-color="${plateMid}"/><stop offset="1" stop-color="${plateDark}"/></linearGradient>`,
+  );
+  const plateFill = `url(#${steelGid})`;
   const armorTrim = armorElem ? armorElem.bright : spec.accent;
   const armorGem = armorElem ? armorElem.glow : "#ffffff";
   const aow = ow * 0.7;
@@ -2014,14 +2020,14 @@ function drawActor(o: ActorFrame): string {
         `</g>`,
     );
     // Far thigh plate, greave and knee cap sit behind the torso too.
-    back.push(line([0, 0], legB.k, limbW * 1.12 + aow * 2, ink) + line([0, 0], legB.k, limbW * 1.12, plateDark));
-    back.push(line(legB.k, legB.a, limbW * 1.0 + aow * 2, ink) + line(legB.k, legB.a, limbW * 1.0, plateDark));
-    back.push(`<circle cx="${n(legB.k[0])}" cy="${n(legB.k[1])}" r="${n(limbW * 1.02)}" fill="${plateDeep}" stroke="${ink}" stroke-width="${n(aow * 1.9)}"/>`);
+    back.push(line([0, 0], legB.k, limbW * 1.48 + aow * 2, ink) + line([0, 0], legB.k, limbW * 1.48, plateDark));
+    back.push(line(legB.k, legB.a, limbW * 1.32 + aow * 2, ink) + line(legB.k, legB.a, limbW * 1.32, plateDark));
+    back.push(`<circle cx="${n(legB.k[0])}" cy="${n(legB.k[1])}" r="${n(limbW * 1.3)}" fill="${plateDeep}" stroke="${ink}" stroke-width="${n(aow * 1.9)}"/>`);
 
     // Breastplate: sculpted shape with a neck scoop, lit half, ridge, trim and a centre gem.
     torso.push(
       `<g transform="rotate(${n(leanDeg)})">` +
-        `<path d="M ${pp(-0.082, -0.242)} Q ${pp(0, -0.214)} ${pp(0.082, -0.242)} L ${pp(0.104, -0.18)} Q ${pp(0.098, -0.1)} ${pp(0.058, -0.048)} L ${pp(0, -0.032)} L ${pp(-0.058, -0.048)} Q ${pp(-0.098, -0.1)} ${pp(-0.104, -0.18)} Z" fill="${plateMid}" stroke="${ink}" stroke-width="${n(aow * 2.3)}" stroke-linejoin="round"/>` +
+        `<path d="M ${pp(-0.082, -0.242)} Q ${pp(0, -0.214)} ${pp(0.082, -0.242)} L ${pp(0.104, -0.18)} Q ${pp(0.098, -0.1)} ${pp(0.058, -0.048)} L ${pp(0, -0.032)} L ${pp(-0.058, -0.048)} Q ${pp(-0.098, -0.1)} ${pp(-0.104, -0.18)} Z" fill="${plateFill}" stroke="${ink}" stroke-width="${n(aow * 2.3)}" stroke-linejoin="round"/>` +
         `<path d="M ${pp(-0.08, -0.236)} Q ${pp(-0.04, -0.22)} ${pp(-0.002, -0.216)} L ${pp(-0.002, -0.04)} L ${pp(-0.056, -0.052)} Q ${pp(-0.094, -0.102)} ${pp(-0.1, -0.18)} Z" fill="${plateLight}" opacity=".95"/>` +
         `<path d="M ${pp(-0.09, -0.15)} Q ${pp(-0.05, -0.128)} ${pp(-0.012, -0.142)}" fill="none" stroke="${plateDark}" stroke-width=".012" stroke-linecap="round" opacity=".8"/>` +
         `<path d="M ${pp(0.09, -0.15)} Q ${pp(0.05, -0.128)} ${pp(0.012, -0.142)}" fill="none" stroke="${plateDark}" stroke-width=".012" stroke-linecap="round" opacity=".6"/>` +
@@ -2033,7 +2039,7 @@ function drawActor(o: ActorFrame): string {
         `<rect x="-.078" y="-.05" width=".156" height=".04" rx=".012" fill="#3f2c22" stroke="${ink}" stroke-width="${n(aow * 1.8)}"/>` +
         gemAt([0, -0.03], 0.028, armorTrim, armorGem, aow * 1.5) +
         // hanging hip plates (tassets) with bright trim along the bottom edge
-        `<path d="M ${pp(-0.072, -0.014)} L ${pp(-0.012, -0.014)} L ${pp(-0.02, 0.07)} L ${pp(-0.062, 0.062)} Z" fill="${plateMid}" stroke="${ink}" stroke-width="${n(aow * 2)}" stroke-linejoin="round"/>` +
+        `<path d="M ${pp(-0.072, -0.014)} L ${pp(-0.012, -0.014)} L ${pp(-0.02, 0.07)} L ${pp(-0.062, 0.062)} Z" fill="${plateFill}" stroke="${ink}" stroke-width="${n(aow * 2)}" stroke-linejoin="round"/>` +
         `<path d="M ${pp(0.072, -0.014)} L ${pp(0.012, -0.014)} L ${pp(0.02, 0.07)} L ${pp(0.062, 0.062)} Z" fill="${shade(plateMid, 0.88)}" stroke="${ink}" stroke-width="${n(aow * 2)}" stroke-linejoin="round"/>` +
         `<path d="M ${pp(-0.06, 0.056)} L ${pp(-0.024, 0.063)}" fill="none" stroke="${armorTrim}" stroke-width=".038" stroke-linecap="round" opacity="${n(0.45 * glowPulse)}"/>` +
         `<path d="M ${pp(0.06, 0.057)} L ${pp(0.024, 0.064)}" fill="none" stroke="${armorTrim}" stroke-width=".038" stroke-linecap="round" opacity="${n(0.45 * glowPulse)}"/>` +
@@ -2050,11 +2056,11 @@ function drawActor(o: ActorFrame): string {
     // Steel cuisse on the thigh, a pointed knee cop, a fitted greave and a bright ankle cuff.
     const th0: Pt = [lerp(0, legA.k[0], 0.16), lerp(0, legA.k[1], 0.16)];
     const th1: Pt = [lerp(0, legA.k[0], 0.88), lerp(0, legA.k[1], 0.88)];
-    front.push(line(th0, th1, limbW * 1.18 + aow * 2.1, ink) + line(th0, th1, limbW * 1.18, plateMid));
+    front.push(line(th0, th1, limbW * 1.6 + aow * 2.1, ink) + line(th0, th1, limbW * 1.6, plateMid));
     front.push(line([lerp(th0[0], th1[0], 0.12) - 0.009, lerp(th0[1], th1[1], 0.12)], [lerp(th0[0], th1[0], 0.8) - 0.009, lerp(th0[1], th1[1], 0.8)], 0.012, plateLight, 0.85));
     const gr0: Pt = [lerp(legA.k[0], legA.a[0], 0.1), lerp(legA.k[1], legA.a[1], 0.1)];
     const gr1: Pt = [lerp(legA.k[0], legA.a[0], 0.97), lerp(legA.k[1], legA.a[1], 0.97)];
-    front.push(line(gr0, gr1, limbW * 1.06 + aow * 2.1, ink) + line(gr0, gr1, limbW * 1.06, plateMid));
+    front.push(line(gr0, gr1, limbW * 1.44 + aow * 2.1, ink) + line(gr0, gr1, limbW * 1.44, plateFill));
     front.push(line([lerp(gr0[0], gr1[0], 0.14) - 0.01, lerp(gr0[1], gr1[1], 0.14)], [lerp(gr0[0], gr1[0], 0.82) - 0.01, lerp(gr0[1], gr1[1], 0.82)], 0.011, plateLight, 0.85));
     front.push(line([lerp(gr0[0], gr1[0], 0.84), lerp(gr0[1], gr1[1], 0.84)], [lerp(gr0[0], gr1[0], 0.96), lerp(gr0[1], gr1[1], 0.96)], limbW * 1.5, armorTrim, 0.28 * glowPulse));
     front.push(line([lerp(gr0[0], gr1[0], 0.84), lerp(gr0[1], gr1[1], 0.84)], [lerp(gr0[0], gr1[0], 0.96), lerp(gr0[1], gr1[1], 0.96)], limbW * 1.12, armorTrim));
@@ -2064,12 +2070,12 @@ function drawActor(o: ActorFrame): string {
     const kux: Pt = [kdx / klen, kdy / klen];
     const kpx: Pt = [-kux[1], kux[0]];
     const kc = legA.k;
-    const kR = limbW * 1.22;
+    const kR = limbW * 1.55;
     const kTop: Pt = [kc[0] - kux[0] * kR, kc[1] - kux[1] * kR];
     const kBot: Pt = [kc[0] + kux[0] * kR * 1.18, kc[1] + kux[1] * kR * 1.18];
     const kL: Pt = [kc[0] - kpx[0] * kR * 1.02, kc[1] - kpx[1] * kR * 1.02];
     const kRt: Pt = [kc[0] + kpx[0] * kR * 1.02, kc[1] + kpx[1] * kR * 1.02];
-    front.push(`<path d="M ${n(kTop[0])} ${n(kTop[1])} Q ${n(kRt[0])} ${n(kRt[1])} ${n(kBot[0])} ${n(kBot[1])} Q ${n(kL[0])} ${n(kL[1])} ${n(kTop[0])} ${n(kTop[1])} Z" fill="${plateMid}" stroke="${ink}" stroke-width="${n(aow * 2.2)}" stroke-linejoin="round"/>`);
+    front.push(`<path d="M ${n(kTop[0])} ${n(kTop[1])} Q ${n(kRt[0])} ${n(kRt[1])} ${n(kBot[0])} ${n(kBot[1])} Q ${n(kL[0])} ${n(kL[1])} ${n(kTop[0])} ${n(kTop[1])} Z" fill="${plateFill}" stroke="${ink}" stroke-width="${n(aow * 2.2)}" stroke-linejoin="round"/>`);
     front.push(`<path d="M ${n(kTop[0])} ${n(kTop[1])} Q ${n(kL[0])} ${n(kL[1])} ${n(kBot[0])} ${n(kBot[1])} Q ${n(kc[0])} ${n(kc[1])} ${n(kTop[0])} ${n(kTop[1])} Z" fill="${plateLight}" opacity=".85"/>`);
     front.push(gemAt(kc, limbW * 0.5, armorTrim, armorGem, aow * 1.4));
   }
@@ -2114,9 +2120,15 @@ function drawActor(o: ActorFrame): string {
   if (armored) {
     // Open-face horned helm: cheek guards, steel dome with a lit side, brow trim, flowing plume, horns and a gem.
     const hr = r * 1.1;
-    headParts.push(`<path d="M ${n(-hr * 1.08)} ${n(-hr * 0.12)} L ${n(-hr * 1.2)} ${n(hr * 0.62)} L ${n(-hr * 0.84)} ${n(hr * 0.5)} L ${n(-hr * 0.8)} ${n(-hr * 0.16)} Z" fill="${plateMid}" stroke="${ink}" stroke-width="${n(aow * 2.1)}" stroke-linejoin="round"/>`);
+    // Hair spills from under the helm: a flowing mass behind the head and two locks framing the face.
+    const hs = hairSway * hr * 0.14;
+    headParts.push(`<path d="M ${n(-hr * 0.95)} ${n(-hr * 0.15)} C ${n(-hr * 1.75)} ${n(hr * 0.1 + hs * 0.4)} ${n(-hr * 2.15)} ${n(hr * 0.62 + hs)} ${n(-hr * 1.85)} ${n(hr * 1.22 + hs)} C ${n(-hr * 1.55)} ${n(hr * 1.05 + hs * 0.7)} ${n(-hr * 1.3)} ${n(hr * 1.2 + hs * 0.6)} ${n(-hr * 1.05)} ${n(hr * 1.02 + hs * 0.4)} C ${n(-hr * 0.9)} ${n(hr * 0.7)} ${n(-hr * 0.78)} ${n(hr * 0.3)} ${n(-hr * 0.72)} ${n(-hr * 0.1)} Z" fill="${paint(dim(spec.hair, 0.86))}" stroke="${ink}" stroke-width="${n(aow * 2)}" stroke-linejoin="round"/>`);
+    headParts.push(`<path d="M ${n(-hr * 1.52)} ${n(hr * 0.36 + hs * 0.6)} C ${n(-hr * 1.72)} ${n(hr * 0.68 + hs * 0.8)} ${n(-hr * 1.72)} ${n(hr * 0.95 + hs)} ${n(-hr * 1.55)} ${n(hr * 1.12 + hs)}" fill="none" stroke="${paint(spec.hair)}" stroke-width="${n(hr * 0.1)}" stroke-linecap="round" opacity=".85"/>`);
+    headParts.push(`<path d="M ${n(-hr * 0.78)} ${n(-hr * 0.12)} C ${n(-hr * 1.0)} ${n(hr * 0.3)} ${n(-hr * 0.95)} ${n(hr * 0.7)} ${n(-hr * 0.68)} ${n(hr * 0.88)} C ${n(-hr * 0.6)} ${n(hr * 0.5)} ${n(-hr * 0.55)} ${n(hr * 0.18)} ${n(-hr * 0.46)} ${n(-hr * 0.08)} Z" fill="${paint(spec.hair)}" stroke="${ink}" stroke-width="${n(aow * 1.8)}" stroke-linejoin="round"/>`);
+    headParts.push(`<path d="M ${n(hr * 0.76)} ${n(-hr * 0.12)} C ${n(hr * 0.96)} ${n(hr * 0.28)} ${n(hr * 0.9)} ${n(hr * 0.66)} ${n(hr * 0.66)} ${n(hr * 0.84)} C ${n(hr * 0.6)} ${n(hr * 0.48)} ${n(hr * 0.55)} ${n(hr * 0.18)} ${n(hr * 0.46)} ${n(-hr * 0.08)} Z" fill="${paint(dim(spec.hair, 0.86))}" stroke="${ink}" stroke-width="${n(aow * 1.8)}" stroke-linejoin="round"/>`);
+    headParts.push(`<path d="M ${n(-hr * 1.08)} ${n(-hr * 0.12)} L ${n(-hr * 1.2)} ${n(hr * 0.62)} L ${n(-hr * 0.84)} ${n(hr * 0.5)} L ${n(-hr * 0.8)} ${n(-hr * 0.16)} Z" fill="${plateFill}" stroke="${ink}" stroke-width="${n(aow * 2.1)}" stroke-linejoin="round"/>`);
     headParts.push(`<path d="M ${n(hr * 1.04)} ${n(-hr * 0.12)} L ${n(hr * 1.1)} ${n(hr * 0.5)} L ${n(hr * 0.82)} ${n(hr * 0.44)} L ${n(hr * 0.76)} ${n(-hr * 0.16)} Z" fill="${shade(plateMid, 0.86)}" stroke="${ink}" stroke-width="${n(aow * 2.1)}" stroke-linejoin="round"/>`);
-    headParts.push(`<path d="M ${n(-hr * 1.1)} ${n(-hr * 0.14)} C ${n(-hr * 1.18)} ${n(-hr * 1.1)} ${n(-hr * 0.7)} ${n(-hr * 1.62)} ${n(0)} ${n(-hr * 1.62)} C ${n(hr * 0.78)} ${n(-hr * 1.62)} ${n(hr * 1.28)} ${n(-hr * 1.05)} ${n(hr * 1.2)} ${n(-hr * 0.2)} L ${n(hr * 0.82)} ${n(-hr * 0.3)} L ${n(hr * 0.3)} ${n(-hr * 0.44)} L ${n(0)} ${n(-hr * 0.34)} L ${n(-hr * 0.34)} ${n(-hr * 0.44)} L ${n(-hr * 0.82)} ${n(-hr * 0.3)} Z" fill="${plateMid}" stroke="${ink}" stroke-width="${n(aow * 2.3)}" stroke-linejoin="round"/>`);
+    headParts.push(`<path d="M ${n(-hr * 1.1)} ${n(-hr * 0.14)} C ${n(-hr * 1.18)} ${n(-hr * 1.1)} ${n(-hr * 0.7)} ${n(-hr * 1.62)} ${n(0)} ${n(-hr * 1.62)} C ${n(hr * 0.78)} ${n(-hr * 1.62)} ${n(hr * 1.28)} ${n(-hr * 1.05)} ${n(hr * 1.2)} ${n(-hr * 0.2)} L ${n(hr * 0.82)} ${n(-hr * 0.3)} L ${n(hr * 0.3)} ${n(-hr * 0.44)} L ${n(0)} ${n(-hr * 0.34)} L ${n(-hr * 0.34)} ${n(-hr * 0.44)} L ${n(-hr * 0.82)} ${n(-hr * 0.3)} Z" fill="${plateFill}" stroke="${ink}" stroke-width="${n(aow * 2.3)}" stroke-linejoin="round"/>`);
     headParts.push(`<path d="M ${n(-hr * 0.82)} ${n(-hr * 0.62)} C ${n(-hr * 0.6)} ${n(-hr * 1.15)} ${n(-hr * 0.22)} ${n(-hr * 1.42)} ${n(hr * 0.1)} ${n(-hr * 1.4)} C ${n(-hr * 0.22)} ${n(-hr * 1.2)} ${n(-hr * 0.48)} ${n(-hr * 0.92)} ${n(-hr * 0.6)} ${n(-hr * 0.55)} Z" fill="${plateLight}" opacity=".95"/>`);
     headParts.push(`<path d="M ${n(hr * 0.05)} ${n(-hr * 1.58)} Q ${n(hr * 0.2)} ${n(-hr * 0.95)} ${n(hr * 0.02)} ${n(-hr * 0.5)}" fill="none" stroke="${plateDark}" stroke-width="${n(hr * 0.14)}" stroke-linecap="round"/>`);
     headParts.push(`<path d="M ${n(hr * 0.05)} ${n(-hr * 1.5)} Q ${n(hr * 0.17)} ${n(-hr * 0.95)} ${n(hr * 0.02)} ${n(-hr * 0.55)}" fill="none" stroke="${plateLight}" stroke-width="${n(hr * 0.055)}" stroke-linecap="round" opacity=".8"/>`);
@@ -2454,15 +2466,20 @@ function drawActor(o: ActorFrame): string {
     // Steel bracer from elbow to wrist: flared cuff, lit edge and a bright wrist band.
     const br0: Pt = [lerp(armA.e[0], armA.h[0], 0.22), lerp(armA.e[1], armA.h[1], 0.22)];
     const br1: Pt = [lerp(armA.e[0], armA.h[0], 0.92), lerp(armA.e[1], armA.h[1], 0.92)];
-    front.push(line(br0, br1, limbW * 1.08 + aow * 2.1, ink) + line(br0, br1, limbW * 1.08, plateMid));
+    front.push(line(br0, br1, limbW * 1.46 + aow * 2.1, ink) + line(br0, br1, limbW * 1.46, plateFill));
     const cuff0: Pt = [lerp(armA.e[0], armA.h[0], 0.12), lerp(armA.e[1], armA.h[1], 0.12)];
-    front.push(line(cuff0, br0, limbW * 1.36 + aow * 2, ink) + line(cuff0, br0, limbW * 1.36, plateDark));
+    // Steel rerebrace on the upper arm with a lit ridge, so the whole arm reads as armored.
+    const ur0: Pt = [lerp(shA[0], armA.e[0], 0.2), lerp(shA[1], armA.e[1], 0.2)];
+    const ur1: Pt = [lerp(shA[0], armA.e[0], 0.94), lerp(shA[1], armA.e[1], 0.94)];
+    front.push(line(ur0, ur1, limbW * 1.36 + aow * 2.1, ink) + line(ur0, ur1, limbW * 1.36, plateFill));
+    front.push(line([lerp(ur0[0], ur1[0], 0.1) - 0.008, lerp(ur0[1], ur1[1], 0.1)], [lerp(ur0[0], ur1[0], 0.86) - 0.008, lerp(ur0[1], ur1[1], 0.86)], 0.011, plateLight, 0.8));
+    front.push(line(cuff0, br0, limbW * 1.74 + aow * 2, ink) + line(cuff0, br0, limbW * 1.74, plateDark));
     front.push(line([lerp(br0[0], br1[0], 0.14) - 0.008, lerp(br0[1], br1[1], 0.14)], [lerp(br0[0], br1[0], 0.8) - 0.008, lerp(br0[1], br1[1], 0.8)], 0.011, plateLight, 0.85));
     front.push(line([lerp(br0[0], br1[0], 0.82), lerp(br0[1], br1[1], 0.82)], [lerp(br0[0], br1[0], 0.95), lerp(br0[1], br1[1], 0.95)], limbW * 1.5, armorTrim, 0.28 * glowPulse));
     front.push(line([lerp(br0[0], br1[0], 0.82), lerp(br0[1], br1[1], 0.82)], [lerp(br0[0], br1[0], 0.95), lerp(br0[1], br1[1], 0.95)], limbW * 1.14, armorTrim));
   }
   if (style === "fight") {
-    front.push(`<circle cx="${n(armA.h[0])}" cy="${n(armA.h[1])}" r="${n(limbW * 1.0)}" fill="${armored ? plateMid : spec.accent}" stroke="${ink}" stroke-width="${n(armored ? aow * 2 : ow * 1.3)}"/>`);
+    front.push(`<circle cx="${n(armA.h[0])}" cy="${n(armA.h[1])}" r="${n(limbW * 1.22)}" fill="${armored ? plateMid : spec.accent}" stroke="${ink}" stroke-width="${n(armored ? aow * 2 : ow * 1.3)}"/>`);
     if (armored) {
       // Steel gauntlet with a knuckle highlight and a bright gem on the back of the hand.
       front.push(`<ellipse cx="${n(armA.h[0] - limbW * 0.3)}" cy="${n(armA.h[1] - limbW * 0.34)}" rx="${n(limbW * 0.46)}" ry="${n(limbW * 0.34)}" fill="${plateLight}" opacity=".9"/>`);
@@ -2481,7 +2498,7 @@ function drawActor(o: ActorFrame): string {
       `<g transform="translate(${n(pc[0])} ${n(pc[1])}) rotate(${n(leanDeg)}) scale(0.92)">` +
         `<polygon points="${pp(0.02, -0.07)} ${pp(0.13, -0.175)} ${pp(0.085, -0.045)}" fill="${armorTrim}" stroke="${ink}" stroke-width="${n(aow * 2.1)}" stroke-linejoin="round"/>` +
         `<path d="M ${pp(-0.072, 0.02)} Q ${pp(0.0, 0.062)} ${pp(0.082, 0.02)} L ${pp(0.07, 0.068)} Q ${pp(0.0, 0.108)} ${pp(-0.062, 0.066)} Z" fill="${plateDark}" stroke="${ink}" stroke-width="${n(aow * 2)}" stroke-linejoin="round"/>` +
-        `<path d="M ${pp(-0.078, 0.03)} C ${pp(-0.086, -0.045)} ${pp(-0.05, -0.09)} ${pp(0.004, -0.09)} C ${pp(0.06, -0.09)} ${pp(0.094, -0.04)} ${pp(0.088, 0.03)} L ${pp(0.068, 0.056)} L ${pp(0.03, 0.032)} L ${pp(-0.022, 0.038)} L ${pp(-0.058, 0.06)} Z" fill="${plateMid}" stroke="${ink}" stroke-width="${n(aow * 2.2)}" stroke-linejoin="round"/>` +
+        `<path d="M ${pp(-0.078, 0.03)} C ${pp(-0.086, -0.045)} ${pp(-0.05, -0.09)} ${pp(0.004, -0.09)} C ${pp(0.06, -0.09)} ${pp(0.094, -0.04)} ${pp(0.088, 0.03)} L ${pp(0.068, 0.056)} L ${pp(0.03, 0.032)} L ${pp(-0.022, 0.038)} L ${pp(-0.058, 0.06)} Z" fill="${plateFill}" stroke="${ink}" stroke-width="${n(aow * 2.2)}" stroke-linejoin="round"/>` +
         `<path d="M ${pp(-0.062, -0.03)} C ${pp(-0.046, -0.07)} ${pp(-0.012, -0.082)} ${pp(0.02, -0.078)} C ${pp(-0.006, -0.062)} ${pp(-0.034, -0.048)} ${pp(-0.046, -0.024)} Z" fill="${plateLight}" opacity=".9"/>` +
         `<path d="M ${pp(-0.07, 0.03)} Q ${pp(0.004, 0.07)} ${pp(0.08, 0.03)}" fill="none" stroke="${armorTrim}" stroke-width=".042" stroke-linecap="round" opacity="${n(0.45 * glowPulse)}"/>` +
         `<path d="M ${pp(-0.07, 0.03)} Q ${pp(0.004, 0.07)} ${pp(0.08, 0.03)}" fill="none" stroke="${armorTrim}" stroke-width=".018" stroke-linecap="round"/>` +
