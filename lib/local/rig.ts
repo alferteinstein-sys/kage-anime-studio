@@ -718,8 +718,22 @@ function drawDragonActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palett
   const accentLite = shade(accent, 1.25);
   const clawCol = "#fff3dd";
   const gid = `dg${o.index}`;
+  // Dragon armor: steel plates with a pulsing elemental glow on the trim and gems.
+  const pulse = 0.7 + 0.3 * Math.sin(t * 6 + o.phase);
+  const dLight = "#f4f8ff";
+  const dMid = "#c2d2e6";
+  const dDark = "#8a9fbc";
+  const dDeep = "#55688a";
+  const dTrim = elem.bright;
+  const dGem = elem.glow;
   const mid = (a: Pt, b: Pt): Pt => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
   const toward = (a: Pt, b: Pt, k: number): Pt => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+  const aura = (x: number, y: number, r: number): string =>
+    `<circle cx="${n(x)}" cy="${n(y)}" r="${n(r)}" fill="url(#${gid}gl)" opacity="${n(0.9 * pulse)}"/>`;
+  const jewel = (x: number, y: number, r: number): string =>
+    aura(x, y, r * 3.4) +
+    `<path d="M ${P(x, y - r)} L ${P(x + r * 0.82, y)} L ${P(x, y + r)} L ${P(x - r * 0.82, y)} Z" fill="${dGem}" stroke="${ink}" stroke-width=".018" stroke-linejoin="round"/>` +
+    `<path d="M ${P(x, y - r * 0.45)} L ${P(x + r * 0.36, y)} L ${P(x, y + r * 0.45)} L ${P(x - r * 0.36, y)} Z" fill="#ffffff" opacity=".85"/>`;
 
   const defs =
     `<defs>` +
@@ -727,6 +741,7 @@ function drawDragonActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palett
     `<linearGradient id="${gid}fw" x1="0.15" y1="0" x2="0.55" y2="1"><stop offset="0" stop-color="${shade(accent, 0.95)}"/><stop offset="0.5" stop-color="${shade(accent, 0.62)}"/><stop offset="1" stop-color="${shade(accent, 0.42)}"/></linearGradient>` +
     `<linearGradient id="${gid}b" x1="0.35" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="${bodyLite}"/><stop offset="0.38" stop-color="${bodyCol}"/><stop offset="1" stop-color="${bodyDark}"/></linearGradient>` +
     `<linearGradient id="${gid}bl" x1="0.3" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="${bellyGlow}"/><stop offset="0.55" stop-color="${bellyCol}"/><stop offset="1" stop-color="${bellyShade}"/></linearGradient>` +
+    `<radialGradient id="${gid}gl" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="${elem.glow}" stop-opacity=".95"/><stop offset=".45" stop-color="${elem.bright}" stop-opacity=".5"/><stop offset="1" stop-color="${elem.main}" stop-opacity="0"/></radialGradient>` +
     `</defs>`;
 
   // One bat wing: arm bones, four fingers, scalloped membrane, thumb claw and membrane sheen.
@@ -954,6 +969,37 @@ function drawDragonActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palett
   front.push(spine(nf.pts[1][0] - 0.01, nf.pts[1][1] + 0.01, 0.085, 0.02, accent, accentDark));
   front.push(talon([nf.pts[3][0] - 0.035, nf.pts[3][1] - 0.008], Math.PI - 0.2, 0.06, 0.018, clawCol));
 
+  // ---------- dragon armor: haunch shield, chest plate and glowing leg cuffs ----------
+  // Armored haunch shield over the back thigh, with a back spike and a glowing gem.
+  front.push(`<path d="M ${P(-0.42, -0.5)} L ${P(-0.36, -0.61)} L ${P(-0.2, -0.615)} L ${P(-0.08, -0.5)} L ${P(-0.09, -0.36)} C ${P(-0.16, -0.28)} ${P(-0.34, -0.28)} ${P(-0.4, -0.36)} Z" fill="${dMid}" stroke="${ink}" stroke-width="${n(ow * 2.4)}" stroke-linejoin="round"/>`);
+  front.push(`<path d="M ${P(-0.36, -0.58)} L ${P(-0.22, -0.585)} L ${P(-0.12, -0.49)} L ${P(-0.13, -0.4)} L ${P(-0.2, -0.45)} L ${P(-0.3, -0.5)} Z" fill="${dLight}" opacity=".7"/>`);
+  front.push(`<path d="M ${P(-0.4, -0.36)} C ${P(-0.34, -0.28)} ${P(-0.16, -0.28)} ${P(-0.09, -0.36)}" fill="none" stroke="${dTrim}" stroke-width=".05" stroke-linecap="round" opacity="${n(0.3 + 0.35 * pulse)}"/>`);
+  front.push(`<path d="M ${P(-0.4, -0.36)} C ${P(-0.34, -0.28)} ${P(-0.16, -0.28)} ${P(-0.09, -0.36)}" fill="none" stroke="${dTrim}" stroke-width=".022" stroke-linecap="round"/>`);
+  front.push(`<path d="M ${P(-0.42, -0.5)} L ${P(-0.56, -0.6)} L ${P(-0.38, -0.58)} Z" fill="${dDark}" stroke="${ink}" stroke-width="${n(ow * 2.2)}" stroke-linejoin="round"/>`);
+  front.push(jewel(-0.25, -0.45, 0.042));
+  // Chest plate across the front of the torso with two spikes and a glowing center gem.
+  front.push(`<path d="M ${P(0.16, -0.55)} L ${P(0.33, -0.56)} L ${P(0.43, -0.47)} L ${P(0.43, -0.34)} L ${P(0.34, -0.25)} L ${P(0.2, -0.27)} L ${P(0.12, -0.39)} Z" fill="${dMid}" stroke="${ink}" stroke-width="${n(ow * 2.4)}" stroke-linejoin="round"/>`);
+  front.push(`<path d="M ${P(0.19, -0.52)} L ${P(0.32, -0.53)} L ${P(0.39, -0.46)} L ${P(0.38, -0.38)} L ${P(0.28, -0.42)} L ${P(0.18, -0.44)} Z" fill="${dLight}" opacity=".7"/>`);
+  front.push(`<path d="M ${P(0.16, -0.55)} L ${P(0.12, -0.67)} L ${P(0.24, -0.58)} Z" fill="${dDark}" stroke="${ink}" stroke-width="${n(ow * 2.2)}" stroke-linejoin="round"/>`);
+  front.push(`<path d="M ${P(0.3, -0.57)} L ${P(0.33, -0.7)} L ${P(0.39, -0.56)} Z" fill="${dDark}" stroke="${ink}" stroke-width="${n(ow * 2.2)}" stroke-linejoin="round"/>`);
+  front.push(`<path d="M ${P(0.34, -0.25)} L ${P(0.2, -0.27)} L ${P(0.12, -0.39)}" fill="none" stroke="${dTrim}" stroke-width=".05" stroke-linecap="round" stroke-linejoin="round" opacity="${n(0.3 + 0.35 * pulse)}"/>`);
+  front.push(`<path d="M ${P(0.34, -0.25)} L ${P(0.2, -0.27)} L ${P(0.12, -0.39)}" fill="none" stroke="${dTrim}" stroke-width=".022" stroke-linecap="round" stroke-linejoin="round"/>`);
+  front.push(jewel(0.32, -0.4, 0.045));
+  // Glowing steel bands fitted around both near ankles, drawn across the leg.
+  for (const [p0, p1] of [[nh.pts[2], nh.pts[3]], [nf.pts[2], nf.pts[3]]] as Array<[Pt, Pt]>) {
+    const dx = p1[0] - p0[0];
+    const dy = p1[1] - p0[1];
+    const L = Math.hypot(dx, dy) || 1;
+    const nx = -dy / L;
+    const ny = dx / L;
+    const a: Pt = [p0[0] + nx * 0.105, p0[1] + ny * 0.105];
+    const b: Pt = [p0[0] - nx * 0.105, p0[1] - ny * 0.105];
+    front.push(line(a, b, 0.1, dGem, 0.3 * pulse));
+    front.push(line(a, b, 0.075 + ow * 2.4, ink));
+    front.push(line(a, b, 0.07, dMid));
+    front.push(line([lerp(a[0], b[0], 0.3), lerp(a[1], b[1], 0.3)], [lerp(a[0], b[0], 0.7), lerp(a[1], b[1], 0.7)], 0.022, dTrim, 0.95));
+  }
+
   // ---------- near wing (in front of the shoulder) ----------
   front.push(wing(bodyCol, accentLite, 0, 1, `${gid}w`));
 
@@ -971,6 +1017,16 @@ function drawDragonActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palett
   for (let i = 0; i < neckPts.length - 1; i += 1) {
     front.push(line(neckPts[i], neckPts[i + 1], neckW[i], i === 0 ? bodyCol : shade(bodyCol, 1.05)));
   }
+  // Armored neck collar: two glowing steel bands around the base of the neck with a gem.
+  for (const [cx, cy, half, w] of [[0.318, -0.535, 0.165, 0.1], [0.355, -0.595, 0.14, 0.082]] as const) {
+    const a: Pt = [cx - half, cy + half * 0.6];
+    const b: Pt = [cx + half, cy - half * 0.6];
+    front.push(line(a, b, w + ow * 2.6, ink));
+    front.push(line(a, b, w, dMid));
+    front.push(line([lerp(a[0], b[0], 0.15), lerp(a[1], b[1], 0.15) - 0.012], [lerp(a[0], b[0], 0.6), lerp(a[1], b[1], 0.6) - 0.012], w * 0.28, dLight, 0.75));
+    front.push(line(a, b, w * 0.22, dTrim, 0.95));
+  }
+  front.push(jewel(0.335, -0.565, 0.036));
   // lit rim along the back of the neck and a soft shadow on the throat side
   front.push(line(toward(neckPts[0], neckPts[3], 0.12), toward(neckPts[0], neckPts[3], 0.95), 0.03, bodyLite, 0.5));
   // throat plates: a lighter strip down the front of the neck with cross lines
@@ -1043,6 +1099,18 @@ function drawDragonActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palett
     head.push(`<path d="M ${P(0.112, -0.178)} Q ${P(0.165, -0.212)} ${P(0.224, -0.172)}" fill="none" stroke="${ink}" stroke-width=".027" stroke-linecap="round"/>`);
     head.push(`<path d="M ${P(0.128, -0.185)} Q ${P(0.17, -0.208)} ${P(0.212, -0.182)}" fill="none" stroke="${bodyLite}" stroke-width=".012" stroke-linecap="round" opacity=".5"/>`);
   }
+  // Dragon head armor: armored brow plate, snout guard and cheek plate with glowing trim and gems.
+  head.push(`<path d="M ${P(0.03, -0.2)} C ${P(0.08, -0.3)} ${P(0.2, -0.3)} ${P(0.275, -0.2)} L ${P(0.25, -0.172)} C ${P(0.19, -0.235)} ${P(0.09, -0.23)} ${P(0.045, -0.165)} Z" fill="${dMid}" stroke="${ink}" stroke-width="${n(ow * 2.2)}" stroke-linejoin="round"/>`);
+  head.push(`<path d="M ${P(0.06, -0.22)} C ${P(0.11, -0.275)} ${P(0.19, -0.275)} ${P(0.245, -0.21)}" fill="none" stroke="${dLight}" stroke-width=".016" stroke-linecap="round" opacity=".9"/>`);
+  head.push(`<path d="M ${P(0.045, -0.165)} C ${P(0.09, -0.23)} ${P(0.19, -0.235)} ${P(0.25, -0.172)}" fill="none" stroke="${dTrim}" stroke-width=".045" stroke-linecap="round" opacity="${n(0.3 + 0.35 * pulse)}"/>`);
+  head.push(`<path d="M ${P(0.045, -0.165)} C ${P(0.09, -0.23)} ${P(0.19, -0.235)} ${P(0.25, -0.172)}" fill="none" stroke="${dTrim}" stroke-width=".02" stroke-linecap="round"/>`);
+  head.push(jewel(0.155, -0.262, 0.03));
+  head.push(`<path d="M ${P(0.255, -0.17)} L ${P(0.365, -0.135)} L ${P(0.385, -0.075)} L ${P(0.29, -0.075)} L ${P(0.24, -0.13)} Z" fill="${dMid}" stroke="${ink}" stroke-width="${n(ow * 2.1)}" stroke-linejoin="round"/>`);
+  head.push(`<path d="M ${P(0.26, -0.162)} L ${P(0.35, -0.13)}" fill="none" stroke="${dLight}" stroke-width=".014" stroke-linecap="round" opacity=".85"/>`);
+  head.push(`<path d="M ${P(0.29, -0.085)} L ${P(0.378, -0.082)}" fill="none" stroke="${dTrim}" stroke-width=".03" stroke-linecap="round" opacity="${n(0.4 + 0.45 * pulse)}"/>`);
+  head.push(`<path d="M ${P(0.29, -0.085)} L ${P(0.378, -0.082)}" fill="none" stroke="${dTrim}" stroke-width=".014" stroke-linecap="round"/>`);
+  head.push(`<path d="M ${P(0.02, -0.105)} L ${P(0.115, -0.115)} L ${P(0.13, -0.02)} L ${P(0.07, 0.005)} L ${P(0.02, -0.03)} Z" fill="${dMid}" stroke="${ink}" stroke-width="${n(ow * 2.1)}" stroke-linejoin="round"/>`);
+  head.push(`<path d="M ${P(0.04, -0.09)} L ${P(0.105, -0.1)}" fill="none" stroke="${dLight}" stroke-width=".012" stroke-linecap="round" opacity=".8"/>`);
   // big near horn sweeping back, with growth ridges and a lit edge
   head.push(`<path d="M ${P(0.14, -0.235)} C ${P(0.1, -0.38)} ${P(-0.02, -0.49)} ${P(-0.21, -0.56)} C ${P(-0.05, -0.45)} ${P(0.025, -0.36)} ${P(0.035, -0.215)} Z" fill="${bellyCol}" stroke="${ink}" stroke-width="${n(ow * 2.5)}" stroke-linejoin="round"/>`);
   head.push(`<path d="M ${P(0.105, -0.3)} Q ${P(0.07, -0.35)} ${P(0.02, -0.39)}" fill="none" stroke="${bellyShade}" stroke-width=".014" stroke-linecap="round"/>`);
@@ -1457,11 +1525,16 @@ function drawActor(o: ActorFrame): string {
   const aow = ow * 0.7;
   const leanDeg = pose.lean * (180 / Math.PI);
   const pp = (x: number, y: number): string => `${n(x)} ${n(y)}`;
-  // Diamond emblem: a small faceted gem, sharper than a round rivet.
+  // Pulsing glow for the fighter's elemental armor trim and gems.
+  const glowPulse = 0.65 + 0.35 * Math.sin(o.t * 6 + o.phase);
+  // Diamond emblem: a small faceted gem, sharper than a round rivet, with a soft glow halo.
   const gemAt = (c: Pt, gr: number, col: string, core: string, sw: number): string =>
+    `<circle cx="${n(c[0])}" cy="${n(c[1])}" r="${n(gr * 2.7)}" fill="${core}" opacity="${n(0.5 * glowPulse)}"/>` +
     `<polygon points="${n(c[0])},${n(c[1] - gr)} ${n(c[0] + gr * 0.8)},${n(c[1])} ${n(c[0])},${n(c[1] + gr)} ${n(c[0] - gr * 0.8)},${n(c[1])}" fill="${col}" stroke="${ink}" stroke-width="${n(sw)}" stroke-linejoin="round"/>` +
     `<polygon points="${n(c[0])},${n(c[1] - gr * 0.45)} ${n(c[0] + gr * 0.36)},${n(c[1])} ${n(c[0])},${n(c[1] + gr * 0.45)} ${n(c[0] - gr * 0.36)},${n(c[1])}" fill="${core}"/>`;
   if (armored) {
+    // Soft pulsing elemental aura behind the whole suit of armor.
+    back.push(`<ellipse cx="0" cy="-0.15" rx="0.17" ry="0.22" fill="${armorGem}" opacity="${n(0.2 * glowPulse)}"/>`);
     // Far pauldron behind the shoulder: same layered shape in shadow.
     back.push(
       `<g transform="translate(${n(shB[0])} ${n(shB[1])}) rotate(${n(leanDeg)})">` +
@@ -1481,6 +1554,7 @@ function drawActor(o: ActorFrame): string {
         `<path d="M ${pp(-0.09, -0.15)} Q ${pp(-0.05, -0.128)} ${pp(-0.012, -0.142)}" fill="none" stroke="${plateDark}" stroke-width=".012" stroke-linecap="round" opacity=".8"/>` +
         `<path d="M ${pp(0.09, -0.15)} Q ${pp(0.05, -0.128)} ${pp(0.012, -0.142)}" fill="none" stroke="${plateDark}" stroke-width=".012" stroke-linecap="round" opacity=".6"/>` +
         `<circle cx="${n(-0.066)}" cy="${n(-0.204)}" r=".009" fill="${plateDeep}"/><circle cx="${n(0.066)}" cy="${n(-0.204)}" r=".009" fill="${plateDeep}"/>` +
+        `<path d="M ${pp(-0.06, -0.054)} L ${pp(0, -0.036)} L ${pp(0.06, -0.054)}" fill="none" stroke="${armorTrim}" stroke-width=".055" stroke-linejoin="round" stroke-linecap="round" opacity="${n(0.5 * glowPulse)}"/>` +
         `<path d="M ${pp(-0.06, -0.054)} L ${pp(0, -0.036)} L ${pp(0.06, -0.054)}" fill="none" stroke="${armorTrim}" stroke-width=".024" stroke-linejoin="round" stroke-linecap="round"/>` +
         gemAt([0, -0.128], 0.034, armorTrim, armorGem, aow * 1.8) +
         // leather belt with a diamond buckle
@@ -1489,6 +1563,8 @@ function drawActor(o: ActorFrame): string {
         // hanging hip plates (tassets) with bright trim along the bottom edge
         `<path d="M ${pp(-0.072, -0.014)} L ${pp(-0.012, -0.014)} L ${pp(-0.02, 0.07)} L ${pp(-0.062, 0.062)} Z" fill="${plateMid}" stroke="${ink}" stroke-width="${n(aow * 2)}" stroke-linejoin="round"/>` +
         `<path d="M ${pp(0.072, -0.014)} L ${pp(0.012, -0.014)} L ${pp(0.02, 0.07)} L ${pp(0.062, 0.062)} Z" fill="${shade(plateMid, 0.88)}" stroke="${ink}" stroke-width="${n(aow * 2)}" stroke-linejoin="round"/>` +
+        `<path d="M ${pp(-0.06, 0.056)} L ${pp(-0.024, 0.063)}" fill="none" stroke="${armorTrim}" stroke-width=".038" stroke-linecap="round" opacity="${n(0.45 * glowPulse)}"/>` +
+        `<path d="M ${pp(0.06, 0.057)} L ${pp(0.024, 0.064)}" fill="none" stroke="${armorTrim}" stroke-width=".038" stroke-linecap="round" opacity="${n(0.45 * glowPulse)}"/>` +
         `<path d="M ${pp(-0.06, 0.056)} L ${pp(-0.024, 0.063)}" fill="none" stroke="${armorTrim}" stroke-width=".016" stroke-linecap="round"/>` +
         `<path d="M ${pp(0.06, 0.057)} L ${pp(0.024, 0.064)}" fill="none" stroke="${armorTrim}" stroke-width=".016" stroke-linecap="round"/>` +
         `</g>`,
@@ -1508,6 +1584,7 @@ function drawActor(o: ActorFrame): string {
     const gr1: Pt = [lerp(legA.k[0], legA.a[0], 0.97), lerp(legA.k[1], legA.a[1], 0.97)];
     front.push(line(gr0, gr1, limbW * 1.06 + aow * 2.1, ink) + line(gr0, gr1, limbW * 1.06, plateMid));
     front.push(line([lerp(gr0[0], gr1[0], 0.14) - 0.01, lerp(gr0[1], gr1[1], 0.14)], [lerp(gr0[0], gr1[0], 0.82) - 0.01, lerp(gr0[1], gr1[1], 0.82)], 0.011, plateLight, 0.85));
+    front.push(line([lerp(gr0[0], gr1[0], 0.84), lerp(gr0[1], gr1[1], 0.84)], [lerp(gr0[0], gr1[0], 0.96), lerp(gr0[1], gr1[1], 0.96)], limbW * 1.5, armorTrim, 0.28 * glowPulse));
     front.push(line([lerp(gr0[0], gr1[0], 0.84), lerp(gr0[1], gr1[1], 0.84)], [lerp(gr0[0], gr1[0], 0.96), lerp(gr0[1], gr1[1], 0.96)], limbW * 1.12, armorTrim));
     const kdx = legA.a[0] - legA.k[0];
     const kdy = legA.a[1] - legA.k[1];
@@ -1531,6 +1608,7 @@ function drawActor(o: ActorFrame): string {
     front.push(limbDraw(legA.a, legA.toe, limbW * 0.95, armored ? plateDark : spec.accent, true));
     if (armored) {
       front.push(line([lerp(legA.a[0], legA.toe[0], 0.3), lerp(legA.a[1], legA.toe[1], 0.3) - 0.008], [lerp(legA.a[0], legA.toe[0], 0.82), lerp(legA.a[1], legA.toe[1], 0.82) - 0.008], 0.011, plateLight, 0.8));
+      front.push(line([legA.a[0], legA.a[1] - 0.004], [lerp(legA.a[0], legA.toe[0], 0.2), lerp(legA.a[1], legA.toe[1], 0.2) - 0.004], limbW * 1.5, armorTrim, 0.28 * glowPulse));
       front.push(line([legA.a[0], legA.a[1] - 0.004], [lerp(legA.a[0], legA.toe[0], 0.2), lerp(legA.a[1], legA.toe[1], 0.2) - 0.004], limbW * 1.14, armorTrim));
     }
   } else {
@@ -1570,12 +1648,14 @@ function drawActor(o: ActorFrame): string {
     headParts.push(`<path d="M ${n(-hr * 0.82)} ${n(-hr * 0.62)} C ${n(-hr * 0.6)} ${n(-hr * 1.15)} ${n(-hr * 0.22)} ${n(-hr * 1.42)} ${n(hr * 0.1)} ${n(-hr * 1.4)} C ${n(-hr * 0.22)} ${n(-hr * 1.2)} ${n(-hr * 0.48)} ${n(-hr * 0.92)} ${n(-hr * 0.6)} ${n(-hr * 0.55)} Z" fill="${plateLight}" opacity=".95"/>`);
     headParts.push(`<path d="M ${n(hr * 0.05)} ${n(-hr * 1.58)} Q ${n(hr * 0.2)} ${n(-hr * 0.95)} ${n(hr * 0.02)} ${n(-hr * 0.5)}" fill="none" stroke="${plateDark}" stroke-width="${n(hr * 0.14)}" stroke-linecap="round"/>`);
     headParts.push(`<path d="M ${n(hr * 0.05)} ${n(-hr * 1.5)} Q ${n(hr * 0.17)} ${n(-hr * 0.95)} ${n(hr * 0.02)} ${n(-hr * 0.55)}" fill="none" stroke="${plateLight}" stroke-width="${n(hr * 0.055)}" stroke-linecap="round" opacity=".8"/>`);
+    headParts.push(`<path d="M ${n(-hr * 0.86)} ${n(-hr * 0.3)} L ${n(-hr * 0.34)} ${n(-hr * 0.44)} L ${n(0)} ${n(-hr * 0.34)} L ${n(hr * 0.3)} ${n(-hr * 0.44)} L ${n(hr * 0.84)} ${n(-hr * 0.3)}" fill="none" stroke="${armorTrim}" stroke-width="${n(hr * 0.32)}" stroke-linejoin="round" stroke-linecap="round" opacity="${n(0.5 * glowPulse)}"/>`);
     headParts.push(`<path d="M ${n(-hr * 0.86)} ${n(-hr * 0.3)} L ${n(-hr * 0.34)} ${n(-hr * 0.44)} L ${n(0)} ${n(-hr * 0.34)} L ${n(hr * 0.3)} ${n(-hr * 0.44)} L ${n(hr * 0.84)} ${n(-hr * 0.3)}" fill="none" stroke="${armorTrim}" stroke-width="${n(hr * 0.13)}" stroke-linejoin="round" stroke-linecap="round"/>`);
     headParts.push(`<circle cx="${n(-hr * 0.55)}" cy="${n(-hr * 0.56)}" r="${n(hr * 0.07)}" fill="${plateDeep}"/><circle cx="${n(hr * 0.55)}" cy="${n(-hr * 0.56)}" r="${n(hr * 0.07)}" fill="${plateDeep}"/>`);
     // Plume sweeps back from the crown and sways a little.
     const psway = Math.sin(o.t * 4 + o.phase) * hr * 0.16;
     headParts.push(`<path d="M ${n(-hr * 0.12)} ${n(-hr * 1.5)} C ${n(-hr * 0.55)} ${n(-hr * 2.1 + psway * 0.4)} ${n(-hr * 1.3)} ${n(-hr * 1.95 + psway)} ${n(-hr * 1.75)} ${n(-hr * 1.45 + psway)} C ${n(-hr * 1.2)} ${n(-hr * 1.62 + psway * 0.6)} ${n(-hr * 0.62)} ${n(-hr * 1.62 + psway * 0.3)} ${n(-hr * 0.34)} ${n(-hr * 1.28)} Z" fill="${armorTrim}" stroke="${ink}" stroke-width="${n(aow * 2.1)}" stroke-linejoin="round"/>`);
-    headParts.push(`<path d="M ${n(-hr * 0.3)} ${n(-hr * 1.42)} C ${n(-hr * 0.7)} ${n(-hr * 1.8 + psway * 0.4)} ${n(-hr * 1.2)} ${n(-hr * 1.72 + psway)} ${n(-hr * 1.55)} ${n(-hr * 1.5 + psway)}" fill="none" stroke="${armorGem}" stroke-width="${n(hr * 0.09)}" stroke-linecap="round" opacity=".8"/>`);
+    headParts.push(`<path d="M ${n(-hr * 0.3)} ${n(-hr * 1.42)} C ${n(-hr * 0.7)} ${n(-hr * 1.8 + psway * 0.4)} ${n(-hr * 1.2)} ${n(-hr * 1.72 + psway)} ${n(-hr * 1.55)} ${n(-hr * 1.5 + psway)}" fill="none" stroke="${armorGem}" stroke-width="${n(hr * 0.32)}" stroke-linecap="round" opacity="${n(0.42 * glowPulse)}"/>`);
+    headParts.push(`<path d="M ${n(-hr * 0.3)} ${n(-hr * 1.42)} C ${n(-hr * 0.7)} ${n(-hr * 1.8 + psway * 0.4)} ${n(-hr * 1.2)} ${n(-hr * 1.72 + psway)} ${n(-hr * 1.55)} ${n(-hr * 1.5 + psway)}" fill="none" stroke="${armorGem}" stroke-width="${n(hr * 0.09)}" stroke-linecap="round" opacity=".85"/>`);
     // Curved steel horns on both sides, with a growth line each.
     for (const side of [-1, 1]) {
       headParts.push(`<path d="M ${n(side * hr * 0.88)} ${n(-hr * 0.85)} C ${n(side * hr * 1.35)} ${n(-hr * 1.05)} ${n(side * hr * 1.62)} ${n(-hr * 1.45)} ${n(side * hr * 1.38)} ${n(-hr * 1.98)} C ${n(side * hr * 1.28)} ${n(-hr * 1.5)} ${n(side * hr * 1.02)} ${n(-hr * 1.22)} ${n(side * hr * 0.72)} ${n(-hr * 1.1)} Z" fill="${side < 0 ? plateLight : shade(plateLight, 0.86)}" stroke="${ink}" stroke-width="${n(aow * 2.2)}" stroke-linejoin="round"/>`);
@@ -1906,6 +1986,7 @@ function drawActor(o: ActorFrame): string {
     const cuff0: Pt = [lerp(armA.e[0], armA.h[0], 0.12), lerp(armA.e[1], armA.h[1], 0.12)];
     front.push(line(cuff0, br0, limbW * 1.36 + aow * 2, ink) + line(cuff0, br0, limbW * 1.36, plateDark));
     front.push(line([lerp(br0[0], br1[0], 0.14) - 0.008, lerp(br0[1], br1[1], 0.14)], [lerp(br0[0], br1[0], 0.8) - 0.008, lerp(br0[1], br1[1], 0.8)], 0.011, plateLight, 0.85));
+    front.push(line([lerp(br0[0], br1[0], 0.82), lerp(br0[1], br1[1], 0.82)], [lerp(br0[0], br1[0], 0.95), lerp(br0[1], br1[1], 0.95)], limbW * 1.5, armorTrim, 0.28 * glowPulse));
     front.push(line([lerp(br0[0], br1[0], 0.82), lerp(br0[1], br1[1], 0.82)], [lerp(br0[0], br1[0], 0.95), lerp(br0[1], br1[1], 0.95)], limbW * 1.14, armorTrim));
   }
   if (style === "fight") {
@@ -1930,6 +2011,7 @@ function drawActor(o: ActorFrame): string {
         `<path d="M ${pp(-0.072, 0.02)} Q ${pp(0.0, 0.062)} ${pp(0.082, 0.02)} L ${pp(0.07, 0.068)} Q ${pp(0.0, 0.108)} ${pp(-0.062, 0.066)} Z" fill="${plateDark}" stroke="${ink}" stroke-width="${n(aow * 2)}" stroke-linejoin="round"/>` +
         `<path d="M ${pp(-0.078, 0.03)} C ${pp(-0.086, -0.045)} ${pp(-0.05, -0.09)} ${pp(0.004, -0.09)} C ${pp(0.06, -0.09)} ${pp(0.094, -0.04)} ${pp(0.088, 0.03)} L ${pp(0.068, 0.056)} L ${pp(0.03, 0.032)} L ${pp(-0.022, 0.038)} L ${pp(-0.058, 0.06)} Z" fill="${plateMid}" stroke="${ink}" stroke-width="${n(aow * 2.2)}" stroke-linejoin="round"/>` +
         `<path d="M ${pp(-0.062, -0.03)} C ${pp(-0.046, -0.07)} ${pp(-0.012, -0.082)} ${pp(0.02, -0.078)} C ${pp(-0.006, -0.062)} ${pp(-0.034, -0.048)} ${pp(-0.046, -0.024)} Z" fill="${plateLight}" opacity=".9"/>` +
+        `<path d="M ${pp(-0.07, 0.03)} Q ${pp(0.004, 0.07)} ${pp(0.08, 0.03)}" fill="none" stroke="${armorTrim}" stroke-width=".042" stroke-linecap="round" opacity="${n(0.45 * glowPulse)}"/>` +
         `<path d="M ${pp(-0.07, 0.03)} Q ${pp(0.004, 0.07)} ${pp(0.08, 0.03)}" fill="none" stroke="${armorTrim}" stroke-width=".018" stroke-linecap="round"/>` +
         gemAt([0.002, -0.022], 0.026, armorTrim, armorGem, aow * 1.5) +
         `</g>`,
