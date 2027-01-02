@@ -179,6 +179,8 @@ export interface CharacterSpec {
   armorStyle?: "plate" | "scale" | "rune" | "crystal";
   /** Fight scenes: signature move name, for example "Fire Lance Charge". */
   ability?: string;
+  /** Fight scenes: carried shield on the off arm, with a one-hand weapon in the main hand. */
+  shield?: "kite" | "round";
 }
 
 /** One character that appears in a shot, with the clip it plays. */

@@ -2413,6 +2413,76 @@ function drawActor(o: ActorFrame): string {
     `<circle cx="${n(c[0])}" cy="${n(c[1])}" r="${n(gr * 2.7)}" fill="${core}" opacity="${n(0.5 * glowPulse)}"/>` +
     `<polygon points="${n(c[0])},${n(c[1] - gr)} ${n(c[0] + gr * 0.8)},${n(c[1])} ${n(c[0])},${n(c[1] + gr)} ${n(c[0] - gr * 0.8)},${n(c[1])}" fill="${col}" stroke="${ink}" stroke-width="${n(sw)}" stroke-linejoin="round"/>` +
     `<polygon points="${n(c[0])},${n(c[1] - gr * 0.45)} ${n(c[0] + gr * 0.36)},${n(c[1])} ${n(c[0])},${n(c[1] + gr * 0.45)} ${n(c[0] - gr * 0.36)},${n(c[1])}" fill="${core}"/>`;
+  // Carried shield on the off arm: only with a one-hand weapon in the main hand.
+  const shElem = spec.element ? ELEMENT_COLORS[spec.element] : null;
+  const shieldOn =
+    style === "fight" && !!spec.shield && !!spec.weapon && !!shElem && spec.weapon !== "staff" && spec.weapon !== "scythe";
+  // The shield hangs on the off forearm (armB) and follows its angle through every pose.
+  const shieldCenter: Pt = [lerp(armB.e[0], armB.h[0], 0.8) + 0.012, lerp(armB.e[1], armB.h[1], 0.8) + 0.008];
+  const shieldFace: Pt = [shieldCenter[0] + 0.015, shieldCenter[1]];
+  // A fallen fighter lets the shield hang and tilt off the arm with the body.
+  const shieldKo = clamp(-pose.rootTilt - 0.2, 0, 1.6);
+  const shieldRot = clamp((armB.fa - 2.3) * 0.55, -0.85, 0.85) * (180 / Math.PI) + shieldKo * 45;
+  const shieldMarkup = (): string => {
+    if (!shieldOn || !spec.shield || !shElem) return "";
+    const round = spec.shield === "round";
+    const rimGlow = armorStyle === "rune" || armorStyle === "crystal";
+    const block = clamp(pose.blockGlow, 0, 1);
+    const outer = round
+      ? "M 0 -.135 A .135 .135 0 1 1 0 .135 A .135 .135 0 1 1 0 -.135 Z"
+      : "M 0 -.165 Q .08 -.155 .105 -.1 L .105 .005 Q .1 .1 0 .175 Q -.1 .1 -.105 .005 L -.105 -.1 Q -.08 -.155 0 -.165 Z";
+    const inner = round
+      ? "M 0 -.102 A .102 .102 0 1 1 0 .102 A .102 .102 0 1 1 0 -.102 Z"
+      : "M 0 -.135 Q .06 -.128 .078 -.085 L .078 0 Q .074 .075 0 .135 Q -.074 .075 -.078 0 L -.078 -.085 Q -.06 -.128 0 -.135 Z";
+    const bits: string[] = [];
+    // Element glow behind the shield, brighter while it is raised to block.
+    bits.push(`<circle cx="0" cy="0" r="${n(0.2 + 0.02 * block)}" fill="${shElem.main}" opacity="${n(0.22 * glowPulse + 0.3 * block)}"/>`);
+    // Shield body in the fighter's armor color, with a metal rim in the element color.
+    bits.push(`<path d="${outer}" fill="${plateFill}" stroke="${ink}" stroke-width="${n(aow * 4)}" stroke-linejoin="round"/>`);
+    bits.push(`<path d="${inner}" fill="${shade(plateMid, armorStyle === "crystal" ? 0.86 : 0.92)}" stroke="${plateDark}" stroke-width="${n(aow * 1.3)}" stroke-linejoin="round"/>`);
+    bits.push(`<path d="${outer}" fill="none" stroke="${armorTrim}" stroke-width="${n(0.018 + 0.008 * block)}" stroke-linejoin="round"/>`);
+    // Armor style detail on the shield face.
+    if (armorStyle === "scale") {
+      for (let row = 0; row < 3; row += 1) {
+        const sy = -0.07 + row * 0.045;
+        for (let k = -1; k <= 1; k += 1) {
+          const sx = k * 0.042 + (row % 2 ? 0.02 : 0);
+          bits.push(`<path d="M ${n(sx - 0.021)} ${n(sy)} Q ${n(sx)} ${n(sy + 0.022)} ${n(sx + 0.021)} ${n(sy)}" fill="none" stroke="${plateDark}" stroke-width=".01" stroke-linecap="round" opacity=".72"/>`);
+        }
+      }
+    } else if (armorStyle === "rune") {
+      bits.push(`<circle cx="0" cy="0" r=".068" fill="none" stroke="${armorTrim}" stroke-width=".011" stroke-dasharray=".018 .016" opacity="${n(0.75 * glowPulse)}"/>`);
+      for (let i = 0; i < 6; i += 1) {
+        const a = (i / 6) * TAU + 0.3;
+        bits.push(line([Math.cos(a) * 0.058, Math.sin(a) * 0.058], [Math.cos(a) * 0.09, Math.sin(a) * 0.09], 0.01, armorGem, 0.8));
+      }
+    } else if (armorStyle === "crystal") {
+      bits.push(`<path d="M 0 -.12 L .058 -.02 L 0 .12 L -.058 -.02 Z" fill="${plateLight}" opacity=".34" stroke="${armorTrim}" stroke-width=".01" stroke-linejoin="round"/>`);
+      bits.push(`<path d="M 0 -.12 L 0 .12 M -.058 -.02 L .058 -.02" fill="none" stroke="${plateLight}" stroke-width=".009" opacity=".7"/>`);
+    }
+    // Rivets around the rim.
+    const rivets: Pt[] = round
+      ? [[0, -0.118], [0.102, -0.06], [0.102, 0.06], [0, 0.118], [-0.102, 0.06], [-0.102, -0.06]]
+      : [[0, -0.138], [0.082, -0.082], [0.082, 0.006], [0, 0.132], [-0.082, 0.006], [-0.082, -0.082]];
+    for (const rv of rivets) {
+      bits.push(`<circle cx="${n(rv[0])}" cy="${n(rv[1])}" r=".008" fill="${plateDeep}" stroke="${ink}" stroke-width=".006"/>`);
+    }
+    // Metal boss with an element gem in the middle.
+    bits.push(`<circle cx="0" cy="0" r=".054" fill="${plateDark}" stroke="${ink}" stroke-width="${n(aow * 2.2)}"/>`);
+    bits.push(`<circle cx="0" cy="0" r=".042" fill="${plateLight}" opacity=".65"/>`);
+    bits.push(`<polygon points="0,-.034 .027,0 0,.034 -.027,0" fill="${armorGem}" stroke="${shElem.main}" stroke-width="${n(aow * 1.4)}" stroke-linejoin="round"/>`);
+    bits.push(`<circle cx="-.01" cy="-.012" r=".009" fill="#ffffff" opacity=".9"/>`);
+    // Rune and crystal armor carry a glowing trim line; every shield flashes brighter when it blocks.
+    if (rimGlow) {
+      bits.push(`<path d="${inner}" fill="none" stroke="${armorGem}" stroke-width="${n(0.014 + 0.006 * block)}" stroke-linejoin="round" opacity="${n((0.5 + 0.5 * block) * (0.65 + 0.35 * glowPulse))}"/>`);
+    }
+    if (block > 0.05) {
+      bits.push(`<path d="${outer}" fill="none" stroke="${armorGem}" stroke-width=".036" stroke-linejoin="round" opacity="${n(0.7 * block)}"/>`);
+      bits.push(`<path d="${outer}" fill="none" stroke="#ffffff" stroke-width=".012" stroke-linejoin="round" opacity="${n(0.85 * block)}"/>`);
+    }
+    // The shield pushes forward and grows a touch when it is raised to block.
+    return `<g transform="translate(${n(shieldCenter[0] + 0.035 * block)} ${n(shieldCenter[1])}) rotate(${n(shieldRot)}) scale(${n(1 + 0.12 * block)})">${bits.join("")}</g>`;
+  };
   if (armored) {
     // Soft pulsing elemental aura behind the whole suit of armor.
     back.push(`<ellipse cx="0" cy="-0.15" rx="0.17" ry="0.22" fill="${armorGem}" opacity="${n(0.2 * glowPulse)}"/>`);
@@ -2953,6 +3023,8 @@ function drawActor(o: ActorFrame): string {
     );
   }
 
+  // The carried shield sits over the body on the off arm.
+  if (shieldOn) front.push(shieldMarkup());
   // Aura, slash, shield and dust effects (in body space so they follow the owner).
   const fx: string[] = [];
   fx.push(...weaponFx);
@@ -2961,6 +3033,25 @@ function drawActor(o: ActorFrame): string {
     fx.push(`<circle cx="0" cy="${n(-0.42)}" r="${n(0.46 * pulse)}" fill="none" stroke="${palette.highlight}" stroke-width=".011" opacity="${n(0.34 * pose.aura)}"/>`);
   }
   if (pose.blockGlow > 0.01) {
+    if (shieldOn) {
+      // Carried shield block: the glow and clash sparks sit on the shield face, not a floating guard glow.
+      const gx = shieldFace[0];
+      const gy = shieldFace[1];
+      const other = clashPal && clashPal !== elemPal ? clashPal : elemPal;
+      fx.push(`<circle cx="${n(gx)}" cy="${n(gy)}" r="${n(0.155 + 0.01 * Math.sin(o.t * 18))}" fill="none" stroke="${palette.highlight}" stroke-width=".016" opacity="${n(0.85 * pose.blockGlow)}"/>`);
+      if (elemPal) {
+        for (let i = 0; i < 10; i += 1) {
+          const a = (i / 10) * TAU + o.t * 3;
+          const r0 = 0.12;
+          const r1 = (i % 2 === 0 ? 0.26 : 0.2) * (0.75 + 0.25 * pose.blockGlow);
+          const pal = other && i % 2 === 1 ? other : elemPal;
+          const p0: Pt = [gx + Math.cos(a) * r0, gy + Math.sin(a) * r0];
+          const p1: Pt = [gx + Math.cos(a) * r1, gy + Math.sin(a) * r1];
+          fx.push(line(p0, p1, 0.024, ink, pose.blockGlow));
+          fx.push(line(p0, p1, 0.015, i % 2 === 0 ? elemPal.bright : pal.main, pose.blockGlow));
+        }
+      }
+    } else {
     // A block holds the weapon or fist in front; the clash glow sits on it.
     const guard: Pt = style === "fight" && weaponTip ? weaponTip : [armA.h[0] + 0.1, armA.h[1] - 0.02];
     const bx = guard[0];
@@ -2994,6 +3085,7 @@ function drawActor(o: ActorFrame): string {
         fx.push(line(p0, p1, 0.017, i % 2 === 0 ? pal.bright : pal.main, pose.blockGlow));
       }
     }
+    }
   }
   // Big final knockout shockwave: expanding rings and bright speed rays at the blow.
   if (pose.shock > 0.01) {
@@ -3023,8 +3115,11 @@ function drawActor(o: ActorFrame): string {
     // The attacker sparks at the blade tip; the defender sparks on the chest where the blow lands.
     const chest: Pt = [shoulder[0] + up[0] * 0.1, shoulder[1] + up[1] * 0.1];
     const defenderHit = style === "fight" && actor.action === "fight" && spec.role === "rival";
-    const origin: Pt = defenderHit ? chest : style === "fight" && weaponTip ? weaponTip : onFoot ? legA.toe : armA.h;
-    const pulse = 0.78 + 0.42 * pose.spark;
+    // Sparks and red splashes land on the shield face while a carried shield blocks a blow.
+    const shieldHit = shieldOn && pose.blockGlow > 0.05;
+    const origin: Pt = shieldHit ? shieldFace : defenderHit ? chest : style === "fight" && weaponTip ? weaponTip : onFoot ? legA.toe : armA.h;
+    // A shield block keeps the burst compact so the shield face stays readable under the sparks.
+    const pulse = (0.78 + 0.42 * pose.spark) * (shieldHit ? 0.62 : 1);
     const mine = style === "fight" && elemPal ? elemPal : null;
     // A quick contact shock ring and a white flash sell the force of every landed hit or clash.
     const ringR = 0.1 + (1 - pose.spark) * 0.26;
@@ -3112,7 +3207,9 @@ function drawActor(o: ActorFrame): string {
     const onFoot = pose.sparkLeg > 0.5;
     const chest: Pt = [shoulder[0] + up[0] * 0.1, shoulder[1] + up[1] * 0.1];
     const defenderHit = style === "fight" && actor.action === "fight" && spec.role === "rival";
-    const origin: Pt = defenderHit ? chest : style === "fight" && weaponTip ? weaponTip : onFoot ? legA.toe : armA.h;
+    // Sparks and red splashes land on the shield face while a carried shield blocks a blow.
+    const shieldHit = shieldOn && pose.blockGlow > 0.05;
+    const origin: Pt = shieldHit ? shieldFace : defenderHit ? chest : style === "fight" && weaponTip ? weaponTip : onFoot ? legA.toe : armA.h;
     const fade = pose.splash;
     const grow = 1 - fade;
     const scale = 0.55 + 0.65 * pose.splashSize;

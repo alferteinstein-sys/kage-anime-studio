@@ -420,6 +420,8 @@ function parseOneCharacter(raw: unknown, index: number): CharacterSpec {
     : {};
   const abilityText = text(c.ability, 60);
   const ability = abilityText ? { ability: abilityText } : {};
+  // Fight shields must survive validation so the rig draws the carried shield on the off arm.
+  const shield: { shield?: "kite" | "round" } = c.shield === "kite" || c.shield === "round" ? { shield: c.shield } : {};
   return {
     name: text(c.name, 24) || base.name,
     role,
@@ -442,6 +444,7 @@ function parseOneCharacter(raw: unknown, index: number): CharacterSpec {
     ...armor,
     ...armorStyle,
     ...ability,
+    ...shield,
   };
 }
 

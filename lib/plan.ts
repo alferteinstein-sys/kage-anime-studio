@@ -846,6 +846,37 @@ function armorLabel(spec: CharacterSpec): string {
   return `${name} ${spec.armorStyle ?? "plate"} armor`;
 }
 
+/** Two-hand weapons that need both hands, so their fighters never carry a shield. */
+const TWO_HAND_WEAPONS: WeaponKind[] = ["staff", "scythe"];
+
+/** Finds shield words in the prompt, which side of the duel wants one, and the shape when named. */
+function shieldMentions(idea: string): { hero: boolean; rival: boolean; shape: NonNullable<CharacterSpec["shield"]> | null } {
+  const vs = idea.search(/\b(vs\.?|versus|against|fights?|fighting|battles?|battling|duels?|clashes?|clash)\b/i);
+  let hero = false;
+  let rival = false;
+  const re = /\bshield\w*\b/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(idea))) {
+    if (vs > 0 && m.index > vs) rival = true;
+    else hero = true;
+  }
+  // "two shield knights" with no versus word gives both fighters a shield.
+  if (hero && vs < 0 && /\b(two|both|pair of)\b/i.test(idea)) rival = true;
+  const shape: NonNullable<CharacterSpec["shield"]> | null = /\bround\s+shields?\b/i.test(idea)
+    ? "round"
+    : /\bkite\s+shields?\b/i.test(idea)
+      ? "kite"
+      : null;
+  return { hero, rival, shape };
+}
+
+/** Gives a fighter a shield when the prompt asks for one, or now and then from the seeded roll. */
+function shieldFor(spec: CharacterSpec, asked: boolean, shape: NonNullable<CharacterSpec["shield"]> | null, rng: () => number): void {
+  if (!spec.weapon || TWO_HAND_WEAPONS.includes(spec.weapon)) return;
+  if (!asked && rng() >= 0.45) return;
+  spec.shield = shape ?? (rng() < 0.5 ? "kite" : "round");
+}
+
 /** Readable weapon label for prompts, for example "fire sword". */
 function gearLabel(spec: CharacterSpec): string {
   if (!spec.weapon || !spec.element) return "";
@@ -1167,6 +1198,8 @@ function buildCast(
       if (nearColor) mc.top = nearColor.hex;
       hero.element = hElement;
       hero.weapon = gear[0].weapon;
+      const heroShieldAsk = shieldMentions(idea);
+      if (!hero.mount) shieldFor(hero, heroShieldAsk.hero, heroShieldAsk.shape, rng);
       rival.monster = "dragon";
       rival.mount = undefined;
       rival.element = mElement;
@@ -1184,7 +1217,7 @@ function buildCast(
       hero.build = 0.98;
       hero.ability = abilityFor(hero);
       rival.ability = `${cap(mElement)} ${isDragon ? "Sky Roar" : "Wild Fury"}`;
-      hero.personality = `A brave knight in ${armorLabel(hero)} who fights the ${rival.name} with ${withArticle(gearLabel(hero))}${hero.ability ? ` and the ${hero.ability} move` : ""}.`;
+      hero.personality = `A brave knight in ${armorLabel(hero)} who fights the ${rival.name} with ${withArticle(gearLabel(hero))}${hero.shield ? ` and a ${hero.shield} shield` : ""}${hero.ability ? ` and the ${hero.ability} move` : ""}.`;
       rival.personality = `A huge ${mElement} ${isDragon ? "dragon" : "beast"} with horns, wings and fiery breath.`;
       return [hero, rival];
     }
@@ -1201,10 +1234,15 @@ function buildCast(
     hero.element = gear[0].element;
     rival.weapon = gear[1].weapon;
     rival.element = gear[1].element;
+    // Carried shields: prompt words win, otherwise the seeded roll gives some fighters a shield.
+    // Staffs and scythes need both hands, so those fighters keep the glowing guard block.
+    const shieldAsk = shieldMentions(idea);
+    if (!hero.mount) shieldFor(hero, shieldAsk.hero, shieldAsk.shape, rng);
+    if (!rival.mount) shieldFor(rival, shieldAsk.rival, shieldAsk.shape, rng);
     hero.ability = abilityFor(hero);
     rival.ability = abilityFor(rival);
-    hero.personality = `A brave ${facts.subject} in ${armorLabel(hero)} who fights with ${withArticle(gearLabel(hero))}${hero.ability ? ` and the ${hero.ability} move` : ""}.`;
-    rival.personality = `A proud rival in ${armorLabel(rival)} who fights with ${withArticle(gearLabel(rival))}${rival.ability ? ` and the ${rival.ability} move` : ""}.`;
+    hero.personality = `A brave ${facts.subject} in ${armorLabel(hero)} who fights with ${withArticle(gearLabel(hero))}${hero.shield ? ` and a ${hero.shield} shield` : ""}${hero.ability ? ` and the ${hero.ability} move` : ""}.`;
+    rival.personality = `A proud rival in ${armorLabel(rival)} who fights with ${withArticle(gearLabel(rival))}${rival.shield ? ` and a ${rival.shield} shield` : ""}${rival.ability ? ` and the ${rival.ability} move` : ""}.`;
     return [hero, rival];
   }
 
@@ -2032,7 +2070,7 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
   const castLine = cast
     .map((c) => {
       const gear = gearLabel(c);
-      const look = [c.armor ? armorLabel(c) : "", c.ability ? `move ${c.ability}` : ""].filter(Boolean).join(", ");
+      const look = [c.armor ? armorLabel(c) : "", c.shield ? `${c.shield} shield` : "", c.ability ? `move ${c.ability}` : ""].filter(Boolean).join(", ");
       return c.role === "hero"
         ? `${c.name} (lead, colors and face locked from the reference image, ${c.hairStyle} hair${look ? `, ${look}` : ""}, ${c.accessory === "none" ? "no prop" : c.accessory}${gear ? `, wields ${withArticle(gear)}` : ""}, voice ${c.voice.variant})`
         : `${c.name} (${c.role}, ${c.personality} ${c.hairStyle} hair${look ? `, ${look}` : ""}, ${c.accessory === "none" ? "no prop" : c.accessory}${gear ? `, wields ${withArticle(gear)}` : ""}, voice ${c.voice.variant})`;
