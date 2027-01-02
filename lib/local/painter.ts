@@ -1530,7 +1530,7 @@ const ENV_PROMPT: Record<string, string> = {
   arena: "stone battle arena with stands, banners, braziers and a sand floor",
 };
 
-export async function paintKeyframe(
+async function paintKeyframeUncached(
   _reference: Buffer,
   scene: FilmScene,
   size: PaintSize,
@@ -1639,4 +1639,51 @@ export async function paintKeyframe(
   ]);
 
   return { image, layers: { background, midground, foreground }, aiUsed: false };
+}
+
+/**
+ * Backgrounds are painted once per film world. Every shot of one film shares the
+ * same place, palette, weather, seed and size, so the finished background is kept
+ * in memory and handed to the next shot instead of being painted again. This cuts
+ * a large part of the time each shot takes.
+ */
+const paintedBgCache = new Map<string, PaintedKeyframe>();
+
+export async function paintKeyframe(
+  _reference: Buffer,
+  scene: FilmScene,
+  size: PaintSize,
+  context?: PaintContext,
+): Promise<PaintedKeyframe> {
+  const width = Math.max(64, Math.round(size.width));
+  const height = Math.max(64, Math.round(size.height));
+  const world = context?.world;
+  const ws: FilmScene = world
+    ? { ...scene, environment: world.environment, palette: world.palette, weather: world.weather, weatherAmount: world.weatherAmount, seed: world.seed }
+    : scene;
+  const key = [
+    ws.environment, ws.palette, ws.weather, ws.weatherAmount, ws.seed, width, height,
+    context?.style ?? "", context?.story ?? "", context?.title ?? "", scene.entrance ? 1 : 0,
+  ].join("|");
+  const hit = paintedBgCache.get(key);
+  if (hit) {
+    // Hand out a fresh header copy of the images so callers cannot mutate the cache.
+    return {
+      ...hit,
+      image: Buffer.from(hit.image),
+      layers: hit.layers
+        ? { background: Buffer.from(hit.layers.background), midground: Buffer.from(hit.layers.midground), foreground: Buffer.from(hit.layers.foreground) }
+        : undefined,
+    };
+  }
+  const made = await paintKeyframeUncached(_reference, scene, size, context);
+  if (paintedBgCache.size >= 16) paintedBgCache.clear();
+  paintedBgCache.set(key, {
+    ...made,
+    image: Buffer.from(made.image),
+    layers: made.layers
+      ? { background: Buffer.from(made.layers.background), midground: Buffer.from(made.layers.midground), foreground: Buffer.from(made.layers.foreground) }
+      : undefined,
+  });
+  return made;
 }

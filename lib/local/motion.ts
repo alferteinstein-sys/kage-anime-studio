@@ -552,7 +552,7 @@ export async function renderLocalClip(input: RenderClipInput): Promise<RenderedC
 
     const overlayInputIndex = useLayers ? 3 : 1;
     if (overlayFrames) {
-      graph += `;[${overlayInputIndex}:v]scale=${width}:${height}:flags=lanczos[ovl];${current}[ovl]overlay=x=0:y=0:format=auto:shortest=1[cam]`;
+      graph += `;[${overlayInputIndex}:v]scale=${width}:${height}:flags=bilinear[ovl];${current}[ovl]overlay=x=0:y=0:format=auto:shortest=1[cam]`;
       current = "[cam]";
     }
 
@@ -565,10 +565,9 @@ export async function renderLocalClip(input: RenderClipInput): Promise<RenderedC
     const contrast = brightStyle ? 1.03 : scenePalette.contrast;
     const saturation = brightStyle ? 1.2 : scenePalette.saturation;
     const vignette = brightStyle ? "vignette=angle=PI/9" : "vignette=angle=PI/4.8";
-    const grain = brightStyle ? "noise=alls=2:allf=t+u" : "noise=alls=3:allf=t+u";
     graph +=
       `;${current}eq=contrast=${contrast.toFixed(3)}:saturation=${saturation.toFixed(3)}:brightness=${brightnessOffset.toFixed(3)},${vignette},` +
-      `unsharp=5:5:0.4:3:3:0,${grain}[graded]`;
+      `null[graded]`;
     current = "[graded]";
 
     // Cartoon fight punch: a two-frame white flash and a tiny screen shake on every landed hit.
@@ -621,7 +620,7 @@ export async function renderLocalClip(input: RenderClipInput): Promise<RenderedC
       "-x264-params",
       "rc-lookahead=0:sync-lookahead=0",
       "-crf",
-      cinematic ? "17" : "18",
+      cinematic ? "19" : "21",
       "-profile:v",
       "high",
       "-pix_fmt",

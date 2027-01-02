@@ -1,6 +1,6 @@
 import type { Aspect, Quality } from "./types";
 
-export const FPS = 24;
+export const FPS = 20;
 export const TRANSITION_SECONDS = 0.5;
 
 export interface VideoTarget {
