@@ -328,11 +328,11 @@ export async function buildFilmAudio(input: FilmAudioInput): Promise<Buffer> {
     const v = Math.abs(voice[i]);
     const target = v > 0.015 ? 1 : 0;
     duck += (target - duck) * (target > duck ? 0.008 : 0.00035);
-    const musicHere = (i < musicSamples.length ? musicSamples[i] : 0) * (0.42 - 0.28 * duck);
+    const musicHere = (i < musicSamples.length ? musicSamples[i] : 0) * (0.34 - 0.25 * duck);
     // Effects follow the action but drop back while someone speaks, so voices stay clear.
     const sfxGain = 0.5 + 0.5 * (1 - duck);
     // Voices sit clearly above the music; effects support the action without covering speech.
-    out[i] = musicHere + voice[i] * 1.75 + sfx[i] * 1.6 * sfxGain;
+    out[i] = musicHere + voice[i] * 1.85 + sfx[i] * 1.55 * sfxGain;
   }
   const fadeIn = Math.min(0.35, seconds * 0.1);
   const fadeOut = Math.min(1.3, seconds * 0.2);

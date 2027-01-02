@@ -708,7 +708,7 @@ function drawDragonActor(o: ActorFrame, spec: CharacterSpec, poseIn: Pose, _pale
   };
   const elem = spec.element ? ELEMENT_COLORS[spec.element] : ELEMENT_COLORS.fire;
   const ink = INK;
-  const ow = 0.016;
+  const ow = 0.012;
   const bodyCol = spec.top;
   const bellyCol = spec.bottom;
   const accent = spec.accent;
@@ -1335,7 +1335,7 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
   const kind: "horse" | "polarBear" = spec.mount === "polarBear" ? "polarBear" : "horse";
   const elem = spec.element ? ELEMENT_COLORS[spec.element] : ELEMENT_COLORS.fire;
   const ink = INK;
-  const ow = 0.016;
+  const ow = 0.012;
   const t = o.t;
   const pulse = 0.7 + 0.3 * Math.sin(t * 6 + o.phase);
   const trim = elem.bright;
@@ -1817,7 +1817,7 @@ function drawActor(o: ActorFrame): string {
   const stickLine = "#f3efff";
   const isStick = style === "stick" || style === "fight";
   const isKids = style === "kids";
-  const ow = style === "blocky" ? 0.02 : style === "chibi" || style === "kids" || style === "fight" ? 0.02 : 0.016;
+  const ow = style === "blocky" ? 0.018 : style === "chibi" || style === "kids" ? 0.018 : style === "fight" ? 0.013 : 0.014;
   const ink = INK;
   const limbW = m.limb;
   const outlineW = limbW + ow * 1.7;
@@ -1827,7 +1827,7 @@ function drawActor(o: ActorFrame): string {
   const gradientDefs: string[] = [];
   const gradientIds = new Map<string, string>();
   const paint = (color: string): string => {
-    if (style === "stick" || style === "fight" || style === "kids") return color;
+    if (style === "stick" || style === "kids") return color;
     const hit = gradientIds.get(color);
     if (hit) return hit;
     const gid = `r${o.index}g${gradientIds.size}`;

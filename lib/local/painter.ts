@@ -66,15 +66,35 @@ function stars(c: Ctx, maxY: number, count: number): string {
 
 function sunOrMoon(c: Ctx, cx: number, cy: number, r: number, moon: boolean): string {
   const p = c.p;
-  return (
-    `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r * 3.4)}" fill="url(#halo)"/>` +
-    `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r)}" fill="${moon ? p.glow : shade(p.glow, 1.08)}"/>` +
-    (moon
-      ? `<circle cx="${f(cx - r * 0.3)}" cy="${f(cy - r * 0.2)}" r="${f(r * 0.2)}" fill="${p.shadow}" fill-opacity=".08"/>` +
-        `<circle cx="${f(cx + r * 0.33)}" cy="${f(cy + r * 0.22)}" r="${f(r * 0.27)}" fill="${p.shadow}" fill-opacity=".07"/>` +
-        `<circle cx="${f(cx - r * 0.02)}" cy="${f(cy + r * 0.4)}" r="${f(r * 0.13)}" fill="${p.shadow}" fill-opacity=".07"/>`
-      : `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r * 1.25)}" fill="${p.glow}" fill-opacity=".2"/>`)
-  );
+  if (moon) {
+    // Detailed moon: soft halo, limb shading, bright rim and shaded craters with lit edges.
+    const craters: Array<[number, number, number]> = [
+      [-0.38, -0.3, 0.27], [0.26, -0.36, 0.2], [0.36, 0.28, 0.3], [-0.24, 0.36, 0.22],
+      [0.04, -0.04, 0.17], [-0.54, 0.1, 0.13], [0.52, -0.06, 0.1], [-0.02, 0.6, 0.12], [0.08, 0.24, 0.09],
+    ];
+    let g =
+      `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r * 3.8)}" fill="url(#halo)"/>` +
+      `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r * 1.35)}" fill="${p.glow}" fill-opacity=".14"/>` +
+      `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r)}" fill="${shade(p.glow, 0.97)}"/>`;
+    for (const [ux, uy, ur] of craters) {
+      g += `<circle cx="${f(cx + ux * r)}" cy="${f(cy + uy * r)}" r="${f(ur * r)}" fill="${p.shadow}" fill-opacity=".16"/>`;
+      g += `<circle cx="${f(cx + ux * r - ur * r * 0.14)}" cy="${f(cy + uy * r - ur * r * 0.14)}" r="${f(ur * r * 0.72)}" fill="${p.shadow}" fill-opacity=".09"/>`;
+      g += `<path d="M ${f(cx + (ux - ur) * r)} ${f(cy + uy * r)} A ${f(ur * r)} ${f(ur * r)} 0 0 1 ${f(cx + ux * r)} ${f(cy + (uy - ur) * r)}" fill="none" stroke="#ffffff" stroke-width="${f(Math.max(1.5, ur * r * 0.1))}" stroke-linecap="round" opacity=".55"/>`;
+    }
+    g += `<path d="M ${f(cx - r * 0.94)} ${f(cy - r * 0.1)} A ${f(r * 0.95)} ${f(r * 0.95)} 0 0 1 ${f(cx - r * 0.1)} ${f(cy - r * 0.94)}" fill="none" stroke="#ffffff" stroke-width="${f(r * 0.05)}" stroke-linecap="round" opacity=".7"/>`;
+    g += `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r)}" fill="none" stroke="${shade(p.glow, 1.15)}" stroke-width="${f(r * 0.05)}" opacity=".8"/>`;
+    return g;
+  }
+  // Bright sun: layered glow, warm inner disc, soft surface bands and a hot white core.
+  let g =
+    `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r * 3.8)}" fill="url(#halo)"/>` +
+    `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r * 1.6)}" fill="${p.glow}" fill-opacity=".22"/>` +
+    `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r * 1.22)}" fill="${shade(p.glow, 1.02)}" fill-opacity=".55"/>` +
+    `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r)}" fill="${shade(p.glow, 1.08)}"/>` +
+    `<path d="M ${f(cx - r * 0.62)} ${f(cy - r * 0.32)} Q ${f(cx)} ${f(cy - r * 0.62)} ${f(cx + r * 0.62)} ${f(cy - r * 0.32)} Q ${f(cx)} ${f(cy - r * 0.46)} ${f(cx - r * 0.62)} ${f(cy - r * 0.32)} Z" fill="${p.shadow}" fill-opacity=".1"/>` +
+    `<path d="M ${f(cx - r * 0.5)} ${f(cy + r * 0.38)} Q ${f(cx)} ${f(cy + r * 0.58)} ${f(cx + r * 0.5)} ${f(cy + r * 0.38)} Q ${f(cx)} ${f(cy + r * 0.46)} ${f(cx - r * 0.5)} ${f(cy + r * 0.38)} Z" fill="${p.shadow}" fill-opacity=".08"/>` +
+    `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r * 0.55)}" fill="#ffffff" fill-opacity=".5"/>`;
+  return g;
 }
 
 function ridge(c: Ctx, baseY: number, height: number, color: string, peaks: number): string {
