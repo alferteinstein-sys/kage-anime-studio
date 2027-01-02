@@ -1,0 +1,27 @@
+name: kage-assemble
+on:
+  workflow_dispatch:
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply patch
+        run: |
+          cat .kage-upN/c-* | xz -d > /tmp/k.patch
+          patch -p1 --no-backup-if-mismatch < /tmp/k.patch
+          test "$(git hash-object lib/types.ts)" = "bdb4a69d08082299f78ea9ba8056c77d712d41e9"
+          test "$(git hash-object lib/plan.ts)" = "7b8d2a67036d50369d0a101395acb933888ed17c"
+          test "$(git hash-object lib/local/validate.ts)" = "6012d5bfcde53da86715b1df14f8ed347996d38d"
+          test "$(git hash-object lib/local/rig.ts)" = "b3a8272d2b4037a89da40a455b52d81b94e10a8b"
+          test "$(git hash-object lib/local/painter.ts)" = "1116313afbc0df50840dab21df70e405d9a05f45"
+          rm -rf .kage-upN .github/workflows/kage-assemble.yml
+          git config user.name "kage-bot"
+          git config user.email "kage-bot@users.noreply.github.com"
+          git add -A
+          git commit -m "Upgrade fighter looks, armor styles, creature detail and scene lighting"
+          git push origin HEAD:main
