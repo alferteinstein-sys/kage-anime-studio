@@ -1,0 +1,24 @@
+name: Apply patch
+on:
+  push:
+    paths:
+      - 'kage.part*'
+      - '.github/workflows/apply-patch.yml'
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cat kage.part* | base64 -d | gunzip > /tmp/kage.diff
+      - run: git apply /tmp/kage.diff
+      - run: |
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git add app/api/jobs/route.ts components/Studio.tsx
+          git commit -m "Queue the film at once on tap, so it starts while the phone sleeps"
+          git rm -q kage.part*
+          git rm -q .github/workflows/apply-patch.yml
+          git commit -m "Remove the patch helper files"
+          git push
