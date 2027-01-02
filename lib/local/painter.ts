@@ -949,15 +949,55 @@ function paintArenaTheme(c: Ctx, themeKey: ArenaEnvKey): string {
   const bannerRed = t.bannerA;
   const bannerBlue = t.bannerB;
   const gold = t.gold;
+  // Soft layered clouds drifting across the sky behind the arena, so the sky has depth.
+  const skyCloud = p.cloud ?? "#ffffff";
+  parts.push(cloud(W * 0.12, H * 0.1, W * 0.24, skyCloud, 0.72));
+  parts.push(cloud(W * 0.88, H * 0.12, W * 0.24, skyCloud, 0.68));
+  parts.push(cloud(W * 0.36, H * 0.05, W * 0.16, skyCloud, 0.55));
+  parts.push(cloud(W * 0.66, H * 0.07, W * 0.17, skyCloud, 0.5));
   t.before(c, parts);
   const topY = horizon - H * 0.44;
-  parts.push(sunOrMoon(c, W * 0.5, Math.max(H * 0.06, horizon * 0.14), W * 0.045, false));
+  const sunX = W * 0.5;
+  const sunY = Math.max(H * 0.06, horizon * 0.14);
+  parts.push(sunOrMoon(c, sunX, sunY, W * 0.045, false));
+  // Wide soft glow and slanting god rays fanning out from the sun or moon.
+  parts.push(`<circle cx="${f(sunX)}" cy="${f(sunY)}" r="${f(W * 0.2)}" fill="url(#halo)" opacity=".7"/>`);
+  for (let i = 0; i < 7; i += 1) {
+    const a = -Math.PI * 0.5 + (i - 3) * 0.26;
+    const wdt = 0.05 + (i % 2) * 0.03;
+    const len = H * 0.85;
+    const x1 = sunX + Math.cos(a - wdt) * W * 0.06;
+    const y1 = sunY + Math.sin(a - wdt) * W * 0.06;
+    const x2 = sunX + Math.cos(a + wdt) * W * 0.06;
+    const y2 = sunY + Math.sin(a + wdt) * W * 0.06;
+    const x3 = sunX + Math.cos(a + wdt * 2.2) * len;
+    const y3 = sunY + Math.sin(a + wdt * 2.2) * len;
+    const x4 = sunX + Math.cos(a - wdt * 2.2) * len;
+    const y4 = sunY + Math.sin(a - wdt * 2.2) * len;
+    parts.push(`<polygon points="${f(x1)},${f(y1)} ${f(x2)},${f(y2)} ${f(x3)},${f(y3)} ${f(x4)},${f(y4)}" fill="${p.glow}" opacity=".1"/>`);
+  }
 
   // Curved colosseum wall behind the fighting floor.
   const rim = `Q ${f(W * 0.5)} ${f(topY - H * 0.07)} ${f(W * 1.05)} ${f(topY + H * 0.12)}`;
   parts.push(`<path d="M ${f(-W * 0.05)} ${f(horizon)} L ${f(-W * 0.05)} ${f(topY + H * 0.12)} ${rim} L ${f(W * 1.05)} ${f(horizon)} Z" fill="${stoneMid}" stroke="${stoneInk}" stroke-width="6"/>`);
   parts.push(`<path d="M ${f(-W * 0.05)} ${f(topY + H * 0.12)} ${rim}" fill="none" stroke="${stoneLight}" stroke-width="${f(H * 0.035)}" stroke-linecap="round"/>`);
   parts.push(`<path d="M ${f(-W * 0.05)} ${f(topY + H * 0.085)} ${`Q ${f(W * 0.5)} ${f(topY - H * 0.105)} ${f(W * 1.05)} ${f(topY + H * 0.085)}`}" fill="none" stroke="${stoneInk}" stroke-width="4" opacity=".7"/>`);
+
+  // Stone block seams and weathered shadows along the curved outer wall.
+  for (let row = 0; row < 4; row += 1) {
+    const yy = topY + H * (0.15 + row * 0.1);
+    parts.push(`<path d="M ${f(-W * 0.05)} ${f(yy + H * 0.05)} Q ${f(W * 0.5)} ${f(yy - H * 0.02)} ${f(W * 1.05)} ${f(yy + H * 0.03)}" fill="none" stroke="${stoneInk}" stroke-width="2.5" opacity=".28"/>`);
+    for (let i = 0; i < 18; i += 1) {
+      const u = (i + (row % 2) * 0.5) / 18;
+      const xx = W * (-0.04 + u * 1.08);
+      const archDip = Math.sin(u * Math.PI) * H * 0.07;
+      const yTop = yy + H * 0.05 - archDip - H * 0.095;
+      parts.push(`<line x1="${f(xx)}" y1="${f(yTop)}" x2="${f(xx)}" y2="${f(yTop + H * 0.095)}" stroke="${stoneInk}" stroke-width="2.5" opacity=".22"/>`);
+    }
+  }
+  // Warm sunlit rim on the left half and cool shadow on the right half of the stands.
+  parts.push(`<path d="M ${f(-W * 0.05)} ${f(horizon)} L ${f(-W * 0.05)} ${f(topY + H * 0.12)} ${rim} L ${f(W * 0.3)} ${f(topY + H * 0.03)} L ${f(W * 0.12)} ${f(horizon)} Z" fill="${p.highlight}" opacity=".1"/>`);
+  parts.push(`<path d="M ${f(W * 1.05)} ${f(horizon)} L ${f(W * 1.05)} ${f(topY + H * 0.12)} ${rim} L ${f(W * 0.72)} ${f(topY + H * 0.05)} L ${f(W * 0.88)} ${f(horizon)} Z" fill="${p.shadow}" opacity=".16"/>`);
 
   // Three seating tiers with arches and a colourful crowd.
   const tiers = 3;

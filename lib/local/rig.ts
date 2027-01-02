@@ -1335,13 +1335,20 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
   const gid = `mt${o.index}`;
   const P = (x: number, y: number): string => `${n(x)} ${n(y)}`;
   const attack = clamp(pose.fast, 0, 1);
-  const stride = clamp(Math.abs(pose.drift) * 2 + attack * 1.1 + Math.max(0, pose.lift) * 2.2, 0, 1.4);
+  const stride = clamp(Math.abs(pose.drift) * 2 + attack * 1.1, 0, 1.4);
   const gallopRate = 3 + 5 * stride;
   const bob = Math.sin(t * gallopRate * 0.9 + o.phase) * (0.008 + 0.012 * stride);
   const sway = Math.sin(t * gallopRate * 0.5 + o.phase);
+  const coat = kind === "horse" ? "#a86a3c" : "#eef4fb";
+  const coatLite = kind === "horse" ? "#d19a64" : "#ffffff";
+  const coatDark = kind === "horse" ? "#6e4427" : "#c3d4e8";
+  const coatDeep = kind === "horse" ? "#472b18" : "#8ea6c2";
   const defs =
     `<defs>` +
     `<radialGradient id="${gid}gl" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="${gem}" stop-opacity=".95"/><stop offset=".45" stop-color="${trim}" stop-opacity=".5"/><stop offset="1" stop-color="${elem.main}" stop-opacity="0"/></radialGradient>` +
+    `<linearGradient id="${gid}fur" x1="0.15" y1="0" x2="0.55" y2="1"><stop offset="0" stop-color="${coatLite}"/><stop offset="0.42" stop-color="${coat}"/><stop offset="1" stop-color="${coatDark}"/></linearGradient>` +
+    `<linearGradient id="${gid}leg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${shade(coat, 1.28)}"/><stop offset="0.5" stop-color="${coat}"/><stop offset="1" stop-color="${shade(coat, 0.72)}"/></linearGradient>` +
+    `<linearGradient id="${gid}mane" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${shade(coatDeep, 1.7)}"/><stop offset="0.5" stop-color="${coatDeep}"/><stop offset="1" stop-color="${shade(coatDeep, 0.7)}"/></linearGradient>` +
     `<linearGradient id="${gid}st" x1="0.1" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="${sLight}"/><stop offset="0.5" stop-color="${sMid}"/><stop offset="1" stop-color="${sDark}"/></linearGradient>` +
     `<linearGradient id="${gid}st2" x1="0.1" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="${sMid}"/><stop offset="0.5" stop-color="${sDark}"/><stop offset="1" stop-color="${sDeep}"/></linearGradient>` +
     `<linearGradient id="${gid}bl" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${elem.bright}"/><stop offset="0.6" stop-color="${elem.main}"/><stop offset="1" stop-color="${elem.glow}"/></linearGradient>` +
@@ -1353,10 +1360,15 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
     `<path d="M ${P(x, y - r)} L ${P(x + r * 0.82, y)} L ${P(x, y + r)} L ${P(x - r * 0.82, y)} Z" fill="${gem}" stroke="${ink}" stroke-width=".018" stroke-linejoin="round"/>` +
     `<path d="M ${P(x, y - r * 0.45)} L ${P(x + r * 0.36, y)} L ${P(x, y + r * 0.45)} L ${P(x - r * 0.36, y)} Z" fill="#ffffff" opacity=".85"/>`;
   const plate = (d: string, fill: string): string => `<path d="${d}" fill="${fill}" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`;
-  const coat = kind === "horse" ? "#9c6438" : "#eef4fb";
-  const coatLite = kind === "horse" ? "#c08a58" : "#ffffff";
-  const coatDark = kind === "horse" ? "#6a4126" : "#bfd0e4";
-  const coatDeep = kind === "horse" ? "#4a2d1a" : "#8fa7c2";
+  // Small steel rivet with an ink rim and a white shine.
+  const rivet = (x: number, y: number, rr = 0.012): string =>
+    `<circle cx="${n(x)}" cy="${n(y)}" r="${n(rr)}" fill="${sLight}" stroke="${ink}" stroke-width="${n(ow * 0.85)}"/>` +
+    `<circle cx="${n(x - rr * 0.3)}" cy="${n(y - rr * 0.3)}" r="${n(rr * 0.35)}" fill="#ffffff" opacity=".9"/>`;
+  // Engraved glowing rune swirl on a steel plate.
+  const engrave = (d: string): string => `<path d="${d}" fill="none" stroke="${trim}" stroke-width=".012" stroke-linecap="round" opacity="${n(0.75 * pulse)}"/>`;
+  // Short curved hair / fur stroke.
+  const tuft = (x: number, y: number, dx: number, dy: number, col: string, op = 0.5, w = 0.012): string =>
+    `<path d="M ${P(x, y)} q ${n(dx * 0.5)} ${n(dy * 0.6)} ${n(dx)} ${n(dy)}" fill="none" stroke="${col}" stroke-width="${n(w)}" stroke-linecap="round" opacity="${n(op)}"/>`;
 
   const back: string[] = [];
   const front: string[] = [];
@@ -1373,9 +1385,15 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
     let g = "";
     g += line([hx, hy], knee, w + ow * 2.2, ink);
     g += line(knee, hoof, w * 0.82 + ow * 2.2, ink);
-    g += line([hx, hy], knee, w, col);
-    g += line(knee, hoof, w * 0.82, col);
+    g += line([hx, hy], knee, w, `url(#${gid}leg)`);
+    g += line(knee, hoof, w * 0.82, far ? coatDark : `url(#${gid}leg)`);
     g += line([hx, hy + 0.02] as Pt, [knee[0] - w * 0.18, knee[1] - 0.02] as Pt, w * 0.3, lite, 0.55);
+    // muscle line and a few hair strokes down the leg
+    g += line([hx + w * 0.25, hy + 0.04], [knee[0] + w * 0.2, knee[1] - 0.03], w * 0.12, coatDeep, 0.35);
+    if (!far) {
+      g += tuft(hx - w * 0.35, hy + 0.05, -0.02, 0.04, coatDeep, 0.35, 0.01);
+      g += tuft(knee[0] - w * 0.42, knee[1] + 0.005, -0.018, 0.03, coatDeep, 0.32, 0.009);
+    }
     // steel knee plate and a glowing hoof band
     if (!far) {
       g += `<circle cx="${n(knee[0] + 0.01)}" cy="${n(knee[1])}" r="${n(w * 0.62)}" fill="url(#${gid}st)" stroke="${ink}" stroke-width="${n(ow * 1.6)}"/>`;
@@ -1402,17 +1420,27 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
     // far legs
     back.push(leg(-0.26, -0.46, 2.2, true, false, 0.062));
     back.push(leg(0.18, -0.46, 1.1, true, true, 0.056));
-    // tail
+    // tail: flowing strands of hair
     const tx = -0.36;
     back.push(
-      `<path d="M ${P(tx, -0.62)} Q ${P(tx - 0.14, -0.56 + sway * 0.03)} ${P(tx - 0.19 + sway * 0.04, -0.28)} Q ${P(tx - 0.09, -0.40)} ${P(tx - 0.02, -0.52)} Z" fill="${coatDeep}" stroke="${ink}" stroke-width="${n(ow * 2)}" stroke-linejoin="round"/>`,
+      `<path d="M ${P(tx, -0.62)} Q ${P(tx - 0.14, -0.56 + sway * 0.03)} ${P(tx - 0.21 + sway * 0.04, -0.28)} Q ${P(tx - 0.09, -0.40)} ${P(tx - 0.02, -0.52)} Z" fill="url(#${gid}mane)" stroke="${ink}" stroke-width="${n(ow * 2)}" stroke-linejoin="round"/>`,
     );
-    // barrel
+    back.push(`<path d="M ${P(tx - 0.05, -0.58)} Q ${P(tx - 0.16, -0.50 + sway * 0.03)} ${P(tx - 0.18 + sway * 0.04, -0.31)}" fill="none" stroke="${shade(coatDeep, 1.55)}" stroke-width=".016" stroke-linecap="round" opacity=".75"/>`);
+    back.push(`<path d="M ${P(tx - 0.09, -0.56)} Q ${P(tx - 0.20, -0.48)} ${P(tx - 0.22 + sway * 0.05, -0.33)}" fill="none" stroke="${coatDeep}" stroke-width=".012" stroke-linecap="round" opacity=".8"/>`);
+    // barrel with gradient coat, belly shadow, rib shading and dapple highlights
     const barrel =
       `M -0.36 -0.56 C -0.38 -0.68 -0.27 -0.73 -0.10 -0.71 C 0.06 -0.73 0.22 -0.71 0.30 -0.60 C 0.37 -0.52 0.34 -0.40 0.22 -0.36 C 0.06 -0.32 -0.16 -0.32 -0.29 -0.38 C -0.35 -0.42 -0.37 -0.48 -0.36 -0.56 Z`;
-    front.push(`<path d="${barrel}" fill="${coat}" stroke="${ink}" stroke-width="${n(ow * 2.4)}" stroke-linejoin="round"/>`);
+    front.push(`<path d="${barrel}" fill="url(#${gid}fur)" stroke="${ink}" stroke-width="${n(ow * 2.4)}" stroke-linejoin="round"/>`);
     front.push(`<path d="M -0.30 -0.42 C -0.10 -0.36 0.10 -0.36 0.24 -0.40 L 0.22 -0.37 C 0.06 -0.33 -0.16 -0.33 -0.29 -0.38 Z" fill="${coatDeep}" opacity=".7"/>`);
-    front.push(`<path d="M -0.28 -0.66 Q -0.1 -0.71 0.12 -0.69" fill="none" stroke="${coatLite}" stroke-width=".03" stroke-linecap="round" opacity=".6"/>`);
+    front.push(`<path d="M -0.28 -0.66 Q -0.1 -0.71 0.12 -0.69" fill="none" stroke="${coatLite}" stroke-width=".03" stroke-linecap="round" opacity=".65"/>`);
+    front.push(`<path d="M -0.22 -0.66 Q -0.24 -0.50 -0.18 -0.40" fill="none" stroke="${coatDark}" stroke-width=".022" stroke-linecap="round" opacity=".45"/>`);
+    front.push(`<path d="M -0.02 -0.69 Q -0.03 -0.52 0.02 -0.42" fill="none" stroke="${coatDark}" stroke-width=".022" stroke-linecap="round" opacity=".35"/>`);
+    for (const d of [[-0.30, -0.55, 0.016], [-0.24, -0.50, 0.012], [-0.12, -0.60, 0.018], [-0.05, -0.53, 0.012], [0.06, -0.62, 0.014], [-0.17, -0.46, 0.011]]) {
+      front.push(`<ellipse cx="${n(d[0])}" cy="${n(d[1])}" rx="${n(d[2] * 1.4)}" ry="${n(d[2])}" fill="${coatLite}" opacity=".3"/>`);
+    }
+    for (let i = 0; i < 5; i += 1) {
+      front.push(tuft(-0.32 + i * 0.12, -0.40 - (i % 2) * 0.012, -0.015, 0.035, coatDeep, 0.35, 0.01));
+    }
   } else {
     // far bear legs
     back.push(leg(-0.28, -0.44, 2.2, true, false, 0.115));
@@ -1422,9 +1450,30 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
     // big bear body
     const barrel =
       `M -0.40 -0.54 C -0.42 -0.70 -0.30 -0.78 -0.10 -0.77 C 0.08 -0.79 0.26 -0.76 0.34 -0.62 C 0.40 -0.52 0.36 -0.38 0.22 -0.33 C 0.04 -0.28 -0.18 -0.28 -0.32 -0.36 C -0.39 -0.40 -0.41 -0.46 -0.40 -0.54 Z`;
-    front.push(`<path d="${barrel}" fill="${coat}" stroke="${ink}" stroke-width="${n(ow * 2.4)}" stroke-linejoin="round"/>`);
+    // shaggy fur outline behind the silhouette
+    for (let i = 0; i < 14; i += 1) {
+      const u = i / 13;
+      const fx = -0.40 + u * 0.74;
+      const fy = u < 0.5 ? -0.74 - Math.sin(u * Math.PI) * 0.045 : -0.31 - Math.sin(u * Math.PI) * 0.02;
+      back.push(tuft(fx, fy, -0.02 + (i % 3) * 0.012, u < 0.5 ? -0.035 : 0.035, coatDark, 0.85, 0.018));
+    }
+    front.push(`<path d="${barrel}" fill="url(#${gid}fur)" stroke="${ink}" stroke-width="${n(ow * 2.4)}" stroke-linejoin="round"/>`);
     front.push(`<path d="M -0.34 -0.40 C -0.12 -0.32 0.10 -0.32 0.26 -0.38 L 0.22 -0.33 C 0.04 -0.28 -0.18 -0.28 -0.32 -0.36 Z" fill="${coatDeep}" opacity=".55"/>`);
-    front.push(`<path d="M -0.30 -0.70 Q -0.08 -0.76 0.16 -0.73" fill="none" stroke="${coatLite}" stroke-width=".04" stroke-linecap="round" opacity=".8"/>`);
+    front.push(`<path d="M -0.30 -0.70 Q -0.08 -0.76 0.16 -0.73" fill="none" stroke="${coatLite}" stroke-width=".04" stroke-linecap="round" opacity=".85"/>`);
+    // shoulder hump shading, fur clumps and belly fluff
+    front.push(`<path d="M 0.02 -0.76 Q 0.20 -0.73 0.31 -0.60 Q 0.21 -0.66 0.06 -0.67 Z" fill="${coatDark}" opacity=".35"/>`);
+    for (const d of [
+      [-0.32, -0.64, 0.03, 0.05, 0.5], [-0.24, -0.70, 0.025, 0.055, 0.45], [-0.14, -0.68, 0.03, 0.05, 0.4],
+      [-0.04, -0.72, 0.025, 0.045, 0.4], [0.08, -0.70, 0.03, 0.05, 0.4], [0.18, -0.65, 0.03, 0.045, 0.42],
+      [-0.28, -0.48, 0.022, 0.05, 0.4], [-0.12, -0.43, 0.026, 0.045, 0.4], [0.04, -0.43, 0.024, 0.045, 0.38],
+      [0.16, -0.46, 0.026, 0.04, 0.4], [-0.22, -0.36, 0.02, 0.04, 0.5], [-0.02, -0.34, 0.022, 0.042, 0.5],
+      [0.12, -0.35, 0.022, 0.04, 0.5],
+    ]) {
+      front.push(tuft(d[0], d[1], d[2], d[3], coatDeep, d[4], 0.013));
+    }
+    for (const d of [[-0.26, -0.58, 0.022], [-0.10, -0.63, 0.026], [0.06, -0.61, 0.024], [0.18, -0.55, 0.02], [-0.16, -0.40, 0.02], [0.04, -0.38, 0.022]]) {
+      front.push(`<ellipse cx="${n(d[0])}" cy="${n(d[1])}" rx="${n(d[2] * 1.5)}" ry="${n(d[2])}" fill="${coatLite}" opacity=".55"/>`);
+    }
   }
 
   // ---------- neck and head ----------
@@ -1432,11 +1481,21 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
   const headY = kind === "horse" ? -0.86 : -0.76;
   if (kind === "horse") {
     front.push(line([0.20, -0.60], [0.34, -0.82], 0.19, ink));
-    front.push(line([0.20, -0.60], [0.34, -0.82], 0.15, coat));
-    // mane
+    front.push(line([0.20, -0.60], [0.34, -0.82], 0.15, `url(#${gid}leg)`));
+    // neck muscle shading and hair strokes
+    front.push(line([0.23, -0.64], [0.33, -0.80], 0.05, coatDark, 0.35));
+    front.push(line([0.19, -0.62], [0.31, -0.80], 0.022, coatLite, 0.5));
+    for (let i = 0; i < 4; i += 1) {
+      front.push(tuft(0.21 + i * 0.03, -0.68 - i * 0.03, 0.02, -0.03, coatDark, 0.4, 0.011));
+    }
+    // flowing mane: layered locks with highlights
     front.push(
-      `<path d="M ${P(0.17, -0.68)} Q ${P(0.22, -0.88)} ${P(0.36, -1.02)} Q ${P(0.30, -0.86)} ${P(0.30, -0.72)} Z" fill="${coatDeep}" stroke="${ink}" stroke-width="${n(ow * 1.8)}" stroke-linejoin="round"/>`,
+      `<path d="M ${P(0.17, -0.68)} Q ${P(0.22, -0.88)} ${P(0.36, -1.03)} Q ${P(0.31, -0.86)} ${P(0.31, -0.71)} Z" fill="url(#${gid}mane)" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`,
     );
+    front.push(`<path d="M ${P(0.19, -0.72)} Q ${P(0.24, -0.90)} ${P(0.34, -1.0)}" fill="none" stroke="${shade(coatDeep, 1.6)}" stroke-width=".015" stroke-linecap="round" opacity=".7"/>`);
+    for (let i = 0; i < 4; i += 1) {
+      front.push(`<path d="M ${P(0.20 + i * 0.026, -0.72 - i * 0.045)} Q ${P(0.22 + i * 0.028, -0.80 - i * 0.04)} ${P(0.28 + i * 0.022, -0.86 - i * 0.035)}" fill="none" stroke="${ink}" stroke-width=".011" stroke-linecap="round" opacity=".55"/>`);
+    }
     // armored neck bands
     for (let i = 0; i < 3; i += 1) {
       const u = 0.2 + i * 0.27;
@@ -1453,9 +1512,13 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
       <path d="M -0.09 -0.045 Q -0.13 -0.03 -0.10 0.005 L -0.06 0.02 Z" fill="${coatDark}" stroke="${ink}" stroke-width="${n(ow * 1.6)}"/>
       <path d="M -0.08 -0.05 C -0.02 -0.11 0.10 -0.09 0.15 -0.03 L 0.23 0.05 Q 0.24 0.11 0.16 0.10 L 0.02 0.09 Q -0.07 0.07 -0.09 0.00 Z" fill="${coat}" stroke="${ink}" stroke-width="${n(ow * 2.1)}" stroke-linejoin="round"/>
       <path d="M -0.04 0.05 Q 0.06 0.10 0.16 0.09" fill="none" stroke="${coatLite}" stroke-width=".022" stroke-linecap="round" opacity=".6"/>
-      <circle cx="0.07" cy="-0.015" r="0.022" fill="${ink}"/>
+      <path d="M -0.05 0.02 Q 0.03 0.055 0.12 0.05" fill="none" stroke="${ink}" stroke-width="0.012" stroke-linecap="round" opacity=".8"/>
+      <path d="M 0.02 -0.03 Q 0.05 -0.07 0.10 -0.055" fill="none" stroke="${coatDark}" stroke-width="0.014" stroke-linecap="round"/>
+      <circle cx="0.07" cy="-0.015" r="0.023" fill="${ink}"/>
       <circle cx="0.063" cy="-0.022" r="0.007" fill="#ffffff"/>
+      <path d="M 0.055 0.03 Q 0.055 0.05 0.045 0.06" fill="none" stroke="${ink}" stroke-width="0.011" stroke-linecap="round" opacity=".6"/>
       <ellipse cx="0.215" cy="0.068" rx="0.016" ry="0.012" fill="${ink}"/>
+      <ellipse cx="0.185" cy="0.052" rx="0.012" ry="0.007" fill="${coatLite}" opacity=".6"/>
     </g>`;
     front.push(head);
     // chanfron (face armor) with a glowing horn and gem
@@ -1472,20 +1535,33 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
     jewel(headX + 0.09, headY - 0.07, 0.03);
   } else {
     front.push(line([0.20, -0.60], [0.32, -0.78], 0.24, ink));
-    front.push(line([0.20, -0.60], [0.32, -0.78], 0.20, coat));
-    // head
+    front.push(line([0.20, -0.60], [0.32, -0.78], 0.20, `url(#${gid}leg)`));
+    // thick neck fur ruff strokes
+    for (let i = 0; i < 7; i += 1) {
+      const a = -0.5 + i * 0.17;
+      front.push(tuft(0.20 + Math.cos(a) * 0.09, -0.60 + Math.sin(a) * 0.11, 0.03 * Math.cos(a), 0.04 * Math.sin(a), coatDeep, 0.5, 0.014));
+    }
+    // head with rounded ears, fluffy cheeks, detailed muzzle, nose, tooth and brow
     const head = `<g transform="translate(${n(headX)} ${n(headY)})">
-      <circle cx="-0.10" cy="-0.11" r="0.05" fill="${coat}" stroke="${ink}" stroke-width="${n(ow * 2)}"/>
-      <circle cx="-0.10" cy="-0.11" r="0.024" fill="${coatDark}"/>
-      <circle cx="0.055" cy="-0.14" r="0.05" fill="${coat}" stroke="${ink}" stroke-width="${n(ow * 2)}"/>
-      <circle cx="0.055" cy="-0.14" r="0.024" fill="${coatDark}"/>
-      <circle cx="0.0" cy="0.0" r="0.145" fill="${coat}" stroke="${ink}" stroke-width="${n(ow * 2.3)}"/>
-      <path d="M 0.07 -0.045 Q 0.18 -0.06 0.24 0.0 Q 0.25 0.07 0.16 0.075 Q 0.07 0.07 0.05 0.02 Z" fill="${coat}" stroke="${ink}" stroke-width="${n(ow * 2)}" stroke-linejoin="round"/>
-      <ellipse cx="0.235" cy="0.005" rx="0.035" ry="0.026" fill="#20242c" stroke="${ink}" stroke-width="${n(ow * 1.2)}"/>
-      <circle cx="0.225" cy="-0.006" r="0.008" fill="#ffffff" opacity=".7"/>
-      <circle cx="0.055" cy="-0.045" r="0.022" fill="${ink}"/>
-      <circle cx="0.048" cy="-0.052" r="0.007" fill="#ffffff"/>
+      <circle cx="-0.10" cy="-0.11" r="0.052" fill="${coat}" stroke="${ink}" stroke-width="${n(ow * 2)}"/>
+      <circle cx="-0.10" cy="-0.11" r="0.03" fill="${coatDark}"/>
+      <circle cx="-0.10" cy="-0.11" r="0.018" fill="#f3c9d4" opacity=".8"/>
+      <circle cx="0.055" cy="-0.14" r="0.052" fill="${coat}" stroke="${ink}" stroke-width="${n(ow * 2)}"/>
+      <circle cx="0.055" cy="-0.14" r="0.03" fill="${coatDark}"/>
+      <circle cx="0.055" cy="-0.14" r="0.018" fill="#f3c9d4" opacity=".8"/>
+      <circle cx="0.0" cy="0.0" r="0.145" fill="url(#${gid}fur)" stroke="${ink}" stroke-width="${n(ow * 2.3)}"/>
+      <path d="M -0.12 -0.03 Q -0.155 0.02 -0.13 0.055 Q -0.095 0.03 -0.10 -0.01 Z" fill="${coat}" stroke="${ink}" stroke-width="${n(ow * 1.6)}" stroke-linejoin="round"/>
+      <path d="M -0.02 -0.13 Q 0.03 -0.155 0.08 -0.125" fill="none" stroke="${coatLite}" stroke-width=".022" stroke-linecap="round" opacity=".8"/>
+      <path d="M 0.07 -0.045 Q 0.18 -0.06 0.24 0.0 Q 0.25 0.07 0.16 0.075 Q 0.07 0.07 0.05 0.02 Z" fill="${coatLite}" stroke="${ink}" stroke-width="${n(ow * 2)}" stroke-linejoin="round"/>
+      <path d="M 0.08 0.04 Q 0.14 0.07 0.21 0.055" fill="none" stroke="${coatDark}" stroke-width=".015" stroke-linecap="round" opacity=".6"/>
+      <ellipse cx="0.235" cy="0.005" rx="0.038" ry="0.028" fill="#20242c" stroke="${ink}" stroke-width="${n(ow * 1.2)}"/>
+      <ellipse cx="0.225" cy="-0.007" rx="0.013" ry="0.007" fill="#ffffff" opacity=".75"/>
+      <path d="M 0.10 0.062 Q 0.13 0.095 0.18 0.075 Q 0.15 0.06 0.12 0.055 Z" fill="#fff8e6" stroke="${ink}" stroke-width="${n(ow * 1.1)}" stroke-linejoin="round"/>
+      <path d="M 0.02 -0.065 Q 0.06 -0.095 0.11 -0.07" fill="none" stroke="${coatDark}" stroke-width=".016" stroke-linecap="round"/>
+      <circle cx="0.058" cy="-0.042" r="0.024" fill="${ink}"/>
+      <circle cx="0.05" cy="-0.05" r="0.008" fill="#ffffff"/>
       <path d="M 0.10 0.055 Q 0.15 0.09 0.20 0.06" fill="none" stroke="${ink}" stroke-width=".012" stroke-linecap="round"/>
+      <path d="M -0.09 0.03 Q -0.04 0.05 0.0 0.045" fill="none" stroke="${coatDark}" stroke-width=".014" stroke-linecap="round" opacity=".6"/>
     </g>`;
     front.push(head);
     // spiked collar
@@ -1517,12 +1593,32 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
   front.push(plate(`M -0.40 -0.60 C -0.36 -0.72 -0.20 -0.77 -0.05 -0.74 L -0.06 -0.46 C -0.18 -0.42 -0.32 -0.44 -0.39 -0.50 Z`, `url(#${gid}st)`));
   front.push(`<path d="M -0.39 -0.60 C -0.35 -0.71 -0.20 -0.76 -0.06 -0.73 L -0.07 -0.47" fill="none" stroke="${trim}" stroke-width=".015" opacity="${n(0.9 * pulse)}"/>`);
   jewel(-0.22, -0.58, 0.04);
+  // Engraved swirl, trim and rivets on the rump shield plate.
+  front.push(engrave(`M -0.34 -0.56 Q -0.27 -0.66 -0.17 -0.62 Q -0.11 -0.57 -0.17 -0.54 Q -0.21 -0.53 -0.21 -0.57`));
+  front.push(engrave(`M -0.12 -0.68 Q -0.09 -0.58 -0.10 -0.50`));
+  for (const d of [[-0.37, -0.59], [-0.33, -0.69], [-0.20, -0.72], [-0.07, -0.70], [-0.08, -0.50], [-0.26, -0.46], [-0.36, -0.52]]) {
+    front.push(rivet(d[0], d[1], 0.011));
+  }
+  // Under-layer plate peeking from the rump shield.
+  front.push(plate(`M -0.35 -0.50 C -0.30 -0.44 -0.20 -0.42 -0.08 -0.44 L -0.09 -0.39 C -0.22 -0.37 -0.32 -0.40 -0.37 -0.45 Z`, `url(#${gid}st2)`));
   // shoulder / chest plate with spikes and gem.
   const shy = kind === "horse" ? -0.56 : -0.60;
   front.push(plate(`M 0.10 ${shy - 0.12} C 0.22 ${shy - 0.16} 0.34 ${shy - 0.09} 0.36 ${shy + 0.03} C 0.34 ${shy + 0.13} 0.24 ${shy + 0.16} 0.14 ${shy + 0.12} C 0.08 ${shy + 0.06} 0.07 ${shy - 0.05} 0.10 ${shy - 0.12} Z`, `url(#${gid}st)`));
   front.push(`<path d="M 0.11 ${shy - 0.115} C 0.22 ${shy - 0.155} 0.33 ${shy - 0.085} 0.355 ${shy + 0.025}" fill="none" stroke="${trim}" stroke-width=".016" opacity="${n(0.9 * pulse)}"/>`);
   front.push(`<path d="M 0.16 ${shy - 0.05} L 0.24 ${shy - 0.03} L 0.20 ${shy + 0.06} Z" fill="${sLight}" opacity=".55"/>`);
   jewel(0.24, shy - 0.01, 0.04);
+  // Chest plate engraving, rim line and rivets.
+  front.push(engrave(`M 0.12 ${shy - 0.07} Q 0.19 ${shy - 0.12} 0.27 ${shy - 0.08}`));
+  front.push(engrave(`M 0.13 ${shy + 0.07} Q 0.21 ${shy + 0.11} 0.30 ${shy + 0.06} Q 0.32 ${shy + 0.02} 0.29 ${shy - 0.01}`));
+  for (const d of [[0.13, shy - 0.09], [0.19, shy - 0.125], [0.28, shy - 0.10], [0.32, shy - 0.04], [0.31, shy + 0.07], [0.24, shy + 0.12], [0.16, shy + 0.10]]) {
+    front.push(rivet(d[0], d[1], 0.011));
+  }
+  // Layered neck/chest guard under the main plate.
+  front.push(plate(`M 0.07 ${shy - 0.06} C 0.10 ${shy - 0.15} 0.20 ${shy - 0.20} 0.28 ${shy - 0.15} L 0.24 ${shy - 0.10} C 0.18 ${shy - 0.13} 0.12 ${shy - 0.10} 0.10 ${shy - 0.03} Z`, `url(#${gid}st2)`));
+  // Spikes get ridge lines and bright tips.
+  front.push(`<path d="M 0.10 ${shy - 0.11} L 0.03 ${shy - 0.28}" stroke="${sLight}" stroke-width=".012" opacity=".75"/>`);
+  front.push(`<path d="M 0.22 ${shy - 0.12} L 0.19 ${shy - 0.31}" stroke="${sLight}" stroke-width=".012" opacity=".75"/>`);
+  front.push(`<circle cx="0.03" cy="${shy - 0.28}" r="0.014" fill="${trim}" opacity="${n(0.9 * pulse)}"/><circle cx="0.19" cy="${shy - 0.31}" r="0.014" fill="${trim}" opacity="${n(0.9 * pulse)}"/>`);
   // big shoulder spikes
   front.push(`<path d="M 0.13 ${shy - 0.10} L 0.03 ${shy - 0.28} L 0.20 ${shy - 0.12} Z" fill="url(#${gid}st)" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`);
   front.push(`<path d="M 0.21 ${shy - 0.11} L 0.19 ${shy - 0.31} L 0.29 ${shy - 0.07} Z" fill="url(#${gid}st)" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`);
@@ -1531,7 +1627,24 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
   const sy = kind === "horse" ? -0.74 : -0.80;
   front.push(plate(`M ${sx - 0.17} ${sy + 0.03} L ${sx + 0.17} ${sy + 0.02} L ${sx + 0.15} ${sy + 0.20} L ${sx + 0.02} ${sy + 0.25} L ${sx - 0.14} ${sy + 0.18} Z`, spec.accent));
   front.push(`<path d="M ${sx - 0.16} ${sy + 0.05} L ${sx + 0.16} ${sy + 0.04}" stroke="${trim}" stroke-width=".014" opacity="${n(0.8 * pulse)}"/>`);
+  front.push(`<path d="M ${sx - 0.15} ${sy + 0.075} L ${sx + 0.15} ${sy + 0.065}" stroke="${sLight}" stroke-width=".008" opacity=".5"/>`);
+  front.push(`<path d="M ${sx - 0.05} ${sy + 0.08} L ${sx - 0.02} ${sy + 0.22} L ${sx + 0.04} ${sy + 0.23} L ${sx + 0.05} ${sy + 0.08} Z" fill="${shade(spec.accent, 1.35)}" opacity=".5"/>`);
+  // Fringe tassels along the bottom edge of the blanket.
+  for (let i = 0; i < 6; i += 1) {
+    const fx = sx - 0.13 + i * 0.048;
+    const fy = sy + 0.19 + Math.sin((i / 5) * Math.PI) * 0.055;
+    front.push(`<line x1="${n(fx)}" y1="${n(fy)}" x2="${n(fx - 0.008)}" y2="${n(fy + 0.045)}" stroke="${spec.accent}" stroke-width=".011" stroke-linecap="round"/>`);
+    front.push(`<circle cx="${n(fx - 0.008)}" cy="${n(fy + 0.048)}" r="0.011" fill="${spec.accent}" stroke="${ink}" stroke-width=".008"/>`);
+  }
   front.push(`<path d="M ${sx - 0.13} ${sy - 0.01} Q ${sx} ${sy + 0.03} ${sx + 0.13} ${sy - 0.01} L ${sx + 0.12} ${sy + 0.05} L ${sx - 0.12} ${sy + 0.05} Z" fill="#4b3220" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`);
+  front.push(`<path d="M ${sx - 0.12} ${sy - 0.005} Q ${sx} ${sy + 0.035} ${sx + 0.12} ${sy - 0.005} L ${sx + 0.12} ${sy + 0.012} Q ${sx} ${sy + 0.052} ${sx - 0.12} ${sy + 0.012} Z" fill="${shade(spec.accent, 1.2)}" opacity=".8"/>`);
+  for (let i = 0; i < 6; i += 1) {
+    front.push(`<circle cx="${n(sx - 0.10 + i * 0.04)}" cy="${n(sy + 0.022 + Math.sin((i / 5) * Math.PI) * 0.012)}" r="0.006" fill="${spec.accent}" opacity=".9"/>`);
+  }
+  // Girth strap around the belly with a steel buckle.
+  front.push(`<path d="M ${sx + 0.02} ${sy + 0.05} Q ${sx + 0.05} ${sy + 0.20} ${sx + 0.02} ${sy + 0.30}" fill="none" stroke="#3a2718" stroke-width=".03"/>`);
+  front.push(`<rect x="${n(sx - 0.005)}" y="${n(sy + 0.135)}" width="0.05" height="0.04" rx="0.008" fill="url(#${gid}st)" stroke="${ink}" stroke-width=".013"/>`);
+  front.push(rivet(sx + 0.02, sy + 0.155, 0.011));
 
   // Near legs drawn after the body so they sit in front.
   if (kind === "horse") {
@@ -1575,6 +1688,12 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
   rider.push(line([-0.07, -0.03], [0.08, -0.03], 0.026, "#3a2718"));
   rider.push(`<circle cx="0.03" cy="-0.03" r="0.018" fill="${gem}" stroke="${ink}" stroke-width=".012"/>`);
   jewel(0.025, -0.17, 0.03);
+  // Breastplate engraving and rivets.
+  rider.push(engrave(`M -0.045 -0.20 Q 0.02 -0.25 0.07 -0.20`));
+  rider.push(engrave(`M -0.055 -0.09 Q 0.02 -0.06 0.08 -0.10`));
+  for (const d of [[-0.06, -0.02], [0.07, -0.02], [0.085, -0.21], [-0.02, -0.275]]) {
+    rider.push(`<circle cx="${n(d[0])}" cy="${n(d[1])}" r="0.011" fill="${sLight}" stroke="${ink}" stroke-width=".009"/>`);
+  }
   // near arm holding the blade
   const hand: Pt = [0.21, -0.17 + attack * 0.03];
   rider.push(line([0.04, -0.24], [0.14, -0.10], 0.052, ink));
@@ -1634,16 +1753,15 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
     const hi = o.width - margin - reach;
     bodyCx = lo <= hi ? clamp(bodyCx, lo, hi) : o.width / 2;
   }
-  const lift = Math.max(0, pose.lift) * o.size * 1.5;
-  const rotTilt = Math.atan2(Math.sin(pose.rootTilt), Math.cos(pose.rootTilt));
-  const rot = -(pose.lean * 45) - rotTilt * (180 / Math.PI);
-  const shadowScale = clamp(1 - Math.max(0, pose.lift) * 1.4, 0.45, 1);
+  // Animals stay planted on the ground: no backflips, no jumping and no tumbling. Only a small
+  // lean when the rider lunges keeps the mount looking alive while the fighter does the stunts.
+  const rot = -(clamp(pose.lean, -0.6, 0.6) * 9);
   const outer = defs + [
-    `<ellipse cx="${n(bodyCx)}" cy="${n(o.groundY)}" rx="${n(o.size * 0.56 * shadowScale)}" ry="${n(o.size * 0.085 * shadowScale)}" fill="#000000" opacity="${n(0.4 * shadowScale)}"/>`,
-    `<ellipse cx="${n(bodyCx)}" cy="${n(o.groundY)}" rx="${n(o.size * 0.74 * shadowScale)}" ry="${n(o.size * 0.11 * shadowScale)}" fill="#000000" opacity="${n(0.14 * shadowScale)}"/>`,
+    `<ellipse cx="${n(bodyCx)}" cy="${n(o.groundY)}" rx="${n(o.size * 0.56)}" ry="${n(o.size * 0.085)}" fill="#000000" opacity=".4"/>`,
+    `<ellipse cx="${n(bodyCx)}" cy="${n(o.groundY)}" rx="${n(o.size * 0.74)}" ry="${n(o.size * 0.11)}" fill="#000000" opacity=".14"/>`,
   ].join("");
   const mounted = bob < 0 ? -0.008 : 0.008;
-  return `${outer}<g transform="translate(${n(bodyCx)} ${n(o.groundY - lift)}) scale(${facing * o.size} ${o.size})"><g transform="rotate(${n(rot)} 0 -0.32)"><g transform="translate(0 ${n(-mounted)})">${back.join("")}${front.join("")}</g></g></g>`;
+  return `${outer}<g transform="translate(${n(bodyCx)} ${n(o.groundY)}) scale(${facing * o.size} ${o.size})"><g transform="rotate(${n(rot)} 0.1 -0.1)"><g transform="translate(0 ${n(-mounted)})">${back.join("")}${front.join("")}</g></g></g>`;
 }
 function drawActor(o: ActorFrame): string {
   const actor = o.scene.actors[o.index];
