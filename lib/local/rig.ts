@@ -462,7 +462,9 @@ function faceMarkup(
   const ex1 = 0.2 * r;
   const ex2 = 0.6 * r;
   const ey = 0.06 * r;
-  const s = style === "chibi" || style === "kids" ? 1.25 : style === "cartoon" || style === "fight" ? 1.1 : 1;
+  const s = style === "chibi" || style === "kids" ? 1.25 : style === "fight" ? 1.2 : style === "cartoon" ? 1.1 : 1;
+  // Fight-scene faces get the full anime treatment: bigger eyes with a ringed iris, eyelid shadow and cel shading.
+  const detailed = style === "fight";
   const rx = 0.125 * r * s;
   const ry = 0.185 * r * s;
 
@@ -488,7 +490,15 @@ function faceMarkup(
       `<circle cx="${n(x + irx * 0.3)}" cy="${n(ey - iry * 0.4)}" r="${n(irx * 0.3)}" fill="#ffffff" fill-opacity=".94"/>` +
       `<circle cx="${n(x - irx * 0.2)}" cy="${n(ey + iry * 0.12)}" r="${n(irx * 0.13)}" fill="#ffffff" fill-opacity=".6"/>` +
       // Crisp upper lash line makes the anime eye shape read clearly.
-      `<path d="M ${n(x - irx * 1.12)} ${n(ey - iry * 0.68)} Q ${n(x)} ${n(ey - iry * 1.32)} ${n(x + irx * 1.12)} ${n(ey - iry * 0.64)}" fill="none" stroke="${INK}" stroke-width="${n(0.056 * r)}" stroke-linecap="round"/>`
+      `<path d="M ${n(x - irx * 1.12)} ${n(ey - iry * 0.68)} Q ${n(x)} ${n(ey - iry * 1.32)} ${n(x + irx * 1.12)} ${n(ey - iry * 0.64)}" fill="none" stroke="${INK}" stroke-width="${n(0.056 * r)}" stroke-linecap="round"/>` +
+      (detailed
+        ? // Ringed iris, top eyelid shadow, lower lid hint and a second glint give the eye real anime depth.
+          `<ellipse cx="${n(x)}" cy="${n(ey + iry * 0.02)}" rx="${n(irx * 0.82)}" ry="${n(iry * 0.8)}" fill="none" stroke="${shade(spec.eye, 0.5)}" stroke-width="${n(0.024 * r)}" opacity=".85"/>` +
+          `<ellipse cx="${n(x)}" cy="${n(ey + iry * 0.3)}" rx="${n(irx * 0.34)}" ry="${n(iry * 0.24)}" fill="${shade(spec.eye, 1.75)}" opacity=".8"/>` +
+          `<path d="M ${n(x - irx * 1.0)} ${n(ey - iry * 0.55)} Q ${n(x)} ${n(ey - iry * 1.18)} ${n(x + irx * 1.0)} ${n(ey - iry * 0.5)} Q ${n(x)} ${n(ey - iry * 0.86)} ${n(x - irx * 1.0)} ${n(ey - iry * 0.55)} Z" fill="${INK}" opacity=".7"/>` +
+          `<path d="M ${n(x - irx * 0.74)} ${n(ey + iry * 0.86)} Q ${n(x)} ${n(ey + iry * 1.12)} ${n(x + irx * 0.74)} ${n(ey + iry * 0.84)}" fill="none" stroke="${INK}" stroke-width="${n(0.026 * r)}" stroke-linecap="round" opacity=".55"/>` +
+          `<circle cx="${n(x + irx * 0.42)}" cy="${n(ey + iry * 0.2)}" r="${n(irx * 0.12)}" fill="#ffffff" opacity=".75"/>`
+        : "")
     );
   };
 
@@ -496,7 +506,13 @@ function faceMarkup(
 
   const browY = ey - ry * 1.5;
   const tilt = expr === "angry" ? 0.17 * r : expr === "determined" ? 0.11 * r : expr === "surprised" ? -0.12 * r : 0;
-  const bw = 0.05 * r;
+  const bw = (detailed ? 0.066 : 0.05) * r;
+  if (detailed) {
+    // Cel shading under the jaw, on the temple and under the brow ridge shapes the face.
+    out += `<path d="M ${n(-0.66 * r)} ${n(0.56 * r)} Q ${n(0)} ${n(0.9 * r)} ${n(0.62 * r)} ${n(0.54 * r)}" fill="none" stroke="${INK}" stroke-opacity=".14" stroke-width="${n(0.11 * r)}" stroke-linecap="round"/>`;
+    out += `<path d="M ${n(0.8 * r)} ${n(-0.18 * r)} Q ${n(0.9 * r)} ${n(0.14 * r)} ${n(0.78 * r)} ${n(0.42 * r)}" fill="none" stroke="${INK}" stroke-opacity=".1" stroke-width="${n(0.09 * r)}" stroke-linecap="round"/>`;
+    out += `<path d="M ${n(ex1 - 0.16 * r)} ${n(browY + 0.06 * r)} L ${n(ex1 + 0.15 * r)} ${n(browY + 0.06 * r)}" fill="none" stroke="${INK}" stroke-opacity=".08" stroke-width="${n(0.08 * r)}" stroke-linecap="round"/>`;
+  }
   out += `<path d="M ${n(ex1 - 0.17 * r)} ${n(browY - tilt)} L ${n(ex1 + 0.15 * r)} ${n(browY + tilt)}" fill="none" stroke="${INK}" stroke-width="${n(bw)}" stroke-linecap="round"/>`;
   out += `<path d="M ${n(ex2 - 0.13 * r)} ${n(browY + tilt)} L ${n(ex2 + 0.13 * r)} ${n(browY - tilt)}" fill="none" stroke="${INK}" stroke-width="${n(bw)}" stroke-linecap="round"/>`;
 
@@ -509,7 +525,7 @@ function faceMarkup(
   const mx = 0.36 * r;
   const my = 0.52 * r;
   // Small nose bridge for a more finished face.
-  out += `<path d="M ${n(mx - 0.03 * r)} ${n(0.24 * r)} Q ${n(mx)} ${n(0.34 * r)} ${n(mx + 0.03 * r)} ${n(0.24 * r)}" fill="none" stroke="${INK}" stroke-width="${n(0.022 * r)}" stroke-linecap="round" opacity=".55"/>`;
+  out += `<path d="M ${n(mx - 0.03 * r)} ${n(0.24 * r)} Q ${n(mx)} ${n(0.34 * r)} ${n(mx + 0.03 * r)} ${n(0.24 * r)}" fill="none" stroke="${INK}" stroke-width="${n(detailed ? 0.03 : 0.022) * r}" stroke-linecap="round" opacity="${detailed ? ".75" : ".55"}"/>`;
   // Soft blush on both cheeks gives every face a warmer, less flat look.
   const blush = expr === "happy" ? 0.4 : 0.24;
   out += `<ellipse cx="${n(0.05 * r)}" cy="${n(0.34 * r)}" rx="${n(0.155 * r)}" ry="${n(0.075 * r)}" fill="#ff7f9f" opacity="${blush}"/><ellipse cx="${n(0.72 * r)}" cy="${n(0.34 * r)}" rx="${n(0.115 * r)}" ry="${n(0.06 * r)}" fill="#ff7f9f" opacity="${n(blush * 0.85)}"/>`;
@@ -2122,10 +2138,10 @@ function drawActor(o: ActorFrame): string {
     const hr = r * 1.1;
     // Hair spills from under the helm: a flowing mass behind the head and two locks framing the face.
     const hs = hairSway * hr * 0.14;
-    headParts.push(`<path d="M ${n(-hr * 0.95)} ${n(-hr * 0.15)} C ${n(-hr * 1.75)} ${n(hr * 0.1 + hs * 0.4)} ${n(-hr * 2.15)} ${n(hr * 0.62 + hs)} ${n(-hr * 1.85)} ${n(hr * 1.22 + hs)} C ${n(-hr * 1.55)} ${n(hr * 1.05 + hs * 0.7)} ${n(-hr * 1.3)} ${n(hr * 1.2 + hs * 0.6)} ${n(-hr * 1.05)} ${n(hr * 1.02 + hs * 0.4)} C ${n(-hr * 0.9)} ${n(hr * 0.7)} ${n(-hr * 0.78)} ${n(hr * 0.3)} ${n(-hr * 0.72)} ${n(-hr * 0.1)} Z" fill="${paint(dim(spec.hair, 0.86))}" stroke="${ink}" stroke-width="${n(aow * 2)}" stroke-linejoin="round"/>`);
+    headParts.push(`<path d="M ${n(-hr * 0.95)} ${n(-hr * 0.15)} C ${n(-hr * 1.6)} ${n(hr * 0.1 + hs * 0.4)} ${n(-hr * 1.9)} ${n(hr * 0.56 + hs)} ${n(-hr * 1.66)} ${n(hr * 1.06 + hs)} C ${n(-hr * 1.55)} ${n(hr * 1.05 + hs * 0.7)} ${n(-hr * 1.3)} ${n(hr * 1.2 + hs * 0.6)} ${n(-hr * 1.05)} ${n(hr * 1.02 + hs * 0.4)} C ${n(-hr * 0.9)} ${n(hr * 0.7)} ${n(-hr * 0.78)} ${n(hr * 0.3)} ${n(-hr * 0.72)} ${n(-hr * 0.1)} Z" fill="${paint(dim(spec.hair, 0.86))}" stroke="${ink}" stroke-width="${n(aow * 2)}" stroke-linejoin="round"/>`);
     headParts.push(`<path d="M ${n(-hr * 1.52)} ${n(hr * 0.36 + hs * 0.6)} C ${n(-hr * 1.72)} ${n(hr * 0.68 + hs * 0.8)} ${n(-hr * 1.72)} ${n(hr * 0.95 + hs)} ${n(-hr * 1.55)} ${n(hr * 1.12 + hs)}" fill="none" stroke="${paint(spec.hair)}" stroke-width="${n(hr * 0.1)}" stroke-linecap="round" opacity=".85"/>`);
-    headParts.push(`<path d="M ${n(-hr * 0.78)} ${n(-hr * 0.12)} C ${n(-hr * 1.0)} ${n(hr * 0.3)} ${n(-hr * 0.95)} ${n(hr * 0.7)} ${n(-hr * 0.68)} ${n(hr * 0.88)} C ${n(-hr * 0.6)} ${n(hr * 0.5)} ${n(-hr * 0.55)} ${n(hr * 0.18)} ${n(-hr * 0.46)} ${n(-hr * 0.08)} Z" fill="${paint(spec.hair)}" stroke="${ink}" stroke-width="${n(aow * 1.8)}" stroke-linejoin="round"/>`);
-    headParts.push(`<path d="M ${n(hr * 0.76)} ${n(-hr * 0.12)} C ${n(hr * 0.96)} ${n(hr * 0.28)} ${n(hr * 0.9)} ${n(hr * 0.66)} ${n(hr * 0.66)} ${n(hr * 0.84)} C ${n(hr * 0.6)} ${n(hr * 0.48)} ${n(hr * 0.55)} ${n(hr * 0.18)} ${n(hr * 0.46)} ${n(-hr * 0.08)} Z" fill="${paint(dim(spec.hair, 0.86))}" stroke="${ink}" stroke-width="${n(aow * 1.8)}" stroke-linejoin="round"/>`);
+    headParts.push(`<path d="M ${n(-hr * 0.74)} ${n(-hr * 0.12)} C ${n(-hr * 0.9)} ${n(hr * 0.26)} ${n(-hr * 0.86)} ${n(hr * 0.58)} ${n(-hr * 0.64)} ${n(hr * 0.76)} C ${n(-hr * 0.57)} ${n(hr * 0.44)} ${n(-hr * 0.54)} ${n(hr * 0.16)} ${n(-hr * 0.46)} ${n(-hr * 0.08)} Z" fill="${paint(spec.hair)}" stroke="${ink}" stroke-width="${n(aow * 1.8)}" stroke-linejoin="round"/>`);
+    headParts.push(`<path d="M ${n(hr * 0.72)} ${n(-hr * 0.12)} C ${n(hr * 0.88)} ${n(hr * 0.26)} ${n(hr * 0.84)} ${n(hr * 0.58)} ${n(hr * 0.62)} ${n(hr * 0.74)} C ${n(hr * 0.57)} ${n(hr * 0.44)} ${n(hr * 0.54)} ${n(hr * 0.16)} ${n(hr * 0.46)} ${n(-hr * 0.08)} Z" fill="${paint(dim(spec.hair, 0.86))}" stroke="${ink}" stroke-width="${n(aow * 1.8)}" stroke-linejoin="round"/>`);
     headParts.push(`<path d="M ${n(-hr * 1.08)} ${n(-hr * 0.12)} L ${n(-hr * 1.2)} ${n(hr * 0.62)} L ${n(-hr * 0.84)} ${n(hr * 0.5)} L ${n(-hr * 0.8)} ${n(-hr * 0.16)} Z" fill="${plateFill}" stroke="${ink}" stroke-width="${n(aow * 2.1)}" stroke-linejoin="round"/>`);
     headParts.push(`<path d="M ${n(hr * 1.04)} ${n(-hr * 0.12)} L ${n(hr * 1.1)} ${n(hr * 0.5)} L ${n(hr * 0.82)} ${n(hr * 0.44)} L ${n(hr * 0.76)} ${n(-hr * 0.16)} Z" fill="${shade(plateMid, 0.86)}" stroke="${ink}" stroke-width="${n(aow * 2.1)}" stroke-linejoin="round"/>`);
     headParts.push(`<path d="M ${n(-hr * 1.1)} ${n(-hr * 0.14)} C ${n(-hr * 1.18)} ${n(-hr * 1.1)} ${n(-hr * 0.7)} ${n(-hr * 1.62)} ${n(0)} ${n(-hr * 1.62)} C ${n(hr * 0.78)} ${n(-hr * 1.62)} ${n(hr * 1.28)} ${n(-hr * 1.05)} ${n(hr * 1.2)} ${n(-hr * 0.2)} L ${n(hr * 0.82)} ${n(-hr * 0.3)} L ${n(hr * 0.3)} ${n(-hr * 0.44)} L ${n(0)} ${n(-hr * 0.34)} L ${n(-hr * 0.34)} ${n(-hr * 0.44)} L ${n(-hr * 0.82)} ${n(-hr * 0.3)} Z" fill="${plateFill}" stroke="${ink}" stroke-width="${n(aow * 2.3)}" stroke-linejoin="round"/>`);
