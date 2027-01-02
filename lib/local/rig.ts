@@ -375,6 +375,64 @@ function computePose(
       p.expr = "happy";
       break;
     }
+    case "pickup": {
+      // Bend down, grab something from the ground and lift it up to the chest.
+      const u = clamp(t / Math.max(duration * 0.85, 2.6), 0, 1);
+      const down = smooth(0, 0.34, u);
+      const up = smooth(0.48, 0.78, u);
+      const k = down * (1 - up);
+      const hold = up;
+      const wobble = Math.sin(t * 6 + phase) * 0.04 * k;
+      p.lean = 0.78 * k + 0.05 * hold;
+      p.bob = 0.17 * k + 0.012 * Math.sin(t * 2.2) * hold;
+      p.thighA = 1.15 * k + 0.1 * hold;
+      p.kneeA = 1.75 * k + 0.12;
+      p.thighB = 0.55 * k - 0.06 * hold;
+      p.kneeB = 1.35 * k + 0.1;
+      p.armA = [lerp(lerp(0.2, 1.35, k), 0.95, hold) + wobble, lerp(lerp(0.3, 0.18, k), 1.75, hold)];
+      p.armB = [lerp(-0.1, -0.4, k), lerp(0.3, 0.55, k)];
+      p.head = 0.28 * k - 0.04 * hold;
+      p.expr = hold > 0.6 ? "happy" : "determined";
+      break;
+    }
+    case "throw": {
+      // Wind the arm back, whip it forward and follow through.
+      const u = clamp(t / Math.max(duration * 0.8, 2.4), 0, 1);
+      const wind = smooth(0.02, 0.26, u);
+      const rel = smooth(0.26, 0.44, u);
+      const settle = smooth(0.66, 1, u);
+      p.armA = [lerp(lerp(0.2, -2.3, wind), 1.45, rel) - 0.25 * settle, lerp(lerp(0.3, 1.1, wind), 0.1, rel)];
+      p.armB = [lerp(lerp(-0.1, -1.25, wind), 0.85, rel), lerp(0.3, 0.9, wind) - 0.2 * settle];
+      p.lean = lerp(lerp(0.03, -0.22, wind), 0.34, rel) - 0.14 * settle;
+      p.thighA = 0.55 * rel - 0.3 * wind;
+      p.kneeA = 0.1 + 0.55 * rel + 0.2 * wind;
+      p.thighB = -0.42 * rel + 0.2 * wind;
+      p.kneeB = 0.08 + 0.45 * rel;
+      p.hipShift = 0.055 * rel - 0.03 * settle;
+      p.head = -0.04 + 0.06 * rel;
+      p.fast = Math.sin(Math.PI * clamp((u - 0.22) / 0.24, 0, 1));
+      p.expr = "angry";
+      break;
+    }
+    case "sit": {
+      // Lower down and sit on the ground, legs folded forward, gentle breathing.
+      const u = clamp(t / Math.max(duration * 0.8, 2.4), 0, 1);
+      const k = smooth(0, 0.32, u);
+      const breath = Math.sin(t * 1.7 + phase);
+      p.bob = 0.33 * k + 0.008 * breath * k;
+      p.lean = -0.06 * k + 0.02 * breath * k;
+      p.thighA = 1.5 * k + 0.05 * breath * k;
+      p.kneeA = 0.55 * k + 0.08;
+      p.thighB = 1.18 * k - 0.05 * breath * k;
+      p.kneeB = 0.85 * k + 0.08;
+      p.armA = [lerp(0.14, 0.18, k), lerp(0.3, 0.2, k)];
+      p.armB = [lerp(-0.06, -0.42, k), lerp(0.24, 0.18, k)];
+      p.hipShift = -0.03 * k;
+      p.head = 0.05 * breath * k + 0.04 * k;
+      p.expr = "happy";
+      p.dust = k > 0.9 ? 0.4 * k : 0;
+      break;
+    }
     case "interact": {
       const a = Math.sin(t * 3 + phase);
       const b = Math.sin(t * 2.1 + phase + 0.6);
@@ -463,8 +521,8 @@ function faceMarkup(
   const ex2 = 0.6 * r;
   const ey = 0.06 * r;
   const s = style === "chibi" || style === "kids" ? 1.25 : style === "fight" ? 1.2 : style === "cartoon" ? 1.1 : 1;
-  // Fight-scene faces get the full anime treatment: bigger eyes with a ringed iris, eyelid shadow and cel shading.
-  const detailed = style === "fight";
+  // Every drawn style gets the full anime treatment: bigger eyes with a ringed iris, eyelid shadow and cel shading.
+  const detailed = style !== "stick";
   const rx = 0.125 * r * s;
   const ry = 0.185 * r * s;
 

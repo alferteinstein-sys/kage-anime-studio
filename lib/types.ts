@@ -89,7 +89,10 @@ export type AnimAction =
   | "dodge"
   | "hit"
   | "getup"
-  | "victory";
+  | "victory"
+  | "pickup"
+  | "sit"
+  | "throw";
 
 /** Scene-to-scene transition used when the shots are joined. Films cut; a short fade is kept only for a time-of-day change. */
 export type TransitionKey = "cut" | "fade";

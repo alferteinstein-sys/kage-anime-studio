@@ -82,6 +82,9 @@ export const ANIM_ACTIONS: AnimAction[] = [
   "hit",
   "getup",
   "victory",
+  "pickup",
+  "sit",
+  "throw",
 ];
 
 export const TRANSITION_KEYS: TransitionKey[] = ["cut", "fade"];

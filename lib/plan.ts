@@ -257,6 +257,7 @@ const VOICES: Array<{ variant: string; pitch: number; speed: number }> = [
 ];
 const ACTION_POOL: AnimAction[] = [
   "walk", "run", "dash", "jump", "strike", "block", "power", "cheer", "wave", "fall", "talk", "point", "interact",
+  "pickup", "sit", "throw",
 ];
 
 function hashString(value: string): number {
@@ -1297,6 +1298,7 @@ function composeActors(
   previousHeroAction: AnimAction | null,
   rng: () => number,
   style?: AnimStyle,
+  idea = "",
 ): { actors: SceneActor[]; heroAction: AnimAction } {
   const count = cast.length;
 
@@ -1337,8 +1339,14 @@ function composeActors(
         ? ["walk", "run", "interact"]
         : beat.hero;
   }
+  // Actions named plainly in the prompt (pick up, throw, sit) take the lead role in the shot.
+  const asked: AnimAction[] = [];
+  if (/\b(pick(s|ed|ing)?\s+up|pickup|lift(s|ing)?|grab(s|bing)?|bend(s|ing)?\s+down)\b/i.test(idea)) asked.push("pickup");
+  if (/\b(throw(s|ing)?|threw|toss(es|ing)?|hurl(s|ing)?|launch(es|ing)?)\b/i.test(idea)) asked.push("throw");
+  if (/\b(sit(s|ting)?(\s+down)?|seated|rest(s|ing)?\s+on\s+the\s+ground)\b/i.test(idea)) asked.push("sit");
   const filteredHero = heroChoices.filter((a) => a !== previousHeroAction);
-  const heroAction = pick(rng, filteredHero.length > 0 ? filteredHero : heroChoices);
+  let heroAction = pick(rng, filteredHero.length > 0 ? filteredHero : heroChoices);
+  if (asked.length > 0 && rng() < 0.75) heroAction = pick(rng, asked);
 
   const actors: SceneActor[] = cast.map((c, i) => {
     const slot = slots[i] ?? "center";
@@ -1642,7 +1650,7 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
     const cameraKey = pick(rng, beat.cameras);
     // Shots are joined with a plain cut. A short fade is kept only if the time of day (palette) changes.
     const transition: TransitionKey = index === 0 || paletteKey === primaryPalette ? "cut" : "fade";
-    const { actors, heroAction } = composeActors(beat, cast, genre, index, durations.length, entrance, previousHeroAction, rng, style);
+    const { actors, heroAction } = composeActors(beat, cast, genre, index, durations.length, entrance, previousHeroAction, rng, style, idea);
     previousHeroAction = heroAction;
     const lines = buildLines(beat, cast, actors, facts, duration, index, usedLines, rng, fightPlan, fightPlan && totalSeconds >= 40);
     const dialogue = lines.map((line) => `${cast[line.char]?.name ?? "Lead"}: ${line.text}`).join(" ");
