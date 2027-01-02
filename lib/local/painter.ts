@@ -728,19 +728,228 @@ function paintSunnyPark(c: Ctx): string {
   return parts.join("");
 }
 
-function paintArena(c: Ctx): string {
+type ArenaEnvKey = "arena" | "arenaIce" | "arenaFire" | "arenaStorm" | "arenaSky" | "arenaJungle";
+
+interface ArenaTheme {
+  stoneLight: string;
+  stoneMid: string;
+  stoneDark: string;
+  stoneInk: string;
+  sand: string;
+  sandDark: string;
+  bannerA: string;
+  bannerB: string;
+  gold: string;
+  flameOuter: string;
+  flameInner: string;
+  before: (c: Ctx, parts: string[]) => void;
+  after: (c: Ctx, parts: string[]) => void;
+}
+
+const noArenaExtra = () => {};
+
+const ARENA_THEMES: Record<ArenaEnvKey, ArenaTheme> = {
+  arena: {
+    stoneLight: "#e2c08d",
+    stoneMid: "#c19462",
+    stoneDark: "#8a6040",
+    stoneInk: "#4a3122",
+    sand: "#efd49a",
+    sandDark: "#d9b87a",
+    bannerA: "#d63a32",
+    bannerB: "#2f6fd0",
+    gold: "#ffd34d",
+    flameOuter: "#ff7a1f",
+    flameInner: "#ffe066",
+    before: noArenaExtra,
+    after: noArenaExtra,
+  },
+  arenaIce: {
+    stoneLight: "#eaf6ff",
+    stoneMid: "#b7d9ef",
+    stoneDark: "#6f9cc4",
+    stoneInk: "#1d3a5c",
+    sand: "#e8f5ff",
+    sandDark: "#b9dcf5",
+    bannerA: "#2f8fe0",
+    bannerB: "#7fe0ff",
+    gold: "#dff4ff",
+    flameOuter: "#5fd0ff",
+    flameInner: "#eafcff",
+    before: noArenaExtra,
+    after: (c, parts) => {
+      const { W, H, horizon } = c;
+      // Icicles hanging from the top rim of the stands.
+      for (let i = 0; i < 13; i += 1) {
+        const x = W * (0.06 + i * 0.073);
+        const y = horizon - H * 0.5 + Math.abs(i - 6) * H * 0.009;
+        const len = H * (0.045 + ((i * 7) % 5) * 0.016);
+        parts.push(`<path d="M ${f(x - 13)} ${f(y)} L ${f(x + 13)} ${f(y)} L ${f(x)} ${f(y + len)} Z" fill="#dff4ff" stroke="#255a86" stroke-width="3" stroke-linejoin="round"/>`);
+      }
+      // Snow banks in both bottom corners.
+      parts.push(`<path d="M 0 ${f(H)} L 0 ${f(horizon + H * 0.17)} Q ${f(W * 0.12)} ${f(horizon + H * 0.1)} ${f(W * 0.24)} ${f(H)} Z" fill="#f2fbff" stroke="#255a86" stroke-width="4"/>`);
+      parts.push(`<path d="M ${f(W)} ${f(H)} L ${f(W)} ${f(horizon + H * 0.17)} Q ${f(W * 0.88)} ${f(horizon + H * 0.1)} ${f(W * 0.76)} ${f(H)} Z" fill="#f2fbff" stroke="#255a86" stroke-width="4"/>`);
+      // Frost sparkles on the ice floor.
+      for (let i = 0; i < 26; i += 1) {
+        const x = c.rng() * W;
+        const y = horizon + c.rng() * H * 0.36;
+        parts.push(`<circle cx="${f(x)}" cy="${f(y)}" r="${f(2 + c.rng() * 3)}" fill="#ffffff" opacity=".8"/>`);
+      }
+    },
+  },
+  arenaFire: {
+    stoneLight: "#d9a066",
+    stoneMid: "#8f4a2c",
+    stoneDark: "#4d2418",
+    stoneInk: "#1f0d08",
+    sand: "#e8b06a",
+    sandDark: "#a8623a",
+    bannerA: "#d63a32",
+    bannerB: "#ff8a2f",
+    gold: "#ffd34d",
+    flameOuter: "#ff5a1f",
+    flameInner: "#ffe066",
+    before: noArenaExtra,
+    after: (c, parts) => {
+      const { W, H, horizon } = c;
+      // Glowing lava cracks across the fighting floor.
+      for (let i = 0; i < 6; i += 1) {
+        const x = W * (0.05 + i * 0.17);
+        const y = horizon + H * (0.1 + (i % 3) * 0.09);
+        const d = `M ${f(x)} ${f(y)} l ${f(W * 0.05)} ${f(H * 0.03)} l ${f(W * 0.03)} ${f(-H * 0.02)} l ${f(W * 0.05)} ${f(H * 0.035)}`;
+        parts.push(`<path d="${d}" fill="none" stroke="#ff7a1f" stroke-width="8" stroke-linecap="round" opacity=".9"/>`);
+        parts.push(`<path d="${d}" fill="none" stroke="#ffe066" stroke-width="3" stroke-linecap="round"/>`);
+      }
+      // Floating embers and sparks in the air.
+      for (let i = 0; i < 44; i += 1) {
+        const x = c.rng() * W;
+        const y = horizon * (0.15 + c.rng() * 0.85);
+        parts.push(`<circle cx="${f(x)}" cy="${f(y)}" r="${f(2 + c.rng() * 3.5)}" fill="${i % 2 === 0 ? "#ff7a1f" : "#ffe066"}" opacity="${f(0.5 + c.rng() * 0.45)}"/>`);
+      }
+    },
+  },
+  arenaStorm: {
+    stoneLight: "#c9bcff",
+    stoneMid: "#5a4a9a",
+    stoneDark: "#2a1e55",
+    stoneInk: "#0e0824",
+    sand: "#b9aee6",
+    sandDark: "#7c6cc4",
+    bannerA: "#b89cff",
+    bannerB: "#ffe066",
+    gold: "#ffe066",
+    flameOuter: "#b89cff",
+    flameInner: "#ffffff",
+    before: (c, parts) => {
+      const { W, H, horizon } = c;
+      // Forked lightning bolts across the dark sky.
+      for (const [fx, fl] of [[0.2, 1], [0.8, 0.78]] as const) {
+        let x = W * fx;
+        let y = H * 0.05;
+        const pts: Array<[number, number]> = [];
+        for (let i = 0; i < 6; i += 1) {
+          pts.push([x, y]);
+          x += (i % 2 === 0 ? 1 : -1) * W * 0.03 * fl;
+          y += (horizon * 0.62 - H * 0.05) / 6;
+        }
+        const d = `M ${pts.map((q) => `${f(q[0])} ${f(q[1])}`).join(" L ")}`;
+        parts.push(`<path d="${d}" fill="none" stroke="#ffffff" stroke-width="${f(10 * fl)}" stroke-linejoin="round"/>`);
+        parts.push(`<path d="${d}" fill="none" stroke="#ffe066" stroke-width="${f(4 * fl)}" stroke-linejoin="round"/>`);
+      }
+    },
+    after: (c, parts) => {
+      const { W, H, horizon } = c;
+      // Little sparks jumping on the stone floor.
+      for (let i = 0; i < 20; i += 1) {
+        const x = c.rng() * W;
+        const y = horizon + c.rng() * H * 0.34;
+        parts.push(`<path d="M ${f(x)} ${f(y)} l 10 -8 l -6 12 l 12 -6" fill="none" stroke="#ffe066" stroke-width="3" stroke-linecap="round" opacity=".85"/>`);
+      }
+    },
+  },
+  arenaSky: {
+    stoneLight: "#ffffff",
+    stoneMid: "#dfe9f5",
+    stoneDark: "#a9c2dc",
+    stoneInk: "#3a506e",
+    sand: "#fdf6e3",
+    sandDark: "#e8dcc0",
+    bannerA: "#4fc3f7",
+    bannerB: "#ffffff",
+    gold: "#ffd34d",
+    flameOuter: "#ffd34d",
+    flameInner: "#fff6cf",
+    before: (c, parts) => {
+      const { W, H } = c;
+      // Big fluffy clouds floating behind the arena.
+      parts.push(cloud(W * 0.16, H * 0.18, W * 0.28, "#ffffff", 0.9));
+      parts.push(cloud(W * 0.84, H * 0.22, W * 0.26, "#ffffff", 0.85));
+      parts.push(cloud(W * 0.5, H * 0.1, W * 0.2, "#ffffff", 0.75));
+    },
+    after: (c, parts) => {
+      const { W, H, horizon } = c;
+      // Clouds drifting in front of the lower corners, like a floating sky arena.
+      parts.push(cloud(W * 0.06, horizon + H * 0.24, W * 0.26, "#ffffff", 0.6));
+      parts.push(cloud(W * 0.94, horizon + H * 0.28, W * 0.24, "#ffffff", 0.55));
+      // Curling wind ribbons on both sides.
+      for (let i = 0; i < 5; i += 1) {
+        const y = horizon * (0.32 + i * 0.1);
+        parts.push(`<path d="M ${f(W * 0.03)} ${f(y)} q ${f(W * 0.08)} ${f(-H * 0.05)} ${f(W * 0.17)} 0" fill="none" stroke="#ffffff" stroke-width="4" opacity=".55" stroke-linecap="round"/>`);
+        parts.push(`<path d="M ${f(W * 0.8)} ${f(y)} q ${f(W * 0.08)} ${f(-H * 0.05)} ${f(W * 0.17)} 0" fill="none" stroke="#ffffff" stroke-width="4" opacity=".55" stroke-linecap="round"/>`);
+      }
+    },
+  },
+  arenaJungle: {
+    stoneLight: "#d6dba0",
+    stoneMid: "#8f9a5a",
+    stoneDark: "#4f5e2c",
+    stoneInk: "#1f2a12",
+    sand: "#d9c78f",
+    sandDark: "#b09a63",
+    bannerA: "#2f9a6a",
+    bannerB: "#e07a2f",
+    gold: "#ffd34d",
+    flameOuter: "#8fe06f",
+    flameInner: "#f2ffd0",
+    before: noArenaExtra,
+    after: (c, parts) => {
+      const { W, H, horizon } = c;
+      // Hanging vines with leaves along the top of the stands.
+      for (let i = 0; i < 9; i += 1) {
+        const x = W * (0.06 + i * 0.11);
+        const y0 = horizon - H * 0.54;
+        const len = H * (0.1 + ((i * 5) % 4) * 0.045);
+        parts.push(`<path d="M ${f(x)} ${f(y0)} q ${f(W * 0.014)} ${f(len * 0.5)} 0 ${f(len)}" fill="none" stroke="#2f7d3a" stroke-width="6" stroke-linecap="round"/>`);
+        for (let j = 1; j <= 3; j += 1) {
+          const ly = y0 + (len * j) / 3;
+          parts.push(`<ellipse cx="${f(x + (j % 2 === 0 ? W * 0.016 : -W * 0.016))}" cy="${f(ly)}" rx="${f(W * 0.019)}" ry="${f(H * 0.015)}" fill="#5fbf4f" stroke="#1f4f24" stroke-width="2.5"/>`);
+        }
+      }
+      // Moss patches on the stone floor.
+      for (let i = 0; i < 16; i += 1) {
+        const x = c.rng() * W;
+        const y = horizon + c.rng() * H * 0.32;
+        parts.push(`<ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(12 + c.rng() * 16)}" ry="${f(6 + c.rng() * 7)}" fill="#5fae4a" opacity=".5"/>`);
+      }
+    },
+  },
+};
+
+function paintArenaTheme(c: Ctx, themeKey: ArenaEnvKey): string {
   const { W, H, horizon, p } = c;
   const parts: string[] = [];
-  // Warm sandstone, bright banners and a sand floor, so the arena reads as a real fighting ring.
-  const stoneLight = "#e2c08d";
-  const stoneMid = "#c19462";
-  const stoneDark = "#8a6040";
-  const stoneInk = "#4a3122";
-  const sand = "#efd49a";
-  const sandDark = "#d9b87a";
-  const bannerRed = "#d63a32";
-  const bannerBlue = "#2f6fd0";
-  const gold = "#ffd34d";
+  // Each arena style has its own stone, floor, banners, flame color and foreground extras.
+  const t = ARENA_THEMES[themeKey];
+  const stoneLight = t.stoneLight;
+  const stoneMid = t.stoneMid;
+  const stoneDark = t.stoneDark;
+  const stoneInk = t.stoneInk;
+  const sand = t.sand;
+  const sandDark = t.sandDark;
+  const bannerRed = t.bannerA;
+  const bannerBlue = t.bannerB;
+  const gold = t.gold;
+  t.before(c, parts);
   const topY = horizon - H * 0.44;
   parts.push(sunOrMoon(c, W * 0.5, Math.max(H * 0.06, horizon * 0.14), W * 0.045, false));
 
@@ -831,10 +1040,15 @@ function paintArena(c: Ctx): string {
     parts.push(`<path d="M ${f(px - pw * 0.5)} ${f(by)} L ${f(px + pw * 0.5)} ${f(by)} L ${f(px + pw * 0.3)} ${f(by + H * 0.05)} L ${f(px - pw * 0.3)} ${f(by + H * 0.05)} Z" fill="${stoneDark}" stroke="${stoneInk}" stroke-width="5"/>`);
     const fh = H * 0.1;
     parts.push(`<circle cx="${f(px)}" cy="${f(by - fh * 0.35)}" r="${f(fh * 1.05)}" fill="url(#lampGlow)"/>`);
-    parts.push(`<path d="M ${f(px - pw * 0.34)} ${f(by)} Q ${f(px - pw * 0.42)} ${f(by - fh * 0.55)} ${f(px)} ${f(by - fh)} Q ${f(px + pw * 0.42)} ${f(by - fh * 0.55)} ${f(px + pw * 0.34)} ${f(by)} Z" fill="#ff7a1f" stroke="${stoneInk}" stroke-width="4"/>`);
-    parts.push(`<path d="M ${f(px - pw * 0.16)} ${f(by)} Q ${f(px - pw * 0.2)} ${f(by - fh * 0.35)} ${f(px)} ${f(by - fh * 0.68)} Q ${f(px + pw * 0.2)} ${f(by - fh * 0.35)} ${f(px + pw * 0.16)} ${f(by)} Z" fill="#ffe066"/>`);
+    parts.push(`<path d="M ${f(px - pw * 0.34)} ${f(by)} Q ${f(px - pw * 0.42)} ${f(by - fh * 0.55)} ${f(px)} ${f(by - fh)} Q ${f(px + pw * 0.42)} ${f(by - fh * 0.55)} ${f(px + pw * 0.34)} ${f(by)} Z" fill="${t.flameOuter}" stroke="${stoneInk}" stroke-width="4"/>`);
+    parts.push(`<path d="M ${f(px - pw * 0.16)} ${f(by)} Q ${f(px - pw * 0.2)} ${f(by - fh * 0.35)} ${f(px)} ${f(by - fh * 0.68)} Q ${f(px + pw * 0.2)} ${f(by - fh * 0.35)} ${f(px + pw * 0.16)} ${f(by)} Z" fill="${t.flameInner}"/>`);
   }
+  t.after(c, parts);
   return parts.join("");
+}
+
+function paintArena(c: Ctx): string {
+  return paintArenaTheme(c, "arena");
 }
 
 function paintBridge(c: Ctx): string {
@@ -904,6 +1118,11 @@ const ENVIRONMENTS: Record<EnvironmentKey, (c: Ctx) => string> = {
   bridge: paintBridge,
   sunnyPark: paintSunnyPark,
   arena: paintArena,
+  arenaIce: (c) => paintArenaTheme(c, "arenaIce"),
+  arenaFire: (c) => paintArenaTheme(c, "arenaFire"),
+  arenaStorm: (c) => paintArenaTheme(c, "arenaStorm"),
+  arenaSky: (c) => paintArenaTheme(c, "arenaSky"),
+  arenaJungle: (c) => paintArenaTheme(c, "arenaJungle"),
 };
 
 /* ---------- weather, light and finishing layers ---------- */
@@ -1074,6 +1293,11 @@ const ENV_ART: Record<EnvironmentKey, string> = {
   bridge: "long stone suspension bridge over a river valley with cables and lamps",
   sunnyPark: "sunny green city park with round leafy trees, a winding path, a wooden bench and flower beds under a bright blue sky",
   arena: "grand stone battle arena with tiered spectator stands, colorful banners, burning braziers and a sand fighting floor",
+  arenaIce: "frozen ice battle arena with blue ice stands, hanging icicles, snow banks and a snowy fighting floor",
+  arenaFire: "volcanic battle arena with dark red stone stands, glowing lava cracks, burning braziers and floating embers",
+  arenaStorm: "storm battle arena with purple stone stands, purple banners and forked lightning in a violet night sky",
+  arenaSky: "floating white marble battle arena above the clouds with clouds floating around and a golden floor",
+  arenaJungle: "jungle temple battle arena with mossy green stone stands, hanging vines with leaves and a mossy stone floor",
 };
 
 /** Bright, simple scenery for the flat kids-cartoon and stick-fighter fight looks. */
@@ -1093,6 +1317,11 @@ const ENV_KIDS_ART: Record<EnvironmentKey, string> = {
   bridge: "sunny cartoon stone bridge over a sparkling blue river with green hills",
   sunnyPark: "bright cartoon sunny green park with round leafy trees, a winding path, a wooden bench and colorful flowers under a light blue sky with fluffy white clouds and a happy sun",
   arena: "bright cartoon stone battle arena with tiered stands full of cheering fans, red and blue banners, burning braziers on stone pillars and a wide sand fighting floor under a sunny blue sky",
+  arenaIce: "bright cartoon frozen battle arena with blue ice stands, hanging icicles, snow banks and a wide icy white fighting floor under a clear cold sky",
+  arenaFire: "bright cartoon volcanic battle arena with dark red stone stands, glowing orange lava cracks on the floor, burning braziers and floating embers",
+  arenaStorm: "bright cartoon storm battle arena with dark purple stone stands, purple banners and forked lightning bolts in a violet night sky",
+  arenaSky: "bright cartoon sky battle arena with white marble stands, fluffy clouds floating behind and around it and a golden white fighting floor under a bright blue sky",
+  arenaJungle: "bright cartoon jungle temple battle arena with mossy green stone stands, hanging vines with leaves, moss patches and a sandy stone fighting floor",
 };
 
 /** Builds a fresh, scene-specific background prompt. No text and no characters. */
@@ -1190,6 +1419,21 @@ const ARENA_PALETTE: Palette = {
   contrast: 1.02,
 };
 
+/** Sky and light for each arena style, so every arena has its own mood. */
+const ARENA_PALETTES: Record<string, Palette> = {
+  arena: ARENA_PALETTE,
+  arenaIce: { ...ARENA_PALETTE, name: "Ice Arena", skyTop: "#3f8fd6", skyMid: "#a9dcff", skyBottom: "#eefaff", glow: "#eafcff", accent: "#7fe0ff", cloud: "#ffffff", shadow: "#4a6f96" },
+  arenaFire: { ...ARENA_PALETTE, name: "Fire Arena", skyTop: "#3a1210", skyMid: "#9a3a1c", skyBottom: "#ffb46a", glow: "#ffe0a0", accent: "#ff7a2f", cloud: "#a0522d", shadow: "#5a1f12" },
+  arenaStorm: { ...ARENA_PALETTE, name: "Storm Arena", skyTop: "#241750", skyMid: "#5a3fa0", skyBottom: "#b89cff", glow: "#e8e0ff", accent: "#ffe066", cloud: "#8f7ad6", shadow: "#2a1e55" },
+  arenaSky: { ...ARENA_PALETTE, name: "Sky Arena", skyTop: "#3a97e3", skyMid: "#9fd6fa", skyBottom: "#fff3d6", glow: "#fff6cf", accent: "#ffd34d", cloud: "#ffffff", shadow: "#7a6a4a" },
+  arenaJungle: { ...ARENA_PALETTE, name: "Jungle Arena", skyTop: "#3f9c5a", skyMid: "#9fd67a", skyBottom: "#eaf7c9", glow: "#fff7cf", accent: "#ffd34d", cloud: "#ffffff", shadow: "#3f5e2a" },
+};
+
+/** True for the hand-painted battle arena places, which never use an AI background. */
+export function isArenaPlace(env: string): boolean {
+  return env === "arena" || env === "arenaIce" || env === "arenaFire" || env === "arenaStorm" || env === "arenaSky" || env === "arenaJungle";
+}
+
 /** Sunny flat-cartoon palette for the bright fight and kids styles, painted as a daytime scene. */
 const DAY_PALETTE: Palette = {
   name: "Sunny Day",
@@ -1240,7 +1484,7 @@ export async function paintKeyframe(
   const ws: FilmScene = world
     ? { ...scene, environment: world.environment, palette: world.palette, weather: world.weather, weatherAmount: world.weatherAmount, seed: world.seed }
     : scene;
-  const brightPalette = ws.environment === "arena" ? ARENA_PALETTE : DAY_PALETTE;
+  const brightPalette = ARENA_PALETTES[ws.environment] ?? DAY_PALETTE;
   const paletteForGrade = brightStyle ? brightPalette : PALETTES[ws.palette] ?? PALETTES.moonBlue;
   const gradeOverlay: OverlayOptions = {
     input: Buffer.from(
@@ -1251,7 +1495,7 @@ export async function paintKeyframe(
 
   // The battle arena is always hand-painted, so it always looks like a real arena.
   // Other places try the free AI image service first; on any failure they fall back to the painted vector world.
-  if (process.env.KAGE_NO_AI_IMAGE !== "1" && ws.environment !== "arena") {
+  if (process.env.KAGE_NO_AI_IMAGE !== "1" && !isArenaPlace(ws.environment)) {
     try {
       const prompt = backgroundPrompt(ws, context);
       const ai = await fetchAiBackground(prompt, width, height, ws.seed);

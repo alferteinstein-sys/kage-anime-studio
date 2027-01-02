@@ -73,6 +73,11 @@ const ENV_LABEL: Record<EnvironmentKey, string> = {
   bridge: "suspension bridge over a river city",
   sunnyPark: "sunny green park with round trees, a bench and a winding path",
   arena: "grand stone battle arena with tiered stands, banners, burning braziers and a sand fighting floor",
+  arenaIce: "frozen ice battle arena with blue ice stands, hanging icicles and a snow fighting floor",
+  arenaFire: "volcanic battle arena with dark red stone stands, lava cracks, burning braziers and embers",
+  arenaStorm: "storm battle arena with purple stone stands and lightning bolts in a violet night sky",
+  arenaSky: "floating sky battle arena with white marble stands, clouds and a golden fighting floor",
+  arenaJungle: "jungle temple battle arena with mossy stone stands, hanging vines and a mossy stone floor",
 };
 
 const ENV_TITLE: Record<EnvironmentKey, string> = {
@@ -91,6 +96,11 @@ const ENV_TITLE: Record<EnvironmentKey, string> = {
   bridge: "River Bridge",
   sunnyPark: "Sunny Park",
   arena: "Battle Arena",
+  arenaIce: "Ice Arena",
+  arenaFire: "Fire Arena",
+  arenaStorm: "Storm Arena",
+  arenaSky: "Sky Arena",
+  arenaJungle: "Jungle Arena",
 };
 
 const ENV_CUES: Record<EnvironmentKey, RegExp> = {
@@ -109,6 +119,11 @@ const ENV_CUES: Record<EnvironmentKey, RegExp> = {
   bridge: /\b(bridge|river|canyon|crossing|overpass|viaduct)\b/i,
   sunnyPark: /\b(park|parks|playground|picnic|lawn|bench|benches)\b/i,
   arena: /\b(arena|arenas|colosseum|coliseum|stadium|fighting ring|battle ring)\b/i,
+  arenaIce: /\b(ice arena|frozen arena|ice colosseum|frozen colosseum|frost arena|snow arena)\b/i,
+  arenaFire: /\b(fire arena|lava arena|volcano arena|volcanic arena|fire colosseum|magma arena)\b/i,
+  arenaStorm: /\b(storm arena|thunder arena|lightning arena|storm colosseum|stormy arena)\b/i,
+  arenaSky: /\b(sky arena|cloud arena|floating arena|sky colosseum|heaven arena)\b/i,
+  arenaJungle: /\b(jungle arena|forest arena|temple arena|mossy arena|wild arena)\b/i,
 };
 
 const PALETTE_CUES: Record<PaletteKey, RegExp> = {
@@ -138,6 +153,11 @@ const ENV_PALETTE: Record<EnvironmentKey, PaletteKey> = {
   bridge: "skyAzure",
   sunnyPark: "skyAzure",
   arena: "skyAzure",
+  arenaIce: "frost",
+  arenaFire: "ember",
+  arenaStorm: "stormViolet",
+  arenaSky: "skyAzure",
+  arenaJungle: "skyAzure",
 };
 
 const ENV_WEATHER: Record<EnvironmentKey, WeatherKey> = {
@@ -156,9 +176,15 @@ const ENV_WEATHER: Record<EnvironmentKey, WeatherKey> = {
   bridge: "wind",
   sunnyPark: "clear",
   arena: "clear",
+  arenaIce: "snow",
+  arenaFire: "embers",
+  arenaStorm: "clear",
+  arenaSky: "clear",
+  arenaJungle: "clear",
 };
 
 const ALL_ENVS = Object.keys(ENV_LABEL) as EnvironmentKey[];
+const ARENA_PLACES: EnvironmentKey[] = ["arena", "arenaIce", "arenaFire", "arenaStorm", "arenaSky", "arenaJungle"];
 
 const STOPWORDS = new Set([
   "a", "an", "the", "and", "or", "but", "with", "without", "into", "onto", "from", "for", "of",
@@ -1526,6 +1552,7 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
           ? "petals"
           : "clear";
   }
+
   const snippet = shortIdea(idea, 12);
   const totalSeconds = durations.reduce((sum, d) => sum + d, 0);
   const cast = buildCast(idea, facts, style, totalSeconds, genre, rng, explicitNames);
@@ -1540,9 +1567,21 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
 
   // One place for the whole film: every shot uses the same environment, palette and weather,
   // and only the camera angle and the spot inside that place change.
-  // Fight films always take place in a proper battle arena.
-  const environment: EnvironmentKey = fightPlan ? "arena" : envRank[0] ?? "meadowHill";
-  if (fightPlan) primaryPalette = "skyAzure";
+  // Fight films always take place in a proper battle arena. The arena style follows the prompt:
+  // an ice, fire, storm, sky or jungle arena when those words are there, else a random one of the six.
+  const ARENA_ALL: EnvironmentKey[] = ARENA_PLACES;
+  const arenaChoices: EnvironmentKey[] = [];
+  if (/\b(ice|icy|frost|frozen|freeze|freezing|snow|snowy|cold|glacier|blizzard|crystal)\b/i.test(idea)) arenaChoices.push("arenaIce");
+  if (/\b(fire|flame|flames|flaming|burning|ember|embers|blaze|inferno|lava|magma|volcano|volcanic|dragon)\b/i.test(idea)) arenaChoices.push("arenaFire");
+  if (/\b(lightning|thunder|storm|storms|electric|electricity|volt|shock|zap)\b/i.test(idea)) arenaChoices.push("arenaStorm");
+  if (/\b(wind|windy|gale|breeze|tornado|cyclone|tempest|sky|cloud|clouds|heaven)\b/i.test(idea)) arenaChoices.push("arenaSky");
+  if (/\b(earth|rock|rocks|stone|stones|quake|jungle|forest|woods|tree|trees|moss|desert|ruins|temple)\b/i.test(idea)) arenaChoices.push("arenaJungle");
+  const fightArena: EnvironmentKey =
+    arenaChoices.length > 0 ? arenaChoices[Math.floor(rng() * arenaChoices.length)] : ARENA_ALL[Math.floor(rng() * ARENA_ALL.length)];
+  const environment: EnvironmentKey = fightPlan ? fightArena : envRank[0] ?? "meadowHill";
+  if (fightPlan) primaryPalette = ENV_PALETTE[environment];
+  // Each arena style brings its own weather (snow in the ice arena, embers in the fire arena).
+  if (fightPlan) weatherKey = ENV_WEATHER[environment];
   const paletteKey: PaletteKey = primaryPalette;
   const palette = PALETTES[paletteKey];
   // Places with a house, school or dojo front get a simple cartoon house with a door the cast can use.
@@ -1648,10 +1687,11 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
       : style === "kids"
         ? "Bright flat kids-cartoon look: light blue skies, green grass, simple houses and props, thick clean outlines and big clear characters with simple readable faces. The camera cuts between wide, medium and close views inside each shot."
         : `${STYLE_LABEL[style]} look with clean outlines, cel shading and painted light.`;
-  const fightTitle =
-    fightPlan && cast[0]?.element && cast[0]?.weapon && cast[1]?.element && cast[1]?.weapon
+  const fightTitle = !fightPlan
+    ? facts.title
+    : cast[0]?.element && cast[0]?.weapon && cast[1]?.element && cast[1]?.weapon
       ? `${cap(cast[0].element)} ${cap(cast[0].weapon)} vs ${cap(cast[1].element)} ${cap(cast[1].weapon)}`
-      : facts.title;
+      : `${cast[0]?.name ?? "Hero"} vs ${cast[1]?.name ?? "Rival"}`;
   return {
     title: fightTitle,
     logline: idea.length > 300 ? `${idea.slice(0, 297)}…` : idea,

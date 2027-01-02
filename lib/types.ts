@@ -50,7 +50,12 @@ export type EnvironmentKey =
   | "meadowHill"
   | "bridge"
   | "sunnyPark"
-  | "arena";
+  | "arena"
+  | "arenaIce"
+  | "arenaFire"
+  | "arenaStorm"
+  | "arenaSky"
+  | "arenaJungle";
 
 /** Look of the animated characters. */
 export type AnimStyle = "anime" | "cartoon" | "chibi" | "stick" | "blocky" | "fight" | "kids";

@@ -327,7 +327,7 @@ export default function Studio() {
   const [duration, setDuration] = useState(24);
   const [aspect, setAspect] = useState<Aspect>("16:9");
   const [quality, setQuality] = useState<Quality>("standard");
-  const [styleChoice, setStyleChoice] = useState<"auto" | "fight" | "kids">("auto");
+  const [styleChoice, setStyleChoice] = useState<"auto" | "fight" | "kids" | "anime" | "chibi" | "cartoon" | "blocky" | "stick">("auto");
   const [talk, setTalk] = useState(true);
   const [reference, setReference] = useState<ReferenceState>(INITIAL_REFERENCE);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -1583,6 +1583,11 @@ export default function Studio() {
                     ["auto", "Auto"],
                     ["fight", "Fight scene"],
                     ["kids", "Kids cartoon"],
+                    ["anime", "Anime"],
+                    ["chibi", "Chibi"],
+                    ["cartoon", "Cartoon"],
+                    ["blocky", "Blocky"],
+                    ["stick", "Stick figures"],
                   ] as const).map(([value, label]) => (
                     <button
                       key={value}
