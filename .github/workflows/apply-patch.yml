@@ -1,0 +1,27 @@
+name: Apply patch parts
+on:
+  push:
+    paths:
+      - "kage.part*"
+      - ".github/workflows/apply-patch.yml"
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply
+        run: |
+          set -e
+          cat kage.part* | base64 -d | gunzip > /tmp/kage.diff
+          git apply --check /tmp/kage.diff
+          git apply /tmp/kage.diff
+          git config user.name "alferteinstein-sys"
+          git config user.email "alferteinstein@gmail.com"
+          git add lib/local/motion.ts lib/local/painter.ts lib/models.ts
+          git commit -m "Faster shots: painted background cache, lighter encode, 20 fps"
+          git rm -q kage.part* || true
+          git rm -q .github/workflows/apply-patch.yml || true
+          git commit -m "Remove the patch helper files"
+          git push
