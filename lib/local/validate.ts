@@ -3,6 +3,7 @@ import { isPaletteKey } from "../style";
 import type {
   Accessory,
   ActorSlot,
+  AnimalKind,
   AnimAction,
   AnimStyle,
   CameraKey,
@@ -404,6 +405,13 @@ function parseOneCharacter(raw: unknown, index: number): CharacterSpec {
   const mount = (mountKeys as readonly unknown[]).includes(c.mount)
     ? { mount: c.mount as (typeof mountKeys)[number] }
     : {};
+  // Animal characters must survive validation too, so the rig draws an animal body, not a person.
+  const animalKeys: readonly AnimalKind[] = [
+    "dog", "cat", "fox", "rabbit", "horse", "wolf", "bear", "dragon", "lion", "tiger", "panda", "mouse", "bird",
+  ];
+  const animal = (animalKeys as readonly unknown[]).includes(c.animal)
+    ? { animal: c.animal as AnimalKind }
+    : {};
   return {
     name: text(c.name, 24) || base.name,
     role,
@@ -420,6 +428,7 @@ function parseOneCharacter(raw: unknown, index: number): CharacterSpec {
     accessory: pick(c.accessory, ACCESSORIES, base.accessory),
     build,
     ...gear,
+    ...animal,
     ...monster,
     ...mount,
   };

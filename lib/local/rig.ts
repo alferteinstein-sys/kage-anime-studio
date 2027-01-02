@@ -14,6 +14,7 @@ import type {
 } from "../types";
 import type { RefColors } from "./colors";
 import { segmentAt, shotSegments, type ShotView } from "./camera";
+import { PLACE_FLOORS } from "./painter";
 import { emptyPose as basePose, fightPose, singleActionPose, type Pose } from "./fight";
 
 type Pt = [number, number];
@@ -1412,6 +1413,258 @@ function drawDragonActor(o: ActorFrame, spec: CharacterSpec, poseIn: Pose, _pale
   ].join("");
   return `${outer}<g transform="translate(${n(bodyCx)} ${n(o.groundY - lift)}) scale(${facing * o.size} ${o.size})"><g transform="rotate(${n(rot)} 0 -0.32)">${back.join("")}${front.join("")}</g></g>`;
 }
+/**
+ * Draws a cartoon animal character (puppy, kitten, rabbit, horse, wolf and so on) for story
+ * films, with the same feet-on-floor anchor and pose timing as the human rig.
+ */
+function drawAnimalActor(
+  o: ActorFrame,
+  spec: CharacterSpec,
+  pose: Pose,
+  _palette: Palette,
+  facing: 1 | -1,
+  mouthOpen = 0,
+  speaking = false,
+): string {
+  const kind = spec.animal ?? "dog";
+  const t = o.t;
+  const ink = INK;
+  const isKids = o.style === "kids";
+  const ow = o.style === "blocky" ? 0.022 : 0.016;
+  const strides = clamp(Math.abs(pose.drift) * 2 + pose.fast * 1.2 + Math.abs(pose.armA[0]) * 0.4, 0.12, 1.5);
+  const rate = 3.2 + strides * 4.2;
+  const gait = t * rate + o.phase;
+  const bob = Math.sin(t * rate * 0.9 + o.phase) * (0.008 + 0.012 * strides);
+  const tilt = clamp(pose.rootTilt, -0.5, 0.5) + pose.lean * 0.25 + Math.sin(gait * 0.5) * 0.012 * strides;
+  const breath = Math.sin(t * 2.4 + o.phase) * 0.006;
+  const lift = clamp(pose.lift, 0, 1.6);
+  const tailWag = Math.sin(t * (kind === "dog" || kind === "cat" ? 5.5 : 3) + o.phase) * 0.16;
+
+  type Look = { body: string; belly: string; ear: string; muzzle: string; nose: string; paw: string };
+  const looks: Record<string, Look> = {
+    dog: { body: "#d9a05a", belly: "#f6dfb8", ear: "#9a6634", muzzle: "#f6dfb8", nose: "#2a1d18", paw: "#f6dfb8" },
+    cat: { body: "#f0a04a", belly: "#fff1d6", ear: "#f0a04a", muzzle: "#fff1d6", nose: "#ff8fa3", paw: "#fff1d6" },
+    fox: { body: "#f08a3a", belly: "#fff6e8", ear: "#c85f28", muzzle: "#fff6e8", nose: "#2a1d18", paw: "#3a2a24" },
+    rabbit: { body: "#f2f0ea", belly: "#ffffff", ear: "#f2f0ea", muzzle: "#ffffff", nose: "#ff8fa3", paw: "#ffffff" },
+    horse: { body: "#b07a4a", belly: "#e0b98a", ear: "#b07a4a", muzzle: "#e0b98a", nose: "#3a2a22", paw: "#4a3428" },
+    wolf: { body: "#7f8a9c", belly: "#d7dee8", ear: "#5f6a7c", muzzle: "#d7dee8", nose: "#1f2430", paw: "#4a5262" },
+    bear: { body: "#9a6a44", belly: "#d9b68c", ear: "#9a6a44", muzzle: "#d9b68c", nose: "#2a1d18", paw: "#6a452a" },
+    lion: { body: "#e8b04a", belly: "#fbe6b8", ear: "#e8b04a", muzzle: "#fbe6b8", nose: "#4a2f22", paw: "#d99a36" },
+    tiger: { body: "#f08a2f", belly: "#ffe9c4", ear: "#f08a2f", muzzle: "#ffe9c4", nose: "#2a1d18", paw: "#ffe9c4" },
+    panda: { body: "#f8f8f8", belly: "#ffffff", ear: "#24242c", muzzle: "#ffffff", nose: "#24242c", paw: "#24242c" },
+    mouse: { body: "#9aa0b0", belly: "#e6e9f0", ear: "#9aa0b0", muzzle: "#e6e9f0", nose: "#ff8fa3", paw: "#e6e9f0" },
+    bird: { body: "#5fa8e8", belly: "#d9efff", ear: "#5fa8e8", muzzle: "#ffb347", nose: "#ffb347", paw: "#ffb347" },
+  };
+  const look = looks[kind] ?? looks.dog;
+  const bodyShade = shade(look.body, 0.78);
+  const bodyLite = shade(look.body, 1.16);
+  const back: string[] = [];
+  const front: string[] = [];
+  const P = (x: number, y: number) => `${n(x)} ${n(y)}`;
+
+  // ---------- bird: a small round bird with a beak and thin legs ----------
+  if (kind === "bird") {
+    const hop = Math.abs(Math.sin(gait * 0.8)) * 0.035 * strides;
+    back.push(`<ellipse cx="${n(-0.16)} ${n(-0.3)} " rx="0.1" ry="0.05" fill="${look.ear}" stroke="${ink}" stroke-width="${n(ow)}" transform="rotate(${n(-24 + tailWag * 30)} -0.16 -0.3)"/>`);
+    front.push(`<ellipse cx="0" cy="${n(-0.36 + breath - hop)}" rx="0.24" ry="0.25" fill="${look.body}" stroke="${ink}" stroke-width="${n(ow * 1.4)}"/>`);
+    front.push(`<ellipse cx="0.05" cy="${n(-0.3 - hop)}" rx="0.15" ry="0.16" fill="${look.belly}" opacity=".9"/>`);
+    // Wing flaps a little while talking or moving.
+    const flap = Math.sin(t * 6 + o.phase) * 0.12 * (speaking ? 1 : 0.4);
+    front.push(`<path d="M -0.02 ${n(-0.42 - hop)} Q -0.24 ${n(-0.5 - flap - hop)} -0.2 ${n(-0.24 - hop)} Q -0.08 ${n(-0.27 - hop)} -0.02 ${n(-0.42 - hop)} Z" fill="${look.ear}" stroke="${ink}" stroke-width="${n(ow)}"/>`);
+    // Head.
+    const hy = -0.66 - hop;
+    front.push(`<circle cx="0.1" cy="${n(hy)}" r="0.19" fill="${look.body}" stroke="${ink}" stroke-width="${n(ow * 1.4)}"/>`);
+    front.push(`<ellipse cx="0.06" cy="${n(hy + 0.04)}" rx="0.09" ry="0.08" fill="${look.belly}" opacity=".85"/>`);
+    // Beak opens when the bird speaks.
+    const open = 0.02 + mouthOpen * 0.06;
+    front.push(`<path d="M 0.27 ${n(hy - 0.02)} L 0.43 ${n(hy + 0.01)} L 0.27 ${n(hy + 0.03)} Z" fill="${look.nose}" stroke="${ink}" stroke-width="${n(ow * 0.9)}" stroke-linejoin="round"/>`);
+    front.push(`<path d="M 0.27 ${n(hy + 0.03)} L 0.39 ${n(hy + 0.03 + open)} L 0.26 ${n(hy + 0.06)}" fill="${shade(look.nose, 0.8)}" stroke="${ink}" stroke-width="${n(ow * 0.8)}" stroke-linejoin="round"/>`);
+    front.push(eyeMark(0.15, hy - 0.04, 0.04, ink));
+    if (kind === "bird") front.push(`<path d="M 0.04 ${n(hy - 0.15)} Q 0.1 ${n(hy - 0.24)} 0.16 ${n(hy - 0.13)}" fill="${look.ear}" stroke="${ink}" stroke-width="${n(ow * 0.9)}"/>`);
+    // Legs and toes.
+    for (const lx of [-0.06, 0.08]) {
+      front.push(line([lx, -0.14], [lx, 0.02], 0.04, ink));
+      front.push(line([lx, -0.14], [lx, 0.02], 0.024, look.paw));
+      front.push(line([lx - 0.06, 0.03], [lx + 0.06, 0.03], 0.026, look.paw));
+    }
+    const out = `<g transform="translate(${n(o.slotX * o.width)} ${n(o.groundY)})"><g transform="translate(0 ${n(-lift * o.size)}) scale(${facing * o.size} ${o.size})"><g transform="rotate(${n((tilt * 180) / Math.PI)} 0 -0.2)">${back.join("")}${front.join("")}</g></g></g>`;
+    const shadow = `<ellipse cx="${n(o.slotX * o.width)}" cy="${n(o.groundY)}" rx="${n(o.size * 0.24)}" ry="${n(o.size * 0.05)}" fill="#000000" opacity="${n(0.34 - lift * 0.14)}"/>`;
+    return shadow + out;
+  }
+
+  // ---------- tail (behind the body) ----------
+  const tailBase: Pt = [-0.34, -0.56];
+  if (kind === "rabbit" || kind === "bear" || kind === "panda") {
+    back.push(`<circle cx="${n(-0.4)}" cy="${n(-0.52)}" r="${kind === "rabbit" ? 0.1 : 0.07}" fill="${kind === "rabbit" ? look.belly : look.ear}" stroke="${ink}" stroke-width="${n(ow)}"/>`);
+  } else if (kind === "mouse") {
+    back.push(`<path d="M -0.34 -0.42 Q -0.6 -0.34 ${n(-0.62 + tailWag * 0.5)} -0.08" fill="none" stroke="${ink}" stroke-width="${n(ow * 2.2)}" stroke-linecap="round"/>`);
+    back.push(`<path d="M -0.34 -0.42 Q -0.6 -0.34 ${n(-0.62 + tailWag * 0.5)} -0.08" fill="none" stroke="#ffb8c8" stroke-width="${n(ow * 1.2)}" stroke-linecap="round"/>`);
+  } else if (kind === "fox" || kind === "wolf" || kind === "dog") {
+    // Bushy tail with a lighter tip, wagging behind the body.
+    const tx = -0.58 + tailWag * 0.3;
+    const ty = -0.74 - tailWag * 0.12;
+    back.push(`<path d="M ${P(-0.3, -0.56)} Q ${P(-0.5, -0.62)} ${P(tx, ty)} Q ${P(-0.54, -0.44)} ${P(-0.3, -0.42)} Z" fill="${look.ear}" stroke="${ink}" stroke-width="${n(ow * 1.3)}" stroke-linejoin="round"/>`);
+    back.push(`<circle cx="${n(tx)} " cy="${n(ty)}" r="0.075" fill="${look.belly}" stroke="${ink}" stroke-width="${n(ow)}"/>`);
+  } else if (kind === "horse" || kind === "lion") {
+    const tx = -0.44 + tailWag * 0.16;
+    back.push(`<path d="M ${P(tailBase[0], tailBase[1])} Q ${P(-0.56, -0.5)} ${P(tx, -0.26)} L ${P(tx + 0.06, -0.12)} Q ${P(-0.46, -0.34)} ${P(-0.3, -0.48)} Z" fill="${look.ear}" stroke="${ink}" stroke-width="${n(ow * 1.2)}" stroke-linejoin="round"/>`);
+  } else {
+    const tx = -0.5 + tailWag * 0.3;
+    back.push(`<path d="M ${P(-0.32, -0.5)} Q ${P(-0.48, -0.56)} ${P(tx, -0.84 - tailWag * 0.1)}" fill="none" stroke="${ink}" stroke-width="${n(ow * 2.6)}" stroke-linecap="round"/>`);
+    back.push(`<path d="M ${P(-0.32, -0.5)} Q ${P(-0.48, -0.56)} ${P(tx, -0.84 - tailWag * 0.1)}" fill="none" stroke="${look.body}" stroke-width="${n(ow * 1.5)}" stroke-linecap="round"/>`);
+  }
+
+  // ---------- legs: four legs with a simple walk swing ----------
+  const legXs: Array<{ x: number; off: number; back: boolean }> = [
+    { x: -0.22, off: Math.PI, back: true },
+    { x: 0.18, off: 0, back: true },
+    { x: -0.18, off: 0, back: false },
+    { x: 0.22, off: Math.PI, back: false },
+  ];
+  const drawLeg = (lx: number, off: number, backLeg: boolean): string => {
+    const swing = Math.sin(gait + off) * 0.1 * strides;
+    const top: Pt = [lx, -0.4];
+    const foot: Pt = [lx + swing, 0.0];
+    const col = backLeg ? bodyShade : look.body;
+    const thick = kind === "mouse" ? 0.07 : 0.095;
+    let s = line(top, [foot[0], foot[1] - 0.035], thick, ink);
+    s += line(top, [foot[0], foot[1] - 0.035], thick * 0.72, col);
+    s += `<ellipse cx="${n(foot[0] + 0.03)} " cy="${n(-0.03)}" rx="${n(thick * 0.85)}" ry="${n(0.045)}" fill="${look.paw}" stroke="${ink}" stroke-width="${n(ow)}"/>`;
+    return s;
+  };
+  for (const l of legXs) if (l.back) back.push(drawLeg(l.x, l.off, true));
+  for (const l of legXs) if (!l.back) front.push(drawLeg(l.x, l.off, false));
+
+  // ---------- body ----------
+  const small = kind === "mouse";
+  const brx = small ? 0.24 : 0.36;
+  const bry = small ? 0.17 : 0.22;
+  const by = -0.52 + breath - bob;
+  front.push(`<ellipse cx="0" cy="${n(by)}" rx="${n(brx + ow * 1.4)}" ry="${n(bry + ow * 1.4)}" fill="${ink}"/>`);
+  front.push(`<ellipse cx="0" cy="${n(by)}" rx="${n(brx)}" ry="${n(bry)}" fill="${look.body}"/>`);
+  if (!isKids) front.push(`<ellipse cx="-0.02" cy="${n(by - bry * 0.45)}" rx="${n(brx * 0.72)}" ry="${n(bry * 0.3)}" fill="${bodyLite}" opacity=".45"/>`);
+  front.push(`<ellipse cx="0.03" cy="${n(by + bry * 0.42)}" rx="${n(brx * 0.66)}" ry="${n(bry * 0.46)}" fill="${look.belly}" opacity=".95"/>`);
+  if (kind === "tiger") {
+    for (const sx of [-0.2, -0.04, 0.14]) {
+      front.push(`<path d="M ${n(sx)} ${n(by - bry * 0.55)} Q ${n(sx + 0.03)} ${n(by)} ${n(sx - 0.01)} ${n(by + bry * 0.4)}" fill="none" stroke="#3a2418" stroke-width=".035" stroke-linecap="round" opacity=".8"/>`);
+    }
+  }
+  if (kind === "panda") {
+    front.push(`<ellipse cx="0.02" cy="${n(by - 0.02)}" rx="${n(brx * 0.98)}" ry="${n(0.1)}" fill="#24242c"/>`);
+  }
+
+  // ---------- neck, head and face ----------
+  const headX = kind === "horse" ? 0.44 : small ? 0.26 : 0.36;
+  const headY = (kind === "horse" ? -0.92 : small ? -0.68 : -0.82) - bob;
+  const hr = kind === "horse" ? 0.17 : small ? 0.15 : 0.2;
+  // Neck.
+  front.push(line([0.2, by - 0.08], [headX - 0.04, headY + 0.08], 0.19, ink));
+  front.push(line([0.2, by - 0.08], [headX - 0.04, headY + 0.08], kind === "horse" || kind === "wolf" ? 0.1 : 0.14, look.body));
+  // Collar in the character accent color.
+  front.push(line([headX - 0.1, headY + 0.17], [headX - 0.02, headY + 0.13], 0.055, ink));
+  front.push(line([headX - 0.1, headY + 0.17], [headX - 0.02, headY + 0.13], 0.035, spec.accent));
+  front.push(`<circle cx="${n(headX - 0.06)}" cy="${n(headY + 0.24)}" r="0.028" fill="${spec.accent}" stroke="${ink}" stroke-width="${n(ow * 0.8)}"/>`);
+
+  // Ears behind the head circle.
+  if (kind === "dog") {
+    front.push(`<ellipse cx="${n(headX - 0.12)}" cy="${n(headY - 0.02)}" rx="0.075" ry="0.13" fill="${look.ear}" stroke="${ink}" stroke-width="${n(ow * 1.2)}"/>`);
+    front.push(`<ellipse cx="${n(headX - 0.02)}" cy="${n(headY - 0.1)}" rx="0.065" ry="0.11" fill="${look.ear}" stroke="${ink}" stroke-width="${n(ow * 1.2)}" transform="rotate(18 ${n(headX - 0.02)} ${n(headY - 0.1)})"/>`);
+  } else if (kind === "rabbit") {
+    for (const [ex, rot] of [[-0.08, -16], [0.06, 8]] as const) {
+      front.push(`<ellipse cx="${n(headX + ex)}" cy="${n(headY - 0.24)}" rx="0.065" ry="0.17" fill="${look.ear}" stroke="${ink}" stroke-width="${n(ow * 1.2)}" transform="rotate(${rot} ${n(headX + ex)} ${n(headY - 0.1)})"/>`);
+      front.push(`<ellipse cx="${n(headX + ex)}" cy="${n(headY - 0.24)}" rx="0.03" ry="0.11" fill="#ffb8c8" transform="rotate(${rot} ${n(headX + ex)} ${n(headY - 0.1)})"/>`);
+    }
+  } else if (kind === "cat" || kind === "fox" || kind === "wolf" || kind === "horse") {
+    const ear = 0.12;
+    front.push(`<path d="M ${P(headX - 0.17, headY - 0.08)} L ${P(headX - 0.14, headY - 0.08 - ear * 1.9)} L ${P(headX - 0.01, headY - 0.16)} Z" fill="${look.ear}" stroke="${ink}" stroke-width="${n(ow * 1.2)}" stroke-linejoin="round"/>`);
+    front.push(`<path d="M ${P(headX + 0.02, headY - 0.16)} L ${P(headX + 0.14, headY - 0.08 - ear * 1.9)} L ${P(headX + 0.19, headY - 0.06)} Z" fill="${look.body}" stroke="${ink}" stroke-width="${n(ow * 1.2)}" stroke-linejoin="round"/>`);
+    if (kind === "cat" || kind === "fox") {
+      front.push(`<path d="M ${P(headX - 0.13, headY - 0.14)} L ${P(headX - 0.125, headY - 0.08 - ear * 1.35)} L ${P(headX - 0.05, headY - 0.16)} Z" fill="#ffb8c8" opacity=".8"/>`);
+      front.push(`<path d="M ${P(headX + 0.06, headY - 0.16)} L ${P(headX + 0.125, headY - 0.08 - ear * 1.35)} L ${P(headX + 0.15, headY - 0.1)} Z" fill="#ffb8c8" opacity=".8"/>`);
+    }
+  } else if (kind === "mouse") {
+    front.push(`<circle cx="${n(headX - 0.12)}" cy="${n(headY - 0.15)}" r="0.115" fill="${look.ear}" stroke="${ink}" stroke-width="${n(ow * 1.2)}"/>`);
+    front.push(`<circle cx="${n(headX + 0.06)}" cy="${n(headY - 0.16)}" r="0.115" fill="${look.ear}" stroke="${ink}" stroke-width="${n(ow * 1.2)}"/>`);
+    front.push(`<circle cx="${n(headX - 0.12)}" cy="${n(headY - 0.15)}" r="0.07" fill="#ffb8c8" opacity=".8"/>`);
+    front.push(`<circle cx="${n(headX + 0.06)}" cy="${n(headY - 0.16)}" r="0.07" fill="#ffb8c8" opacity=".8"/>`);
+  } else {
+    // bear, panda, lion, tiger: round ears
+    front.push(`<circle cx="${n(headX - 0.14)}" cy="${n(headY - 0.16)}" r="0.075" fill="${kind === "panda" ? look.ear : look.ear}" stroke="${ink}" stroke-width="${n(ow * 1.2)}"/>`);
+    front.push(`<circle cx="${n(headX + 0.1)}" cy="${n(headY - 0.17)}" r="0.075" fill="${look.ear}" stroke="${ink}" stroke-width="${n(ow * 1.2)}"/>`);
+    if (kind === "lion") {
+      // Fluffy mane around the head.
+      front.push(`<circle cx="${n(headX)}" cy="${n(headY)}" r="${n(hr * 1.5)}" fill="#c87f2a" stroke="${ink}" stroke-width="${n(ow * 1.3)}"/>`);
+      for (let i = 0; i < 9; i += 1) {
+        const a = (i / 9) * TAU;
+        front.push(`<circle cx="${n(headX + Math.cos(a) * hr * 1.45)}" cy="${n(headY + Math.sin(a) * hr * 1.45)}" r="${n(hr * 0.34)}" fill="#c87f2a" stroke="${ink}" stroke-width="${n(ow)}"/>`);
+      }
+      front.push(`<circle cx="${n(headX)}" cy="${n(headY)}" r="${n(hr * 1.2)}" fill="${look.body}"/>`);
+    }
+  }
+
+  // Head circle.
+  front.push(`<circle cx="${n(headX)}" cy="${n(headY)}" r="${n(hr + ow * 1.4)}" fill="${ink}"/>`);
+  front.push(`<circle cx="${n(headX)}" cy="${n(headY)}" r="${n(hr)}" fill="${kind === "panda" ? look.body : look.body}"/>`);
+  if (!isKids) front.push(`<ellipse cx="${n(headX - hr * 0.1)}" cy="${n(headY - hr * 0.42)}" rx="${n(hr * 0.6)}" ry="${n(hr * 0.3)}" fill="${bodyLite}" opacity=".45"/>`);
+
+  // Muzzle, nose and mouth.
+  const snoutX = headX + hr * (kind === "horse" ? 0.95 : 0.72);
+  const snoutY = headY + hr * 0.28;
+  front.push(`<ellipse cx="${n(snoutX)} " cy="${n(snoutY)}" rx="${n(hr * (kind === "horse" ? 0.75 : 0.62))}" ry="${n(hr * (kind === "horse" ? 0.55 : 0.48))}" fill="${look.muzzle}" stroke="${ink}" stroke-width="${n(ow * 1.1)}"/>`);
+  if (kind === "panda") {
+    front.push(`<ellipse cx="${n(headX + hr * 0.16)}" cy="${n(headY - hr * 0.05)}" rx="${n(hr * 0.3)}" ry="${n(hr * 0.34)}" fill="#24242c"/>`);
+    front.push(`<ellipse cx="${n(headX + hr * 0.78)}" cy="${n(headY - hr * 0.05)}" rx="${n(hr * 0.26)}" ry="${n(hr * 0.32)}" fill="#24242c"/>`);
+  }
+  const noseX = snoutX + hr * 0.42;
+  const noseY = snoutY - hr * 0.12;
+  front.push(`<ellipse cx="${n(noseX)}" cy="${n(noseY)}" rx="${n(hr * 0.2)}" ry="${n(hr * 0.15)}" fill="${look.nose}"/>`);
+  if (kind === "horse") {
+    // Nostril and forelock.
+    front.push(`<circle cx="${n(noseX + hr * 0.05)}" cy="${n(snoutY + hr * 0.1)}" r="${n(hr * 0.08)}" fill="${ink}" opacity=".5"/>`);
+    front.push(`<path d="M ${P(headX - 0.02, headY - hr * 0.9)} Q ${P(headX - 0.14, headY - hr * 1.2)} ${P(headX + 0.04, headY - hr * 1.15)} Q ${P(headX + 0.12, headY - hr * 0.9)} ${P(headX + 0.06, headY - hr * 0.7)} Z" fill="${look.ear}" stroke="${ink}" stroke-width="${n(ow)}"/>`);
+  }
+  // Mouth: open when speaking, small smile otherwise.
+  const mouthY = snoutY + hr * 0.22;
+  if (mouthOpen > 0.04 || speaking) {
+    const open = 0.025 + mouthOpen * 0.06;
+    front.push(`<ellipse cx="${n(snoutX + hr * 0.2)}" cy="${n(mouthY + open * 0.4)}" rx="${n(hr * 0.24)}" ry="${n(open)}" fill="#7a2430" stroke="${ink}" stroke-width="${n(ow * 0.8)}"/>`);
+    front.push(`<ellipse cx="${n(snoutX + hr * 0.2)}" cy="${n(mouthY + open * 0.62)}" rx="${n(hr * 0.13)}" ry="${n(open * 0.42)}" fill="#ff8fa3"/>`);
+  } else {
+    front.push(`<path d="M ${P(snoutX + hr * 0.02, mouthY)} Q ${P(snoutX + hr * 0.22, mouthY + hr * 0.18)} ${P(snoutX + hr * 0.42, mouthY)}" fill="none" stroke="${ink}" stroke-width="${n(ow * 0.95)}" stroke-linecap="round"/>`);
+  }
+  if (kind === "dog" || kind === "fox" || kind === "wolf") {
+    // Small tongue for a friendly pet.
+    if (mouthOpen > 0.04 || speaking) front.push(`<ellipse cx="${n(snoutX + hr * 0.28)}" cy="${n(mouthY + hr * 0.32)}" rx="${n(hr * 0.12)}" ry="${n(hr * 0.16)}" fill="#ff7f9f"/>`);
+  }
+  if (kind === "cat" || kind === "fox" || kind === "rabbit" || kind === "mouse") {
+    // Whiskers.
+    for (const dy of [-0.06, 0.04]) {
+      front.push(line([snoutX, snoutY + dy * hr], [snoutX + hr * 0.95, snoutY + (dy - 0.12) * hr], 0.012, ink, 0.65));
+      front.push(line([snoutX, snoutY + dy * hr], [snoutX + hr * 0.95, snoutY + (dy + 0.14) * hr], 0.012, ink, 0.65));
+    }
+  }
+  if (kind === "wolf") {
+    front.push(`<path d="M ${P(snoutX + hr * 0.22, snoutY + hr * 0.26)} L ${P(snoutX + hr * 0.3, snoutY + hr * 0.44)} L ${P(snoutX + hr * 0.38, snoutY + hr * 0.24)} Z" fill="#ffffff" stroke="${ink}" stroke-width="${n(ow * 0.7)}"/>`);
+  }
+  // Eye with a highlight, placed near the side of the head.
+  const eyeX = kind === "panda" ? headX + hr * 0.16 : headX + hr * 0.36;
+  const eyeY = kind === "panda" ? headY - hr * 0.05 : headY - hr * 0.24;
+  front.push(eyeMark(eyeX, eyeY, hr * 0.27, ink));
+  if (kind === "panda") front.push(eyeMark(headX + hr * 0.78, headY - hr * 0.05, hr * 0.23, ink));
+  if (o.style !== "kids" && (kind === "cat" || kind === "rabbit" || kind === "mouse" || kind === "dog")) {
+    front.push(`<ellipse cx="${n(headX + hr * 0.05)}" cy="${n(headY + hr * 0.28)}" rx="${n(hr * 0.26)}" ry="${n(hr * 0.13)}" fill="#ff7f9f" opacity=".35"/>`);
+  }
+
+  const inner = `<g transform="translate(${n(o.slotX * o.width)} ${n(o.groundY)})"><g transform="translate(0 ${n(-lift * o.size)})"><g transform="scale(${facing * o.size} ${o.size})"><g transform="rotate(${n((tilt * 180) / Math.PI)} 0 -0.2)">${back.join("")}${front.join("")}</g></g></g></g>`;
+  const shadow = `<ellipse cx="${n(o.slotX * o.width)}" cy="${n(o.groundY)}" rx="${n(o.size * 0.44)}" ry="${n(o.size * 0.07)}" fill="#000000" opacity="${n(0.38 - lift * 0.16)}"/>`;
+  return shadow + inner;
+}
+
+/** One cartoon eye: dark oval with a white glint. */
+function eyeMark(x: number, y: number, r: number, ink: string): string {
+  return `<ellipse cx="${n(x)}" cy="${n(y)}" rx="${n(r * 0.8)}" ry="${n(r)}" fill="${ink}"/><circle cx="${n(x + r * 0.22)}" cy="${n(y - r * 0.3)}" r="${n(r * 0.32)}" fill="#ffffff"/>`;
+}
+
 function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette: Palette, facing: 1 | -1): string {
   const kind: "horse" | "polarBear" | "armoredWolf" | "armoredStag" =
     spec.mount === "polarBear" || spec.mount === "armoredWolf" || spec.mount === "armoredStag" ? spec.mount : "horse";
@@ -1898,9 +2151,10 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
 }
 function drawActor(o: ActorFrame): string {
   const actor = o.scene.actors[o.index];
-  const cutout = o.characterImages?.[actor?.char ?? -1];
-  if (cutout) return spriteActor(o, cutout);
   const { spec, style, palette } = o;
+  // Animals always use the animal rig, never a reference cutout or the human body.
+  const cutout = spec.animal ? undefined : o.characterImages?.[actor?.char ?? -1];
+  if (cutout) return spriteActor(o, cutout);
   const m = METRICS[style];
   const activeLine =
     (o.scene.lines ?? []).find((line) => line.char === actor.char && o.t >= line.start && o.t <= line.end) ?? null;
@@ -1924,11 +2178,15 @@ function drawActor(o: ActorFrame): string {
     o.scene.finale !== false,
   );
   // Dragons and other monsters replace the rival stick fighter with a real beast.
-  if (spec.monster === "dragon") {
+  if (spec.monster === "dragon" || spec.animal === "dragon") {
     return drawDragonActor(o, spec, pose, palette, facing === 1 ? 1 : -1);
   }
-  // Armored mounts: the fighter rides an armored horse or polar bear into battle.
-  if (spec.mount === "horse" || spec.mount === "polarBear") {
+  // Story animals (puppy, kitten, rabbit, horse, wolf and so on) get a real animal body.
+  if (spec.animal) {
+    return drawAnimalActor(o, spec, pose, palette, facing === 1 ? 1 : -1, mouthOpen, speaking);
+  }
+  // Armored mounts: the fighter rides an armored horse, polar bear, wolf or stag into battle.
+  if (spec.mount) {
     return drawMountActor(o, spec, pose, palette, facing === 1 ? 1 : -1);
   }
   const edge = style === "stick" ? 0 : 1;
@@ -3131,8 +3389,11 @@ export function rigFrameSvg(o: RigFrameOptions): string {
     : view === "closeup" ? 1.36 : view === "medium" ? 1.12 : 1;
   const styleSize = o.style === "fight" || o.style === "kids" ? 1.06 : 1;
   const maxByWidth = width * widthFactor * viewSize;
-  // Fight clips keep the feet above the bottom edge and the whole pair inside the frame.
-  const fightGroundFrac = Math.min(layout.ground, 0.9);
+  // Painted-place data gives the safe standing line: feet stay on the bridge deck, the boardwalk,
+  // the path or the arena floor, never in water or in the air. The cast scales to match.
+  const floor = PLACE_FLOORS[scene.environment] ?? { min: 0.66, max: 1.06 };
+  const rawGroundFight = Math.min(layout.ground, 0.9);
+  const fightGroundFrac = clamp(rawGroundFight, floor.min, floor.max);
   const fightPull = view === "closeup" ? 0.72 : view === "medium" ? 0.74 : 0.7;
   let fightCap = Infinity;
   if (fightMode) {
@@ -3152,11 +3413,15 @@ export function rigFrameSvg(o: RigFrameOptions): string {
     const maxGrow = Math.max(...scene.actors.map((a) => ((cast[a.char] ?? cast[0])?.build || 1) * METRICS[o.style].scale), 1);
     fightCap = fightCap / maxGrow;
   }
-  const baseSize = Math.max(1, Math.min(height * layout.size, maxByWidth, fightCap) * styleSize);
+  // Non-fight shots clamp the layout floor to the place: on a bridge the feet land on the deck top.
+  const rawGround = fightMode ? fightGroundFrac : layout.ground;
+  const placedGround = fightMode ? fightGroundFrac : clamp(layout.ground, floor.min, floor.max);
+  const floorScale = rawGround > 0 ? placedGround / rawGround : 1;
+  const baseSize = Math.max(1, Math.min(height * layout.size, maxByWidth, fightCap) * styleSize) * floorScale;
 
   // House front with a working door: only in house, school and dojo places, never in fights.
   const hasDoor = scene.entrance && !fightMode;
-  const groundY = height * (fightMode ? fightGroundFrac : layout.ground);
+  const groundY = height * placedGround;
   const door = doorRect(width, height, groundY);
   const doorXf = door.cx / width;
 

@@ -131,6 +131,22 @@ export interface CharacterVoice {
   speed: number;
 }
 
+/** Animals a story character can be drawn as, instead of a human. */
+export type AnimalKind =
+  | "dog"
+  | "cat"
+  | "fox"
+  | "rabbit"
+  | "horse"
+  | "wolf"
+  | "bear"
+  | "dragon"
+  | "lion"
+  | "tiger"
+  | "panda"
+  | "mouse"
+  | "bird";
+
 /** A locked character design. The same colors, voice and traits are reused in every shot. */
 export interface CharacterSpec {
   name: string;
@@ -151,6 +167,8 @@ export interface CharacterSpec {
   /** Fight scenes: fantasy weapon and element carried by this fighter. */
   weapon?: WeaponKind;
   element?: ElementKey;
+  /** Set when this character is an animal, so the rig draws an animal body, not a human. */
+  animal?: AnimalKind;
   /** Fight scenes: set when this fighter is a monster, such as a dragon, instead of a stick fighter. */
   monster?: "dragon";
   /** Fight scenes: armored mount this fighter rides into battle. */

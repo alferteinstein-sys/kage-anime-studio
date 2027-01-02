@@ -5,6 +5,7 @@ import type {
   Accessory,
   ActorSlot,
   AnimAction,
+  AnimalKind,
   AnimStyle,
   CameraKey,
   CharacterSpec,
@@ -612,6 +613,56 @@ function castCues(idea: string): CastCues {
   };
 }
 
+/* ---------- animal characters ---------- */
+
+/** Animal words in a prompt, each mapped to the animal the rig draws. */
+const ANIMAL_CUES: Array<{ kind: AnimalKind; re: RegExp }> = [
+  { kind: "dog", re: /\b(puppy|puppies|pup|pups|dogs?|hound|hounds)\b/i },
+  { kind: "cat", re: /\b(kitten|kittens|cats?|kitty)\b/i },
+  { kind: "fox", re: /\b(fox|foxes|vixen)\b/i },
+  { kind: "rabbit", re: /\b(rabbit|rabbits|bunny|bunnies|hare)\b/i },
+  { kind: "horse", re: /\b(horse|horses|pony|ponies|foal|foals|stallion|mare|mustang)\b/i },
+  { kind: "wolf", re: /\b(wolf|wolves|direwolf|direwolves)\b/i },
+  { kind: "bear", re: /\b(bear|bears|cub|cubs)\b/i },
+  { kind: "dragon", re: /\b(dragon|dragons|wyvern|wyverns|drake|drakes)\b/i },
+  { kind: "lion", re: /\b(lion|lions|lioness)\b/i },
+  { kind: "tiger", re: /\b(tiger|tigers)\b/i },
+  { kind: "panda", re: /\b(panda|pandas)\b/i },
+  { kind: "mouse", re: /\b(mouse|mice)\b/i },
+  { kind: "bird", re: /\b(owl|owls|bird|birds|sparrow|sparrows|eagle|eagles|parrot)\b/i },
+];
+
+const YOUNG_ANIMAL_WORD = /^(puppy|puppies|pup|pups|kitten|kittens|bunny|bunnies|pony|ponies|foal|foals|cub|cubs)$/i;
+
+/** Finds animal characters in the prompt (and in names like "Biscuit the puppy"), in the order they appear. */
+function animalCues(idea: string, explicitNames: string[]): Array<{ kind: AnimalKind; young: boolean; idx: number }> {
+  const found: Array<{ kind: AnimalKind; young: boolean; idx: number }> = [];
+  for (const cue of ANIMAL_CUES) {
+    const re = new RegExp(cue.re.source, `${cue.re.flags.replace("g", "")}g`);
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(idea))) {
+      const before = idea.slice(Math.max(0, m.index - 16), m.index);
+      const young = YOUNG_ANIMAL_WORD.test(m[1]) || /\b(little|baby|tiny|small|young)\s+$/i.test(before);
+      if (!found.some((f) => f.kind === cue.kind)) found.push({ kind: cue.kind, young, idx: m.index });
+    }
+  }
+  for (const name of explicitNames) {
+    for (const cue of ANIMAL_CUES) {
+      if (found.some((f) => f.kind === cue.kind)) continue;
+      const m = name.match(cue.re);
+      if (m) found.push({ kind: cue.kind, young: YOUNG_ANIMAL_WORD.test(m[1]), idx: idea.length + 1 });
+    }
+  }
+  found.sort((a, b) => a.idx - b.idx);
+  return found;
+}
+
+/** True when the prompt clearly talks about people, not only animals. "Kids cartoon" is a style, not a person. */
+function hasHumanCharacter(idea: string): boolean {
+  const text = idea.replace(/\b(kids?|children'?s?)\s+(cartoon|story|stories|show|film|movie|animation|anime|book|tale)\b/gi, " ");
+  return /\b(girl|girls|boy|boys|kid|kids|child|children|baby|man|men|woman|women|person|people|human|humans|prince|princess|king|queen|knight|knights|warrior|warriors|wizard|witch|sailor|pilot|astronaut|student|students|teacher|mother|father|mom|dad|sister|brother|grandma|grandpa|hero|heroine|villager|villagers|farmer|doctor|detective)\b/i.test(text);
+}
+
 /* ---------- fantasy weapons and elements for stick-fighter plans ---------- */
 
 /** Element words in a prompt, each with its default weapon when no weapon is named. */
@@ -711,7 +762,11 @@ function buildCast(
   explicitNames: string[],
 ): CharacterSpec[] {
   const cues = castCues(idea);
-  const count = cues.five || cues.mentor || duration >= 48 ? 5 : cues.group || duration >= 32 ? 4 : 3;
+  const animals = animalCues(idea, explicitNames);
+  const humanStory = hasHumanCharacter(idea);
+  let count = cues.five || cues.mentor || duration >= 48 ? 5 : cues.group || duration >= 32 ? 4 : 3;
+  // An all-animal story only casts the animals the prompt names (a puppy and a kitten = two pets).
+  if (animals.length && !humanStory) count = Math.max(1, Math.min(count, animals.length));
   const nameBag = shuffle(rng, NAME_POOL);
   const robotBag = shuffle(rng, ROBOT_NAMES);
   const used = new Set<string>();
@@ -940,6 +995,15 @@ function buildCast(
       rival.personality = `A huge ${mElement} ${isDragon ? "dragon" : "beast"} with horns, wings and fiery breath.`;
       return [hero, rival];
     }
+    // Animal fighters: "a puppy with a sword fights a kitten" draws a dog and a cat, not two kids.
+    // Mounted riders and armored monster fights stay human.
+    if (!mountCues.length && !rival.monster && animals.length) {
+      hero.animal = animals[0].kind;
+      if (animals[0].young) hero.build = Math.min(hero.build, 0.86);
+      const second = animals[1] ?? animals[0];
+      rival.animal = second.kind;
+      if (second.young) rival.build = Math.min(rival.build, 0.9);
+    }
     hero.weapon = gear[0].weapon;
     hero.element = gear[0].element;
     rival.weapon = gear[1].weapon;
@@ -949,10 +1013,36 @@ function buildCast(
     return [hero, rival];
   }
 
+  // Animal characters: an animal story gives every cast member an animal body; a human story
+  // with a pet in it keeps the people and turns the side characters into those animals.
+  if (animals.length) {
+    const members = [hero, ally, rival, friend, mentor].slice(0, count);
+    if (!humanStory) {
+      members.forEach((member, i) => {
+        const a = animals[i % animals.length];
+        member.animal = a.kind;
+        if (a.young) member.build = Math.min(member.build, 0.8);
+        if (a.kind === "dragon") {
+          member.monster = "dragon";
+          member.top = "#4fae6a";
+          member.bottom = "#d8ef9a";
+          member.accent = "#ffd34d";
+        }
+      });
+    } else {
+      [ally, rival, friend, mentor].forEach((member, i) => {
+        const a = animals[i];
+        if (!a) return;
+        member.animal = a.kind;
+        if (a.young) member.build = Math.min(member.build, 0.82);
+      });
+    }
+  }
+
   const cast: CharacterSpec[] = [hero, ally, rival];
   if (count >= 4) cast.push(friend);
   if (count >= 5) cast.push(mentor);
-  return cast;
+  return cast.slice(0, count);
 }
 
 function GenrePrefersRobot(idea: string): boolean {

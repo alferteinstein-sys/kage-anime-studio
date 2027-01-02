@@ -1482,6 +1482,18 @@ function paintStarlitLake(c: Ctx): string {
     parts.push(`<rect x="${f(x)}" y="${f(y)}" width="${f(W * 0.014)}" height="${f(H * 0.1)}" fill="#5f3d22" stroke="#2e1c10" stroke-width="3"/><circle cx="${f(x + W * 0.007)}" cy="${f(y - 6)}" r="${f(H * 0.022)}" fill="${p.glow}" opacity=".4"/>`);
   }
   parts.push(lamp(c, W * 0.29, dockY - H * 0.06, H * 0.16, "#3a3a4a", p.glow));
+  // Wide wooden boardwalk across the near shore, so the cast has a dry floor to stand on.
+  const bwY = H * 0.855;
+  parts.push(`<rect x="0" y="${f(bwY)}" width="${f(W)}" height="${f(H - bwY)}" fill="#8a5a32" stroke="#2e1c10" stroke-width="4"/>`);
+  parts.push(`<rect x="0" y="${f(bwY)}" width="${f(W)}" height="${f(H * 0.022)}" fill="#b07a48" stroke="#2e1c10" stroke-width="4"/>`);
+  for (let i = 1; i < 12; i += 1) {
+    const x = W * (i / 12);
+    parts.push(`<line x1="${f(x)}" y1="${f(bwY)}" x2="${f(x)}" y2="${f(H)}" stroke="#5f3d22" stroke-width="3" opacity=".7"/>`);
+  }
+  for (let i = 0; i < 8; i += 1) {
+    const y = bwY + H * 0.03 + (H - bwY - H * 0.03) * ((i + 0.5) / 8);
+    parts.push(`<line x1="0" y1="${f(y)}" x2="${f(W)}" y2="${f(y)}" stroke="#5f3d22" stroke-width="2.5" opacity=".55"/>`);
+  }
   // Grass and reeds along the near shore.
   parts.push(`<path d="M 0 ${f(H)} L 0 ${f(H * 0.9)} Q ${f(W * 0.14)} ${f(H * 0.86)} ${f(W * 0.28)} ${f(H)} Z" fill="${shade(p.shadow, 0.9)}"/>`);
   parts.push(`<path d="M ${f(W)} ${f(H)} L ${f(W)} ${f(H * 0.9)} Q ${f(W * 0.86)} ${f(H * 0.85)} ${f(W * 0.72)} ${f(H)} Z" fill="${shade(p.shadow, 0.9)}"/>`);
@@ -1496,6 +1508,47 @@ function paintStarlitLake(c: Ctx): string {
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
+
+/**
+ * Safe standing line for each painted place, as a fraction of frame height (0 = top, 1 = bottom).
+ * The cast's feet are kept between min and max, so they stand on the bridge deck, the boardwalk
+ * or the arena floor, and never in water or in the air.
+ */
+export interface PlaceFloor {
+  min: number;
+  max: number;
+}
+
+export const PLACE_FLOORS: Record<EnvironmentKey, PlaceFloor> = {
+  stormCity: { min: 0.66, max: 1.06 },
+  neonStreet: { min: 0.66, max: 1.06 },
+  snowVillage: { min: 0.66, max: 1.06 },
+  fireValley: { min: 0.66, max: 1.06 },
+  sakuraSchool: { min: 0.68, max: 1.06 },
+  moonRooftop: { min: 0.7, max: 1.06 },
+  skyHarbor: { min: 0.78, max: 1.0 },
+  forest: { min: 0.66, max: 1.06 },
+  spaceStation: { min: 0.68, max: 1.06 },
+  desertRuins: { min: 0.66, max: 1.06 },
+  trainingDojo: { min: 0.7, max: 1.06 },
+  meadowHill: { min: 0.66, max: 1.06 },
+  sunnyPark: { min: 0.66, max: 1.06 },
+  // Bridge: the deck runs from y = 0.757H to 0.827H (landscape), so feet stay on the deck top.
+  bridge: { min: 0.755, max: 0.815 },
+  bambooGrove: { min: 0.66, max: 1.06 },
+  // Starlit lake: the wooden boardwalk starts at 0.855H.
+  starlitLake: { min: 0.88, max: 0.99 },
+  // Arenas: the floor starts at the horizon (about 0.62H).
+  arena: { min: 0.72, max: 1.02 },
+  arenaIce: { min: 0.72, max: 1.02 },
+  arenaFire: { min: 0.72, max: 1.02 },
+  arenaStorm: { min: 0.72, max: 1.02 },
+  arenaSky: { min: 0.72, max: 1.02 },
+  arenaJungle: { min: 0.72, max: 1.02 },
+  arenaCrystal: { min: 0.72, max: 1.02 },
+  arenaMoon: { min: 0.72, max: 1.02 },
+  arenaDesert: { min: 0.72, max: 1.02 },
+};
 
 const ENVIRONMENTS: Record<EnvironmentKey, (c: Ctx) => string> = {
   stormCity: paintStormCity,
