@@ -78,6 +78,11 @@ const ENV_LABEL: Record<EnvironmentKey, string> = {
   arenaStorm: "storm battle arena with purple stone stands and lightning bolts in a violet night sky",
   arenaSky: "floating sky battle arena with white marble stands, clouds and a golden fighting floor",
   arenaJungle: "jungle temple battle arena with mossy stone stands, hanging vines and a mossy stone floor",
+  arenaCrystal: "crystal cave battle arena with glowing gem stands, crystal pillars and a sparkling stone floor",
+  arenaMoon: "moonlit night battle arena with silver stone stands, torches and a pale moonlit fighting floor",
+  arenaDesert: "desert battle arena with sandstone stands, tall obelisks, dunes and a warm sand fighting floor",
+  bambooGrove: "quiet bamboo grove with tall green stalks, a stone path and soft sunbeams",
+  starlitLake: "calm mountain lake at night with stars, a wooden dock and glowing water",
 };
 
 const ENV_TITLE: Record<EnvironmentKey, string> = {
@@ -101,6 +106,11 @@ const ENV_TITLE: Record<EnvironmentKey, string> = {
   arenaStorm: "Storm Arena",
   arenaSky: "Sky Arena",
   arenaJungle: "Jungle Arena",
+  arenaCrystal: "Crystal Arena",
+  arenaMoon: "Moon Arena",
+  arenaDesert: "Desert Arena",
+  bambooGrove: "Bamboo Grove",
+  starlitLake: "Starlit Lake",
 };
 
 const ENV_CUES: Record<EnvironmentKey, RegExp> = {
@@ -111,7 +121,7 @@ const ENV_CUES: Record<EnvironmentKey, RegExp> = {
   sakuraSchool: /\b(sakura|blossom|blossoms|petal|petals|school|classroom|schoolyard|spring|campus)\b/i,
   moonRooftop: /\b(moon|moonlit|moonlight|rooftop|night|midnight|starry|stars|skyline|city lights|twilight)\b/i,
   skyHarbor: /\b(sky|clouds|cloud|harbor|airport|runway|plane|airplane|glider|flight|flying|wings|above the clouds|pilot|dock)\b/i,
-  forest: /\b(forest|woods|woodland|tree|trees|mushroom|mushrooms|jungle|grove)\b/i,
+  forest: /\b(forest|woods|woodland|tree|trees|mushroom|mushrooms|jungle)\b/i,
   spaceStation: /\b(space|station|galaxy|planet|orbit|asteroid|comet|starship|spaceship|astronaut|cosmos|universe)\b/i,
   desertRuins: /\b(desert|sand|sandy|ruins|temple|pyramid|obelisk|dune|oasis)\b/i,
   trainingDojo: /\b(dojo|martial|training|monk|temple|shrine|master|sensei|kung|karate|samurai|ninja)\b/i,
@@ -124,6 +134,11 @@ const ENV_CUES: Record<EnvironmentKey, RegExp> = {
   arenaStorm: /\b(storm arena|thunder arena|lightning arena|storm colosseum|stormy arena)\b/i,
   arenaSky: /\b(sky arena|cloud arena|floating arena|sky colosseum|heaven arena)\b/i,
   arenaJungle: /\b(jungle arena|forest arena|temple arena|mossy arena|wild arena)\b/i,
+  arenaCrystal: /\b(crystal arena|gem arena|crystal cave|crystal colosseum|crystal cavern)\b/i,
+  arenaMoon: /\b(moon arena|night arena|moonlit arena|moon colosseum|silver arena)\b/i,
+  arenaDesert: /\b(desert arena|sand arena|sphinx arena|desert colosseum|dune arena)\b/i,
+  bambooGrove: /\b(bamboo|bamboo grove|bamboo forest|bamboo path)\b/i,
+  starlitLake: /\b(lake|lakeside|lagoon|pond|starlit lake|moon lake)\b/i,
 };
 
 const PALETTE_CUES: Record<PaletteKey, RegExp> = {
@@ -158,6 +173,11 @@ const ENV_PALETTE: Record<EnvironmentKey, PaletteKey> = {
   arenaStorm: "stormViolet",
   arenaSky: "skyAzure",
   arenaJungle: "skyAzure",
+  arenaCrystal: "stormViolet",
+  arenaMoon: "moonBlue",
+  arenaDesert: "goldDawn",
+  bambooGrove: "skyAzure",
+  starlitLake: "moonBlue",
 };
 
 const ENV_WEATHER: Record<EnvironmentKey, WeatherKey> = {
@@ -181,10 +201,15 @@ const ENV_WEATHER: Record<EnvironmentKey, WeatherKey> = {
   arenaStorm: "clear",
   arenaSky: "clear",
   arenaJungle: "clear",
+  arenaCrystal: "snow",
+  arenaMoon: "embers",
+  arenaDesert: "wind",
+  bambooGrove: "petals",
+  starlitLake: "wind",
 };
 
 const ALL_ENVS = Object.keys(ENV_LABEL) as EnvironmentKey[];
-const ARENA_PLACES: EnvironmentKey[] = ["arena", "arenaIce", "arenaFire", "arenaStorm", "arenaSky", "arenaJungle"];
+const ARENA_PLACES: EnvironmentKey[] = ["arena", "arenaIce", "arenaFire", "arenaStorm", "arenaSky", "arenaJungle", "arenaCrystal", "arenaMoon", "arenaDesert"];
 
 const STOPWORDS = new Set([
   "a", "an", "the", "and", "or", "but", "with", "without", "into", "onto", "from", "for", "of",
@@ -322,7 +347,7 @@ function weatherText(weather: WeatherKey, amount: number): string {
 function pickStyle(idea: string): AnimStyle {
   if (/\b(roblox|blocky|blocks|noob|obby|voxel)\b/i.test(idea)) return "blocky";
   if (/\b(stick ?man|stick ?men|stick ?figure|stick ?figures|stickman)\b/i.test(idea)) return "fight";
-  if (/\b(fight|fights|fighting|battle|battles|duel|duels|versus|vs|box|boxes|boxing|punch|punches|punching|kick|kicks|kung ?fu|karate|brawl|clash|clashes|showdown|sparring|sword|swords|swordfight|weapon|weapons|blade|blades|saber|sabers|katana|katanas|axe|axes|spear|spears|scythe|scythes|fighters?|warriors?|dragons?|wyverns?|drakes?|monsters?|beasts?|serpents?|trolls?|ogres?|demons?|horses?|steeds?|polar bears?|ice bears?|horsemen?|mounted)\b/i.test(idea)) return "fight";
+  if (/\b(fight|fights|fighting|battle|battles|duel|duels|versus|vs|box|boxes|boxing|punch|punches|punching|kick|kicks|kung ?fu|karate|brawl|clash|clashes|showdown|sparring|sword|swords|swordfight|weapon|weapons|blade|blades|saber|sabers|katana|katanas|axe|axes|spear|spears|scythe|scythes|fighters?|warriors?|dragons?|wyverns?|drakes?|monsters?|beasts?|serpents?|trolls?|ogres?|demons?|horses?|steeds?|polar bears?|ice bears?|horsemen?|mounted|wolves?|direwolves?|hounds?|stags?|elks?|deer|reindeers?)\b/i.test(idea)) return "fight";
   if (/\b(kids?|child|children|cartoon|chibi|kawaii|cute|funny|silly|comedy|puppy|kitten|fairy ?tale|preschool)\b/i.test(idea)) return "kids";
   return "anime";
 }
@@ -333,7 +358,7 @@ export function isBrightStyle(style: AnimStyle | undefined): boolean {
 }
 
 function pickGenre(idea: string): GenreKey {
-  if (/\b(fight|fights|fighting|battle|battles|duel|duels|versus|vs|combat|punch|punching|kick|kicks|sword|swords|swordfight|weapon|weapons|blade|blades|saber|katana|ninja|samurai|kung|box|boxes|boxing|clash|clashes|war|brawl|beat|enemy|monster|monsters|boss|axe|axes|spear|spears|scythe|scythes|fighters?|warriors?|dragons?|wyverns?|drakes?|beasts?|serpents?|trolls?|ogres?|demons?|horses?|steeds?|polar bears?|ice bears?|horsemen?|mounted)\b/i.test(idea)) {
+  if (/\b(fight|fights|fighting|battle|battles|duel|duels|versus|vs|combat|punch|punching|kick|kicks|sword|swords|swordfight|weapon|weapons|blade|blades|saber|katana|ninja|samurai|kung|box|boxes|boxing|clash|clashes|war|brawl|beat|enemy|monster|monsters|boss|axe|axes|spear|spears|scythe|scythes|fighters?|warriors?|dragons?|wyverns?|drakes?|beasts?|serpents?|trolls?|ogres?|demons?|horses?|steeds?|polar bears?|ice bears?|horsemen?|mounted|wolves?|direwolves?|hounds?|stags?|elks?|deer|reindeers?)\b/i.test(idea)) {
     return "fight";
   }
   if (/\b(comedy|funny|silly|prank|joke|chaos|dance|party|meme|goofy|laugh|hilarious|festival)\b/i.test(idea)) {
@@ -839,7 +864,7 @@ function buildCast(
   if (style === "fight") {
     const gear = fighterGear(idea);
     // Armored mounts: a horse or a polar bear the fighters ride into battle.
-    const mountCues: Array<{ key: "horse" | "polarBear"; idx: number; plural: boolean }> = [];
+    const mountCues: Array<{ key: NonNullable<CharacterSpec["mount"]>; idx: number; plural: boolean }> = [];
     const horseMatch = idea.match(/\b(horses?|steeds?|stallions?|ponies|pony|mustangs?|mares?|horsemen?|horseman|mounted)\b/i);
     if (horseMatch) {
       mountCues.push({ key: "horse", idx: horseMatch.index ?? 0, plural: /^(horses|steeds|stallions|ponies|horsemen|mounted)$/i.test(horseMatch[1]) });
@@ -848,7 +873,16 @@ function buildCast(
     if (bearMatch) {
       mountCues.push({ key: "polarBear", idx: bearMatch.index ?? 0, plural: /^(polar bears|ice bears|white bears|arctic bears|bears)$/i.test(bearMatch[1]) });
     }
-    mountCues.sort((a, b) => a.idx - b.idx);
+    const wolfMatch = idea.match(/\b(wolves|wolf|direwolves?|dire wolf|hounds?)\b/i);
+    if (wolfMatch) {
+      mountCues.push({ key: "armoredWolf", idx: wolfMatch.index ?? 0, plural: /^(wolves|direwolves|hounds)$/i.test(wolfMatch[1]) });
+    }
+    const stagMatch = idea.match(/\b(stags?|elks?|deer|reindeers?|antlers?|moose)\b/i);
+    if (stagMatch) {
+      mountCues.push({ key: "armoredStag", idx: stagMatch.index ?? 0, plural: /^(stags|reindeers|antlers)$/i.test(stagMatch[1]) });
+    }
+    // Named animals (polar bear, wolf, stag) come before a plain horse or "mounted".
+    mountCues.sort((a, b) => (a.key === "horse" ? 1 : 0) - (b.key === "horse" ? 1 : 0) || a.idx - b.idx);
     if (mountCues.length) {
       hero.mount = mountCues[0].key;
       if (mountCues[0].plural) rival.mount = mountCues[0].key;
@@ -1438,8 +1472,8 @@ function buildLines(
     const rivalIdx = cast.findIndex((c) => c.role === "rival");
     const hIdx = heroIdx >= 0 ? heroIdx : inShot[0] ?? 0;
     const rIdx = rivalIdx >= 0 ? rivalIdx : inShot.find((c) => c !== hIdx) ?? hIdx;
-    // Long fight films keep the action moving: one short duel line per shot instead of two.
-    const count = fightLong ? 1 : duration >= 8 ? 2 : 1;
+    // Fight shots get a short duel line from each fighter; long fight films keep two lines per shot.
+    const count = fightLong ? 2 : duration >= 8 ? 3 : 2;
     const speakers = count === 2 ? [hIdx, rIdx] : [sceneIndex % 2 === 0 ? hIdx : rIdx];
     const slot = (duration - 0.9) / count;
     for (let i = 0; i < count; i += 1) {
@@ -1447,7 +1481,7 @@ function buildLines(
       const bank = speaker === hIdx ? FIGHT_HERO_LINES : FIGHT_RIVAL_LINES;
       let chosenText: string | null = null;
       for (const seed of shuffle(rng, bank)) {
-        const text = resolveText(seed, cast, facts, sceneIndex + i).slice(0, 110);
+        const text = resolveText(seed, cast, facts, sceneIndex + i).slice(0, 120);
         const key = text.toLowerCase();
         if (usedLines.has(key)) continue;
         chosenText = text;
@@ -1469,7 +1503,7 @@ function buildLines(
     return lines;
   }
   const bank = LINE_TEMPLATES[beat.kind] ?? LINE_TEMPLATES.setup;
-  const count = duration >= 12 ? 4 : duration >= 8 ? 3 : 1;
+  const count = duration >= 12 ? 5 : duration >= 8 ? 4 : 2;
   const slot = (duration - 0.9) / count;
   const candidates = shuffle(rng, bank);
 
@@ -1477,7 +1511,7 @@ function buildLines(
     let chosen: { speaker: number; text: string } | null = null;
     for (let attempt = 0; attempt < candidates.length && !chosen; attempt += 1) {
       const seed = candidates[(i + attempt) % candidates.length];
-      const text = resolveText(seed.text, cast, facts, sceneIndex + i).slice(0, 110);
+      const text = resolveText(seed.text, cast, facts, sceneIndex + i).slice(0, 120);
       const key = text.toLowerCase();
       if (usedLines.has(key)) continue;
       let speaker = seed.role === "any" ? -1 : roleIndex(cast, seed.role);
@@ -1538,6 +1572,7 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
     "sunnyPark",
     "meadowHill",
     "sakuraSchool",
+    "bambooGrove",
     "trainingDojo",
     "bridge",
     "forest",
@@ -1605,11 +1640,14 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
   // an ice, fire, storm, sky or jungle arena when those words are there, else a random one of the six.
   const ARENA_ALL: EnvironmentKey[] = ARENA_PLACES;
   const arenaChoices: EnvironmentKey[] = [];
-  if (/\b(ice|icy|frost|frozen|freeze|freezing|snow|snowy|cold|glacier|blizzard|crystal)\b/i.test(idea)) arenaChoices.push("arenaIce");
+  if (/\b(ice|icy|frost|frozen|freeze|freezing|snow|snowy|cold|glacier|blizzard)\b/i.test(idea)) arenaChoices.push("arenaIce");
   if (/\b(fire|flame|flames|flaming|burning|ember|embers|blaze|inferno|lava|magma|volcano|volcanic|dragon)\b/i.test(idea)) arenaChoices.push("arenaFire");
   if (/\b(lightning|thunder|storm|storms|electric|electricity|volt|shock|zap)\b/i.test(idea)) arenaChoices.push("arenaStorm");
   if (/\b(wind|windy|gale|breeze|tornado|cyclone|tempest|sky|cloud|clouds|heaven)\b/i.test(idea)) arenaChoices.push("arenaSky");
-  if (/\b(earth|rock|rocks|stone|stones|quake|jungle|forest|woods|tree|trees|moss|desert|ruins|temple)\b/i.test(idea)) arenaChoices.push("arenaJungle");
+  if (/\b(earth|rock|rocks|stone|stones|quake|jungle|forest|woods|tree|trees|moss|ruins|temple|bamboo|grove)\b/i.test(idea)) arenaChoices.push("arenaJungle");
+  if (/\b(crystal|crystals|gem|gems|diamond)\b/i.test(idea)) arenaChoices.push("arenaCrystal");
+  if (/\b(moon|moonlit|night|midnight|stars|starry)\b/i.test(idea)) arenaChoices.push("arenaMoon");
+  if (/\b(desert|sand|sandstorm|dune|dunes|pyramid|obelisk)\b/i.test(idea)) arenaChoices.push("arenaDesert");
   const fightArena: EnvironmentKey =
     arenaChoices.length > 0 ? arenaChoices[Math.floor(rng() * arenaChoices.length)] : ARENA_ALL[Math.floor(rng() * ARENA_ALL.length)];
   const environment: EnvironmentKey = fightPlan ? fightArena : envRank[0] ?? "meadowHill";

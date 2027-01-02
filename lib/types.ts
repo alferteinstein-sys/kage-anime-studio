@@ -55,7 +55,12 @@ export type EnvironmentKey =
   | "arenaFire"
   | "arenaStorm"
   | "arenaSky"
-  | "arenaJungle";
+  | "arenaJungle"
+  | "arenaCrystal"
+  | "arenaMoon"
+  | "arenaDesert"
+  | "bambooGrove"
+  | "starlitLake";
 
 /** Look of the animated characters. */
 export type AnimStyle = "anime" | "cartoon" | "chibi" | "stick" | "blocky" | "fight" | "kids";
@@ -149,7 +154,7 @@ export interface CharacterSpec {
   /** Fight scenes: set when this fighter is a monster, such as a dragon, instead of a stick fighter. */
   monster?: "dragon";
   /** Fight scenes: armored mount this fighter rides into battle. */
-  mount?: "horse" | "polarBear";
+  mount?: "horse" | "polarBear" | "armoredWolf" | "armoredStag";
 }
 
 /** One character that appears in a shot, with the clip it plays. */

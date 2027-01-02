@@ -32,6 +32,8 @@ export interface Pose {
   fast: number;
   /** 1 when the fast move is a kick (speed lines on the foot). */
   fastLeg: number;
+  /** Shockwave strength 0..1 of a big final knockout hit. */
+  shock: number;
 }
 
 export function emptyPose(): Pose {
@@ -58,6 +60,7 @@ export function emptyPose(): Pose {
     sparkLeg: 0,
     fast: 0,
     fastLeg: 0,
+    shock: 0,
   };
 }
 
@@ -309,6 +312,38 @@ export const FIGHT_POSES: Record<string, Pose> = {
     aura: 0.35,
     drift: 0.42,
   }),
+  // Weapon parry: blade raised across the body to meet an incoming weapon in a clash.
+  parry: makePose({
+    lean: -0.08,
+    head: 0.02,
+    hipShift: -0.02,
+    bob: 0.03,
+    thighA: 0.4,
+    kneeA: 0.5,
+    thighB: -0.36,
+    kneeB: 0.46,
+    armA: [0.95, 1.45],
+    armB: [0.25, 1.9],
+    expr: "determined",
+    blockGlow: 1,
+    slash: 0.45,
+    aura: 0.25,
+  }),
+  // Shield brace: crouched behind a raised elemental shield.
+  shieldBrace: makePose({
+    lean: 0.18,
+    head: -0.03,
+    hipShift: 0.02,
+    bob: 0.08,
+    thighA: 0.66,
+    kneeA: 0.9,
+    thighB: -0.44,
+    kneeB: 0.72,
+    armA: [0.55, 1.25],
+    armB: [0.3, 2.0],
+    expr: "determined",
+    blockGlow: 1,
+  }),
   lunge: makePose({
     lean: 0.5,
     head: 0.1,
@@ -461,6 +496,7 @@ function mixPose(a: Pose, b: Pose, k: number): Pose {
     rootTilt: a.rootTilt + (b.rootTilt - a.rootTilt - TAU * Math.round((b.rootTilt - a.rootTilt) / TAU)) * k,
     drift: lerp(a.drift, b.drift, k),
     dust: lerp(a.dust, b.dust, k),
+    shock: lerp(a.shock, b.shock, k),
     spark: 0,
     sparkLeg: 0,
     fast: 0,
@@ -493,7 +529,7 @@ function evalKeys(keys: Key[], t: number): Pose {
 
 /* ---------- fight choreography timeline ---------- */
 
-type Reaction = "hit" | "block" | "dodge" | "knockdown";
+type Reaction = "hit" | "block" | "clash" | "dodge" | "knockdown";
 
 interface Strike {
   start: number;
@@ -656,7 +692,17 @@ function buildScript(rawDuration: number, seed = 0, finale = true): FightScript 
     // A backflip kick lands its blow halfway through the spin, in mid air.
     const impact = kind === "flipKick" ? cursor + wind + strikeT * 0.52 : cursor + wind + strikeT * 0.85;
     const avoid = rng();
-    const reaction: Reaction = final ? "knockdown" : closing ? "hit" : avoid < 0.3 ? "block" : avoid < 0.5 ? "dodge" : "hit";
+    const reaction: Reaction = final
+      ? "knockdown"
+      : closing
+        ? "hit"
+        : avoid < 0.28
+          ? "block"
+          : avoid < 0.44
+            ? "clash"
+            : avoid < 0.58
+              ? "dodge"
+              : "hit";
 
     const windPos = kind === "kick" ? "kickWind" : kind === "big" ? "bigWindup" : kind === "leap" ? "crouch" : kind === "flipKick" ? "flipCrouch" : "windup";
     const hitPos = kind === "kick" ? "kick" : kind === "leap" ? "leapStrike" : kind === "lunge" ? "lunge" : "punch";
@@ -686,9 +732,16 @@ function buildScript(rawDuration: number, seed = 0, finale = true): FightScript 
     moveCount += 1;
 
     if (reaction === "block") {
-      addKey(other, impact - 0.09, FIGHT_POSES.block, "out");
-      addKey(other, impact + 0.18, FIGHT_POSES.block, "linear");
-      const doneAt = addKey(other, impact + 0.36, FIGHT_POSES.guard, "inout");
+      addKey(other, impact - 0.09, FIGHT_POSES.shieldBrace, "out");
+      addKey(other, impact + 0.18, FIGHT_POSES.shieldBrace, "linear");
+      const doneAt = addKey(other, impact + 0.38, FIGHT_POSES.guard, "inout");
+      freeAt[other] = Math.max(freeAt[other], doneAt);
+    } else if (reaction === "clash") {
+      // Weapon clash: both blades meet at the centre, push hard, then spring apart.
+      addKey(other, impact - 0.09, FIGHT_POSES.parry, "out");
+      addKey(other, impact + 0.1, FIGHT_POSES.parry, "linear");
+      addKey(other, impact + 0.22, FIGHT_POSES.windup, "inout");
+      const doneAt = addKey(other, impact + 0.42, FIGHT_POSES.guard, "inout");
       freeAt[other] = Math.max(freeAt[other], doneAt);
     } else if (reaction === "dodge") {
       if (rng() < 0.55) {
@@ -801,16 +854,26 @@ export function fightPose(
       pose.fastLeg = strike.leg ? 1 : 0;
     }
     const age = t - strike.impact;
-    if (age >= -0.035 && age <= 0.18) {
-      pose.spark = clamp(1 - Math.max(0, age) / 0.18, 0, 1);
+    const sparkWindow = strike.reaction === "clash" ? 0.3 : strike.reaction === "knockdown" ? 0.34 : 0.18;
+    if (age >= -0.035 && age <= sparkWindow) {
+      pose.spark = clamp(1 - Math.max(0, age) / sparkWindow, 0, 1);
       pose.sparkLeg = strike.leg ? 1 : 0;
+    }
+    // The closing blow sends out a big shockwave ring.
+    if (strike.reaction === "knockdown" && age >= -0.02 && age <= 0.6) {
+      pose.shock = clamp(1 - Math.max(0, age) / 0.6, 0, 1);
     }
   }
   // A clash also sparks on the fighter who took it, in its own element.
   for (const strike of isHero ? script.defenderStrikes : script.strikes) {
     const age = t - strike.impact;
-    if (age >= -0.08 && age <= 0.18) {
-      pose.spark = Math.max(pose.spark, clamp(1 - Math.max(0, age) / 0.18, 0, 1));
+    const window = strike.reaction === "clash" ? 0.3 : strike.reaction === "knockdown" ? 0.34 : 0.18;
+    if (age >= -0.08 && age <= window) {
+      pose.spark = Math.max(pose.spark, clamp(1 - Math.max(0, age) / window, 0, 1));
+      pose.sparkLeg = strike.reaction === "clash" ? 0 : strike.leg ? 0 : pose.sparkLeg;
+    }
+    if (strike.reaction === "knockdown" && age >= -0.02 && age <= 0.6) {
+      pose.shock = Math.max(pose.shock, clamp(1 - Math.max(0, age) / 0.6, 0, 1));
     }
   }
   // The shield glow of a block follows the block key window.

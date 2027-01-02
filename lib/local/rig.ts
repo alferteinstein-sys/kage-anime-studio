@@ -516,9 +516,13 @@ function faceMarkup(
   mouthOpen = 0,
   speaking = false,
   blink = 0,
+  turn = 0,
 ): string {
-  const ex1 = 0.2 * r;
-  const ex2 = 0.6 * r;
+  // turn leans the features to one side for a three-quarter look, so the face still
+  // reads well when the camera turns or the actor faces the other fighter.
+  const t = clamp(turn, -0.45, 0.45);
+  const ex1 = (0.2 + t * 0.1) * r;
+  const ex2 = (0.6 + t * 0.14) * r;
   const ey = 0.06 * r;
   const s = style === "chibi" || style === "kids" ? 1.25 : style === "fight" ? 1.2 : style === "cartoon" ? 1.1 : 1;
   // Every drawn style gets the full anime treatment: bigger eyes with a ringed iris, eyelid shadow and cel shading.
@@ -560,7 +564,7 @@ function faceMarkup(
     );
   };
 
-  let out = eye(ex1, 1) + eye(ex2, 0.82);
+  let out = eye(ex1, 1 - Math.max(0, t) * 0.28) + eye(ex2, 0.82 + Math.max(0, t) * 0.14);
 
   const browY = ey - ry * 1.5;
   const tilt = expr === "angry" ? 0.17 * r : expr === "determined" ? 0.11 * r : expr === "surprised" ? -0.12 * r : 0;
@@ -580,13 +584,13 @@ function faceMarkup(
     out += `<g fill="#ffffff" fill-opacity=".14" stroke="${INK}" stroke-width="${n(0.042 * r)}"><rect x="${n(ex1 - gw)} " y="${n(ey - gh)}" width="${n(gw * 2)}" height="${n(gh * 2)}" rx="${n(gw * 0.34)}"/><rect x="${n(ex2 - gw * 0.86)}" y="${n(ey - gh)}" width="${n(gw * 1.72)}" height="${n(gh * 2)}" rx="${n(gw * 0.34)}"/><line x1="${n(ex1 + gw)}" y1="${n(ey)}" x2="${n(ex2 - gw * 0.86)}" y2="${n(ey)}"/><line x1="${n(ex1 - gw)}" y1="${n(ey - gh * 0.2)}" x2="${n(-0.9 * r)}" y2="${n(ey - gh * 0.5)}"/></g>`;
   }
 
-  const mx = 0.36 * r;
+  const mx = (0.36 + t * 0.16) * r;
   const my = 0.52 * r;
   // Small nose bridge for a more finished face.
   out += `<path d="M ${n(mx - 0.03 * r)} ${n(0.24 * r)} Q ${n(mx)} ${n(0.34 * r)} ${n(mx + 0.03 * r)} ${n(0.24 * r)}" fill="none" stroke="${INK}" stroke-width="${n(detailed ? 0.03 : 0.022) * r}" stroke-linecap="round" opacity="${detailed ? ".75" : ".55"}"/>`;
   // Soft blush on both cheeks gives every face a warmer, less flat look.
   const blush = expr === "happy" ? 0.4 : 0.24;
-  out += `<ellipse cx="${n(0.05 * r)}" cy="${n(0.34 * r)}" rx="${n(0.155 * r)}" ry="${n(0.075 * r)}" fill="#ff7f9f" opacity="${blush}"/><ellipse cx="${n(0.72 * r)}" cy="${n(0.34 * r)}" rx="${n(0.115 * r)}" ry="${n(0.06 * r)}" fill="#ff7f9f" opacity="${n(blush * 0.85)}"/>`;
+  out += `<ellipse cx="${n((0.05 + t * 0.1) * r)}" cy="${n(0.34 * r)}" rx="${n(0.155 * r)}" ry="${n(0.075 * r)}" fill="#ff7f9f" opacity="${blush}"/><ellipse cx="${n((0.72 + t * 0.1) * r)}" cy="${n(0.34 * r)}" rx="${n(0.115 * r)}" ry="${n(0.06 * r)}" fill="#ff7f9f" opacity="${n(blush * 0.85)}"/>`;
 
   if (speaking) {
     // Lip-sync: the mouth opens and closes with the syllable rhythm of the spoken line.
@@ -614,7 +618,8 @@ function faceMarkup(
 }
 
 function hairBackMarkup(hairStyle: HairStyle, r: number, color: string, ink: string, sw: number, sway: number): string {
-  const b = sway * 0.12;
+  // Stronger sway plus a slower second wave makes long hair, ponytails and bobs move in the wind.
+  const b = sway * 0.2 + Math.sin(sway * 2.1) * 0.05;
   if (hairStyle === "long") {
     return `<path d="M 0.1 ${n(-1.02 * r)} Q ${n(-1.4 * r)} ${n(-0.9 * r)} ${n(-1.34 * r + b * 0.6)} ${n(0.5 * r)} Q ${n(-1.3 * r + b)} ${n(1.6 * r)} ${n(-0.78 * r + b)} ${n(1.78 * r)} Q ${n(-0.48 * r)} ${n(1.2 * r)} ${n(-0.5 * r)} ${n(0.3 * r)} Z" fill="${color}" stroke="${ink}" stroke-width="${sw}" stroke-linejoin="round"/>`;
   }
@@ -636,7 +641,7 @@ function hairBackMarkup(hairStyle: HairStyle, r: number, color: string, ink: str
   return "";
 }
 
-function hairFrontMarkup(hairStyle: HairStyle, r: number, color: string, ink: string, sw: number, highlight: string): string {
+function hairFrontMarkup(hairStyle: HairStyle, r: number, color: string, ink: string, sw: number, highlight: string, sway = 0): string {
   if (hairStyle === "curly") {
     const curls: Array<[number, number, number]> = [[-0.78, -0.62, 0.5], [-0.38, -0.95, 0.52], [0.12, -1.06, 0.54], [0.62, -0.94, 0.5], [0.96, -0.6, 0.44], [1.0, -0.18, 0.34], [-0.94, -0.24, 0.36]];
     return (
@@ -653,7 +658,9 @@ function hairFrontMarkup(hairStyle: HairStyle, r: number, color: string, ink: st
   let out = `<path d="${d}" fill="${color}" stroke="${ink}" stroke-width="${sw}" stroke-linejoin="round"/>`;
   out += `<path d="M ${n(-0.62 * r)} ${n(-0.72 * r)} Q ${n(0.05 * r)} ${n(-0.98 * r)} ${n(0.72 * r)} ${n(-0.64 * r)}" fill="none" stroke="${highlight}" stroke-width="${n(0.055 * r)}" stroke-linecap="round" opacity=".38"/>`;
   if (hairStyle === "long") {
-    out += `<path d="M ${n(-0.96 * r)} ${n(-0.2 * r)} Q ${n(-1.05 * r)} ${n(0.7 * r)} ${n(-0.86 * r)} ${n(1.25 * r)} L ${n(-0.66 * r)} ${n(1.2 * r)} Q ${n(-0.78 * r)} ${n(0.6 * r)} ${n(-0.74 * r)} ${n(-0.05 * r)} Z" fill="${color}" stroke="${ink}" stroke-width="${n(sw * 0.8)}" stroke-linejoin="round"/>`;
+    const sb = sway * 0.06 * r;
+    out += `<path d="M ${n(-0.96 * r)} ${n(-0.2 * r)} Q ${n(-1.05 * r + sb * 0.4)} ${n(0.7 * r)} ${n(-0.86 * r + sb)} ${n(1.25 * r)} L ${n(-0.66 * r + sb)} ${n(1.2 * r)} Q ${n(-0.78 * r + sb * 0.5)} ${n(0.6 * r)} ${n(-0.74 * r)} ${n(-0.05 * r)} Z" fill="${color}" stroke="${ink}" stroke-width="${n(sw * 0.8)}" stroke-linejoin="round"/>`;
+    out += `<path d="M ${n(0.9 * r)} ${n(-0.16 * r)} Q ${n(0.98 * r + sb * 0.5)} ${n(0.6 * r)} ${n(0.82 * r + sb)} ${n(1.05 * r)} L ${n(0.66 * r + sb)} ${n(1.0 * r)} Q ${n(0.76 * r)} ${n(0.5 * r)} ${n(0.72 * r)} ${n(-0.05 * r)} Z" fill="${color}" stroke="${ink}" stroke-width="${n(sw * 0.75)}" stroke-linejoin="round"/>`;
   }
   return out;
 }
@@ -1406,7 +1413,11 @@ function drawDragonActor(o: ActorFrame, spec: CharacterSpec, poseIn: Pose, _pale
   return `${outer}<g transform="translate(${n(bodyCx)} ${n(o.groundY - lift)}) scale(${facing * o.size} ${o.size})"><g transform="rotate(${n(rot)} 0 -0.32)">${back.join("")}${front.join("")}</g></g>`;
 }
 function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette: Palette, facing: 1 | -1): string {
-  const kind: "horse" | "polarBear" = spec.mount === "polarBear" ? "polarBear" : "horse";
+  const kind: "horse" | "polarBear" | "armoredWolf" | "armoredStag" =
+    spec.mount === "polarBear" || spec.mount === "armoredWolf" || spec.mount === "armoredStag" ? spec.mount : "horse";
+  // Wolves and stags use the lean, long-legged body; only the polar bear has the heavy bear build.
+  const horseLike = kind !== "polarBear";
+  const isPaw = kind === "polarBear" || kind === "armoredWolf";
   const elem = spec.element ? ELEMENT_COLORS[spec.element] : ELEMENT_COLORS.fire;
   const ink = INK;
   const ow = 0.012;
@@ -1425,10 +1436,13 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
   const gallopRate = 3 + 5 * stride;
   const bob = Math.sin(t * gallopRate * 0.9 + o.phase) * (0.008 + 0.012 * stride);
   const sway = Math.sin(t * gallopRate * 0.5 + o.phase);
-  const coat = kind === "horse" ? "#a86a3c" : "#eef4fb";
-  const coatLite = kind === "horse" ? "#d19a64" : "#ffffff";
-  const coatDark = kind === "horse" ? "#6e4427" : "#c3d4e8";
-  const coatDeep = kind === "horse" ? "#472b18" : "#8ea6c2";
+  const coats: Record<typeof kind, [string, string, string, string]> = {
+    horse: ["#a86a3c", "#d19a64", "#6e4427", "#472b18"],
+    polarBear: ["#eef4fb", "#ffffff", "#c3d4e8", "#8ea6c2"],
+    armoredWolf: ["#5c6678", "#8794aa", "#39414f", "#232933"],
+    armoredStag: ["#b07a4a", "#d9a870", "#7a4f2c", "#4c2f1a"],
+  };
+  const [coat, coatLite, coatDark, coatDeep] = coats[kind];
   const defs =
     `<defs>` +
     `<radialGradient id="${gid}gl" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="${gem}" stop-opacity=".95"/><stop offset=".45" stop-color="${trim}" stop-opacity=".5"/><stop offset="1" stop-color="${elem.main}" stop-opacity="0"/></radialGradient>` +
@@ -1466,7 +1480,7 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
     const fwd = wave * (0.025 + 0.09 * stride);
     const col = far ? coatDark : coat;
     const lite = far ? coat : coatLite;
-    const knee: Pt = [hx + (frontLeg ? 0.035 : -0.03) + fwd * 0.55, hy + (kind === "horse" ? 0.17 : 0.11) - up * 0.55];
+    const knee: Pt = [hx + (frontLeg ? 0.035 : -0.03) + fwd * 0.55, hy + (horseLike ? 0.17 : 0.11) - up * 0.55];
     const hoof: Pt = [hx + fwd, -0.014 - up];
     let g = "";
     g += line([hx, hy], knee, w + ow * 2.2, ink);
@@ -1490,7 +1504,7 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
       g += line([cuff[0] - w * 0.4, cuff[1] + 0.006], [cuff[0] + w * 0.4, cuff[1] + 0.006], w * 0.9, trim, 0.85 * pulse);
     }
     // hoof or paw
-    if (kind === "horse") {
+    if (!isPaw) {
       g += `<path d="M ${P(hoof[0] - 0.045, hoof[1] - 0.02)} L ${P(hoof[0] + 0.035, hoof[1] - 0.02)} L ${P(hoof[0] + 0.055, hoof[1] + 0.026)} L ${P(hoof[0] - 0.05, hoof[1] + 0.026)} Z" fill="${sDeep}" stroke="${ink}" stroke-width="${n(ow * 1.8)}" stroke-linejoin="round"/>`;
       g += `<line x1="${n(hoof[0] - 0.02)}" y1="${n(hoof[1] + 0.026)}" x2="${n(hoof[0] - 0.01)}" y2="${n(hoof[1] - 0.018)}" stroke="${trim}" stroke-width="${n(ow * 1.2)}" opacity="${n(0.8 * pulse)}"/>`;
     } else {
@@ -1502,7 +1516,7 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
     return g;
   };
 
-  if (kind === "horse") {
+  if (horseLike) {
     // far legs
     back.push(leg(-0.26, -0.46, 2.2, true, false, 0.062));
     back.push(leg(0.18, -0.46, 1.1, true, true, 0.056));
@@ -1563,9 +1577,9 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
   }
 
   // ---------- neck and head ----------
-  const headX = kind === "horse" ? 0.40 : 0.40;
-  const headY = kind === "horse" ? -0.86 : -0.76;
-  if (kind === "horse") {
+  const headX = 0.40;
+  const headY = horseLike ? (kind === "armoredWolf" ? -0.82 : -0.86) : -0.76;
+  if (horseLike) {
     front.push(line([0.20, -0.60], [0.34, -0.82], 0.19, ink));
     front.push(line([0.20, -0.60], [0.34, -0.82], 0.15, `url(#${gid}leg)`));
     // neck muscle shading and hair strokes
@@ -1688,7 +1702,7 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
   // Under-layer plate peeking from the rump shield.
   front.push(plate(`M -0.35 -0.50 C -0.30 -0.44 -0.20 -0.42 -0.08 -0.44 L -0.09 -0.39 C -0.22 -0.37 -0.32 -0.40 -0.37 -0.45 Z`, `url(#${gid}st2)`));
   // shoulder / chest plate with spikes and gem.
-  const shy = kind === "horse" ? -0.56 : -0.60;
+  const shy = horseLike ? -0.56 : -0.60;
   front.push(plate(`M 0.10 ${shy - 0.12} C 0.22 ${shy - 0.16} 0.34 ${shy - 0.09} 0.36 ${shy + 0.03} C 0.34 ${shy + 0.13} 0.24 ${shy + 0.16} 0.14 ${shy + 0.12} C 0.08 ${shy + 0.06} 0.07 ${shy - 0.05} 0.10 ${shy - 0.12} Z`, `url(#${gid}st)`));
   front.push(`<path d="M 0.11 ${shy - 0.115} C 0.22 ${shy - 0.155} 0.33 ${shy - 0.085} 0.355 ${shy + 0.025}" fill="none" stroke="${trim}" stroke-width=".016" opacity="${n(0.9 * pulse)}"/>`);
   front.push(`<path d="M 0.16 ${shy - 0.05} L 0.24 ${shy - 0.03} L 0.20 ${shy + 0.06} Z" fill="${sLight}" opacity=".55"/>`);
@@ -1709,8 +1723,8 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
   front.push(`<path d="M 0.13 ${shy - 0.10} L 0.03 ${shy - 0.28} L 0.20 ${shy - 0.12} Z" fill="url(#${gid}st)" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`);
   front.push(`<path d="M 0.21 ${shy - 0.11} L 0.19 ${shy - 0.31} L 0.29 ${shy - 0.07} Z" fill="url(#${gid}st)" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`);
   // saddle blanket and saddle
-  const sx = kind === "horse" ? -0.04 : -0.06;
-  const sy = kind === "horse" ? -0.74 : -0.80;
+  const sx = horseLike ? -0.04 : -0.06;
+  const sy = horseLike ? -0.74 : -0.80;
   front.push(plate(`M ${sx - 0.17} ${sy + 0.03} L ${sx + 0.17} ${sy + 0.02} L ${sx + 0.15} ${sy + 0.20} L ${sx + 0.02} ${sy + 0.25} L ${sx - 0.14} ${sy + 0.18} Z`, spec.accent));
   front.push(`<path d="M ${sx - 0.16} ${sy + 0.05} L ${sx + 0.16} ${sy + 0.04}" stroke="${trim}" stroke-width=".014" opacity="${n(0.8 * pulse)}"/>`);
   front.push(`<path d="M ${sx - 0.15} ${sy + 0.075} L ${sx + 0.15} ${sy + 0.065}" stroke="${sLight}" stroke-width=".008" opacity=".5"/>`);
@@ -1733,7 +1747,7 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
   front.push(rivet(sx + 0.02, sy + 0.155, 0.011));
 
   // Near legs drawn after the body so they sit in front.
-  if (kind === "horse") {
+  if (horseLike) {
     front.push(leg(-0.20, -0.46, 0.15, false, false, 0.068));
     front.push(leg(0.24, -0.46, 3.25, false, true, 0.062));
   } else {
@@ -1744,6 +1758,39 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
   front.push(line([sx + 0.03, sy + 0.08], [sx + 0.05, sy + 0.30], 0.018, "#3a2718"));
   front.push(`<path d="M ${sx - 0.01} ${sy + 0.30} L ${sx + 0.11} ${sy + 0.30} L ${sx + 0.09} ${sy + 0.37} L ${sx + 0.01} ${sy + 0.37} Z" fill="none" stroke="${sLight}" stroke-width=".014"/>`);
 
+  // ---------- wolf ears and tail, or stag antlers ----------
+  if (kind === "armoredWolf") {
+    // Two pointed ears and a bushy tail make the lean body read as a dire wolf.
+    front.push(`<path d="M ${P(headX - 0.10, headY - 0.12)} L ${P(headX - 0.16, headY - 0.30)} L ${P(headX - 0.02, headY - 0.19)} Z" fill="${coatDark}" stroke="${ink}" stroke-width="${n(ow * 2)}" stroke-linejoin="round"/>`);
+    front.push(`<path d="M ${P(headX + 0.06, headY - 0.14)} L ${P(headX + 0.02, headY - 0.32)} L ${P(headX + 0.16, headY - 0.18)} Z" fill="${coat}" stroke="${ink}" stroke-width="${n(ow * 2)}" stroke-linejoin="round"/>`);
+    front.push(`<path d="M ${P(headX - 0.09, headY - 0.17)} L ${P(headX - 0.12, headY - 0.25)} L ${P(headX - 0.05, headY - 0.19)} Z" fill="${trim}" opacity=".65"/>`);
+    front.push(`<path d="M ${P(headX + 0.07, headY - 0.18)} L ${P(headX + 0.05, headY - 0.27)} L ${P(headX + 0.11, headY - 0.19)} Z" fill="${trim}" opacity=".65"/>`);
+    for (let i = 0; i < 5; i += 1) {
+      const u = i / 4;
+      back.push(tuft(-0.46 - u * 0.05, -0.62 - u * 0.14 + sway * 0.02 * u, -0.07, -0.09, coatDark, 0.9, 0.02));
+      back.push(tuft(-0.44 - u * 0.06, -0.60 - u * 0.13 + sway * 0.03 * u, -0.05, -0.11, coat, 0.85, 0.022));
+    }
+    // Fangs under the muzzle.
+    front.push(`<path d="M ${P(headX + 0.33, headY + 0.15)} L ${P(headX + 0.35, headY + 0.25)} L ${P(headX + 0.38, headY + 0.15)} Z" fill="#ffffff" stroke="${ink}" stroke-width="${n(ow * 1.3)}" stroke-linejoin="round"/>`);
+  }
+  if (kind === "armoredStag") {
+    // Branching antlers with glowing tips rise above the head.
+    for (const side of [-1, 1]) {
+      const ax = headX + side * 0.1;
+      const ay = headY - 0.14;
+      const tipX = ax + side * 0.16;
+      const tipY = ay - 0.34;
+      front.push(line([ax, ay], [ax + side * 0.06, ay - 0.16], 0.032, ink));
+      front.push(line([ax, ay], [ax + side * 0.06, ay - 0.16], 0.02, "#e9d6b4"));
+      front.push(line([ax + side * 0.06, ay - 0.16], [tipX, tipY], 0.028, ink));
+      front.push(line([ax + side * 0.06, ay - 0.16], [tipX, tipY], 0.016, "#f4e6c8"));
+      for (const [bx, by, tx, ty] of [[0.02, -0.08, 0.16, -0.14], [0.04, -0.14, 0.19, -0.26], [0.06, -0.2, 0.1, -0.34]] as const) {
+        front.push(line([ax + side * bx, ay + by], [ax + side * tx, ay + ty], 0.024, ink));
+        front.push(line([ax + side * bx, ay + by], [ax + side * tx, ay + ty], 0.013, "#f4e6c8"));
+      }
+      front.push(`<circle cx="${n(tipX)}" cy="${n(tipY)}" r="${n(0.03)}" fill="${gem}" opacity="${n(0.7 + 0.3 * pulse)}"/>`);
+    }
+  }
   // ---------- the rider ----------
   const rider: string[] = [];
   const swing = Math.sin(t * 2.6 + o.phase) * 0.14;
@@ -2037,6 +2084,15 @@ function drawActor(o: ActorFrame): string {
     // Cel shade along the back edge and a soft highlight on the lit side.
     torso.push(line([lerp(topL[0], botL[0], 0.15), lerp(topL[1], botL[1], 0.15)], [lerp(topL[0], botL[0], 0.9), lerp(topL[1], botL[1], 0.9)], hipW * 0.62, "#000000", 0.16));
     torso.push(line([lerp(topR[0], botR[0], 0.12) - perp[0] * 0.018, lerp(topR[1], botR[1], 0.12) - perp[1] * 0.018], [lerp(topR[0], botR[0], 0.5) - perp[0] * 0.02, lerp(topR[1], botR[1], 0.5) - perp[1] * 0.02], hipW * 0.16, palette.highlight, 0.3));
+    // Clothing folds: soft creases across the chest and hips that follow the lean of the body.
+    if (style !== "kids") {
+      const fw = Math.sin(o.t * 1.8 + o.phase) * 0.004;
+      const foldMid: Pt = [lerp(topL[0], botL[0], 0.5) + perp[0] * 0.012, lerp(topL[1], botL[1], 0.5) + fw];
+      const foldLo: Pt = [lerp(topL[0], botL[0], 0.82) + perp[0] * 0.022, lerp(topL[1], botL[1], 0.82) - fw];
+      torso.push(`<path d="M ${n(foldMid[0])} ${n(foldMid[1])} Q ${n(foldMid[0] + hipW * 0.35)} ${n(foldMid[1] + hipW * 0.18)} ${n(foldLo[0] + hipW * 0.45)} ${n(foldLo[1] - hipW * 0.1)}" fill="none" stroke="${ink}" stroke-width="${n(ow * 0.7)}" stroke-linecap="round" opacity=".22"/>`);
+      torso.push(`<path d="M ${n(lerp(topR[0], botR[0], 0.62) - perp[0] * 0.014)} ${n(lerp(topR[1], botR[1], 0.62) + fw)} Q ${n(lerp(topR[0], botR[0], 0.72) - perp[0] * 0.04)} ${n(lerp(topR[1], botR[1], 0.72) + hipW * 0.2)} ${n(lerp(topR[0], botR[0], 0.9) - perp[0] * 0.01)} ${n(lerp(topR[1], botR[1], 0.9))}" fill="none" stroke="${ink}" stroke-width="${n(ow * 0.65)}" stroke-linecap="round" opacity=".18"/>`);
+      torso.push(`<path d="M ${n(lerp(topL[0], botL[0], 0.28) - perp[0] * 0.004)} ${n(lerp(topL[1], botL[1], 0.28) - fw)} Q ${n(lerp(topL[0], botL[0], 0.4))} ${n(lerp(topL[1], botL[1], 0.4) + hipW * 0.16)} ${n(lerp(topL[0], botL[0], 0.54))} ${n(lerp(topL[1], botL[1], 0.54) + fw)}" fill="none" stroke="${palette.highlight}" stroke-width="${n(ow * 0.55)}" stroke-linecap="round" opacity=".22"/>`);
+    }
 
     if (style === "anime") {
       // Long coat tail that sways behind the legs.
@@ -2053,6 +2109,10 @@ function drawActor(o: ActorFrame): string {
       const skirt = `M ${n(botL[0])} ${n(botL[1])} L ${n(botR[0])} ${n(botR[1])} L ${n(perp[0] * w2 + 0.015 + s1)} ${n(skirtH)} L ${n(-perp[0] * w2 * 0.8 - 0.015 + s1)} ${n(skirtH)} Z`;
       torso.push(`<path d="${skirt}" fill="${paint(spec.bottom)}" stroke="${ink}" stroke-width="${n(ow)}" stroke-linejoin="round"/>`);
       torso.push(line([-perp[0] * hipW, -0.008], [perp[0] * hipW, -0.008], 0.016, spec.accent));
+      // Fold lines from the belt to the hem of the skirt or shorts.
+      for (const fx of [-0.4, 0.25]) {
+        torso.push(line([perp[0] * hipW * fx + 0.01, 0.012], [perp[0] * w2 * fx + 0.015 + s1, skirtH - 0.01], 0.008, ink, 0.22));
+      }
     }
     if (style === "chibi" || style === "cartoon" || isKids) {
       torso.push(`<path d="M ${n(shA[0] + perp[0] * 0.015)} ${n(shA[1] + 0.02)} Q ${n(botR[0] * 0.9 + 0.01)} ${n(-0.06)} ${n(botR[0] * 0.92)} ${n(-0.02)}" fill="none" stroke="${spec.accent}" stroke-width="${n(0.03)}" stroke-linecap="round"/>`);
@@ -2190,7 +2250,8 @@ function drawActor(o: ActorFrame): string {
   }
   const blinkPhase = (o.t * 0.35 + o.phase * 0.7) % 1;
   const blink = blinkPhase > 0.92 ? (blinkPhase - 0.92) / 0.08 : 0;
-  headParts.push(faceMarkup(pose.expr, r, spec, style, mouthOpen, speaking, blink));
+  const faceTurn = 0.24 + clamp(pose.head * 0.4, -0.12, 0.12);
+  headParts.push(faceMarkup(pose.expr, r, spec, style, mouthOpen, speaking, blink, faceTurn));
   if (armored) {
     // Open-face horned helm: cheek guards, steel dome with a lit side, brow trim, flowing plume, horns and a gem.
     const hr = r * 1.1;
@@ -2225,7 +2286,7 @@ function drawActor(o: ActorFrame): string {
     // Soft cel shading on the jaw and under the fringe gives the face more depth.
     headParts.push(`<path d="M ${n(-0.62 * r)} ${n(0.58 * r)} Q ${n(0)} ${n(0.9 * r)} ${n(0.6 * r)} ${n(0.54 * r)}" fill="none" stroke="${ink}" stroke-opacity=".12" stroke-width="${n(0.11 * r)}" stroke-linecap="round"/>`);
     headParts.push(`<path d="M ${n(-0.8 * r)} ${n(-0.36 * r)} Q ${n(0)} ${n(-0.6 * r)} ${n(0.8 * r)} ${n(-0.38 * r)}" fill="none" stroke="${ink}" stroke-opacity=".1" stroke-width="${n(0.13 * r)}" stroke-linecap="round"/>`);
-    headParts.push(hairFrontMarkup(spec.hairStyle, r, paint(spec.hair), ink, ow, palette.highlight));
+    headParts.push(hairFrontMarkup(spec.hairStyle, r, paint(spec.hair), ink, ow, palette.highlight, hairSway));
     headParts.push(accessoryOnHead(spec.accessory, r, spec.accent, ink, o.t));
   } else {
     headParts.push(accessoryOnHead(spec.accessory, r, spec.accent, ink, o.t));
@@ -2596,6 +2657,19 @@ function drawActor(o: ActorFrame): string {
     fx.push(`<circle cx="${n(bx)}" cy="${n(by)}" r="${n(0.17)}" fill="url(#rigAura)" opacity="${n(0.7 * pose.blockGlow)}"/>`);
     fx.push(`<circle cx="${n(bx)}" cy="${n(by)}" r="${n(0.15 + 0.01 * Math.sin(o.t * 18))}" fill="none" stroke="${palette.highlight}" stroke-width=".013" opacity="${n(0.6 * pose.blockGlow)}"/>`);
     if (style === "fight" && elemPal) {
+      // Elemental shield: a kite shield in the fighter's element color that snaps up for blocks.
+      const shieldPal = clashPal && clashPal !== elemPal ? clashPal : elemPal;
+      const shPulse = 0.72 + 0.28 * pose.blockGlow;
+      const sx = bx + 0.06;
+      const sy = by + 0.03;
+      const swd = 0.14 * shPulse;
+      const sht = 0.2 * shPulse;
+      const shieldPath = `M ${n(sx)} ${n(sy - sht)} Q ${n(sx + swd)} ${n(sy - sht * 0.8)} ${n(sx + swd)} ${n(sy - sht * 0.1)} Q ${n(sx + swd * 0.82)} ${n(sy + sht * 0.55)} ${n(sx)} ${n(sy + sht)} Q ${n(sx - swd * 0.82)} ${n(sy + sht * 0.55)} ${n(sx - swd)} ${n(sy - sht * 0.1)} Q ${n(sx - swd)} ${n(sy - sht * 0.8)} ${n(sx)} ${n(sy - sht)} Z`;
+      fx.push(`<path d="${shieldPath}" fill="${shieldPal.main}" fill-opacity=".92" stroke="${ink}" stroke-width=".02" stroke-linejoin="round" opacity="${n(0.96 * pose.blockGlow)}"/>`);
+      fx.push(`<path d="${shieldPath}" fill="none" stroke="${shieldPal.bright}" stroke-width=".013" stroke-linejoin="round" opacity="${n(pose.blockGlow)}"/>`);
+      fx.push(`<path d="M ${n(sx)} ${n(sy - sht * 0.92)} L ${n(sx)} ${n(sy + sht * 0.9)}" stroke="${ink}" stroke-width=".012" opacity="${n(0.5 * pose.blockGlow)}"/>`);
+      fx.push(`<circle cx="${n(sx)}" cy="${n(sy - sht * 0.1)}" r="${n(0.036)}" fill="${shieldPal.glow}" stroke="${ink}" stroke-width=".016"/>`);
+      fx.push(`<circle cx="${n(sx - 0.008)}" cy="${n(sy - sht * 0.1 - 0.008)}" r="${n(0.012)}" fill="#ffffff" opacity=".85"/>`);
       // Clash sparks of both fighters' elements alternate around the guard.
       const otherPal = clashPal && clashPal !== elemPal ? clashPal : elemPal;
       for (let i = 0; i < 10; i += 1) {
@@ -2608,6 +2682,28 @@ function drawActor(o: ActorFrame): string {
         fx.push(line(p0, p1, 0.026, ink, pose.blockGlow));
         fx.push(line(p0, p1, 0.017, i % 2 === 0 ? pal.bright : pal.main, pose.blockGlow));
       }
+    }
+  }
+  // Big final knockout shockwave: expanding rings and bright speed rays at the blow.
+  if (pose.shock > 0.01) {
+    const shockPal = clashPal && clashPal !== elemPal ? clashPal : elemPal;
+    const so: Pt = style === "fight" && weaponTip ? weaponTip : [armA.h[0] + 0.08, armA.h[1] - 0.08];
+    const grow = 1 - pose.shock;
+    for (let i = 0; i < 2; i += 1) {
+      const rr = 0.14 + grow * 0.46 + i * 0.09;
+      fx.push(`<circle cx="${n(so[0])}" cy="${n(so[1])}" r="${n(rr)}" fill="none" stroke="${i === 0 ? palette.highlight : shockPal ? shockPal.bright : palette.accent}" stroke-width="${n(0.026 - i * 0.008)}" opacity="${n(pose.shock * (i === 0 ? 0.85 : 0.5))}"/>`);
+    }
+    for (let i = 0; i < 12; i += 1) {
+      const a = (i / 12) * TAU + o.t * 0.4;
+      const r0 = 0.16 + grow * 0.2;
+      const r1 = r0 + (i % 2 === 0 ? 0.26 : 0.16) * pose.shock;
+      fx.push(line([so[0] + Math.cos(a) * r0, so[1] + Math.sin(a) * r0], [so[0] + Math.cos(a) * r1, so[1] + Math.sin(a) * r1], i % 2 === 0 ? 0.02 : 0.012, i % 2 === 0 ? palette.highlight : shockPal ? shockPal.main : palette.accent, pose.shock));
+    }
+    for (let i = 0; i < 6; i += 1) {
+      const a = (i / 6) * TAU;
+      const dx = so[0] + Math.cos(a) * (0.2 + grow * 0.3);
+      const dy = so[1] + Math.sin(a) * (0.2 + grow * 0.3);
+      fx.push(`<circle cx="${n(dx)}" cy="${n(dy)}" r="${n(0.02 * pose.shock + 0.006)}" fill="${palette.highlight}" opacity="${n(pose.shock)}"/>`);
     }
   }
   // Hit spark at the point of contact: weapon tip when a fighter holds a weapon, else hand or foot.

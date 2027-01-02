@@ -748,7 +748,16 @@ function paintSunnyPark(c: Ctx): string {
   return parts.join("");
 }
 
-type ArenaEnvKey = "arena" | "arenaIce" | "arenaFire" | "arenaStorm" | "arenaSky" | "arenaJungle";
+type ArenaEnvKey =
+  | "arena"
+  | "arenaIce"
+  | "arenaFire"
+  | "arenaStorm"
+  | "arenaSky"
+  | "arenaJungle"
+  | "arenaCrystal"
+  | "arenaMoon"
+  | "arenaDesert";
 
 interface ArenaTheme {
   stoneLight: string;
@@ -950,6 +959,120 @@ const ARENA_THEMES: Record<ArenaEnvKey, ArenaTheme> = {
         const x = c.rng() * W;
         const y = horizon + c.rng() * H * 0.32;
         parts.push(`<ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(12 + c.rng() * 16)}" ry="${f(6 + c.rng() * 7)}" fill="#5fae4a" opacity=".5"/>`);
+      }
+    },
+  },
+  arenaCrystal: {
+    stoneLight: "#e9e0ff",
+    stoneMid: "#8f7ad6",
+    stoneDark: "#3a2f78",
+    stoneInk: "#160f3a",
+    sand: "#d9d0ff",
+    sandDark: "#8f7ad6",
+    bannerA: "#7fe0ff",
+    bannerB: "#d59bff",
+    gold: "#fff2a8",
+    flameOuter: "#7fe0ff",
+    flameInner: "#ffffff",
+    before: (c, parts) => {
+      const { W, H, horizon } = c;
+      // Glowing crystal pillars rising behind the far stands.
+      for (let i = 0; i < 7; i += 1) {
+        const x = W * (0.06 + i * 0.15);
+        const base = horizon - H * 0.3;
+        const h = H * (0.16 + ((i * 3) % 4) * 0.05);
+        const w = W * (0.024 + (i % 2) * 0.012);
+        parts.push(`<polygon points="${f(x)},${f(base - h)} ${f(x + w)},${f(base - h * 0.4)} ${f(x + w * 0.7)},${f(base)} ${f(x - w * 0.7)},${f(base)} ${f(x - w)},${f(base - h * 0.4)}" fill="${i % 2 === 0 ? "#a98cff" : "#7fe0ff"}" fill-opacity=".72" stroke="#1d1448" stroke-width="3" stroke-linejoin="round"/>`);
+        parts.push(`<line x1="${f(x)}" y1="${f(base - h)}" x2="${f(x)}" y2="${f(base)}" stroke="#ffffff" stroke-width="3" opacity=".55"/>`);
+      }
+    },
+    after: (c, parts) => {
+      const { W, H, horizon } = c;
+      // Sparkling crystal clusters on the floor corners and floating light gems.
+      for (let i = 0; i < 5; i += 1) {
+        const x = W * (i < 3 ? 0.06 + i * 0.07 : 0.82 + (i - 3) * 0.08);
+        const y = horizon + H * (0.28 + (i % 2) * 0.06);
+        for (let j = 0; j < 3; j += 1) {
+          const w = W * 0.016;
+          const h = H * (0.045 + j * 0.02);
+          parts.push(`<polygon points="${f(x + j * w * 1.3)},${f(y - h)} ${f(x + j * w * 1.3 + w)},${f(y - h * 0.3)} ${f(x + j * w * 1.3 + w * 0.5)},${f(y)} ${f(x + j * w * 1.3 - w * 0.5)},${f(y)} ${f(x + j * w * 1.3 - w)},${f(y - h * 0.3)}" fill="${j % 2 === 0 ? "#b79cff" : "#8fe8ff"}" stroke="#160f3a" stroke-width="2.5" opacity=".9"/>`);
+        }
+      }
+      for (let i = 0; i < 24; i += 1) {
+        const x = c.rng() * W;
+        const y = horizon * (0.14 + c.rng() * 0.8);
+        parts.push(`<path d="M ${f(x)} ${f(y - 7)} L ${f(x + 3)} ${f(y)} L ${f(x)} ${f(y + 7)} L ${f(x - 3)} ${f(y)} Z" fill="#ffffff" opacity="${f(0.45 + c.rng() * 0.4)}"/>`);
+      }
+    },
+  },
+  arenaMoon: {
+    stoneLight: "#b9c6ee",
+    stoneMid: "#54608f",
+    stoneDark: "#242a4c",
+    stoneInk: "#0b0f22",
+    sand: "#aeb8da",
+    sandDark: "#6c78a8",
+    bannerA: "#8fb8ff",
+    bannerB: "#ffe9a8",
+    gold: "#ffe9a8",
+    flameOuter: "#ffd98a",
+    flameInner: "#fff8dc",
+    before: (c, parts) => {
+      const { W, H, horizon } = c;
+      // Big pale moon behind the far stands and long moonbeams.
+      parts.push(sunOrMoon(c, W * 0.5, horizon * 0.2, W * 0.085, true));
+      for (let i = 0; i < 3; i += 1) {
+        const x = W * (0.25 + i * 0.24);
+        parts.push(`<rect x="${f(x)}" y="0" width="${f(W * 0.06)}" height="${f(horizon + H * 0.2)}" fill="#dbe6ff" opacity=".07" transform="skewX(-12) translate(${f(-H * 0.2)} 0)"/>`);
+      }
+    },
+    after: (c, parts) => {
+      const { W, H, horizon } = c;
+      // Lit torches on the arena rim and cool moonlit ground haze.
+      for (let i = 0; i < 6; i += 1) {
+        const x = W * (0.08 + i * 0.17);
+        const y = horizon - H * 0.1;
+        parts.push(`<rect x="${f(x - 4)}" y="${f(y)}" width="8" height="${f(H * 0.06)}" fill="#2a2438"/>`);
+        parts.push(`<circle cx="${f(x)}" cy="${f(y - 8)}" r="${f(H * 0.03)}" fill="#ffd98a" opacity=".35"/>`);
+        parts.push(`<ellipse cx="${f(x)}" cy="${f(y - 10)}" rx="${f(H * 0.012)}" ry="${f(H * 0.024)}" fill="#ffe9a8"/>`);
+        parts.push(`<ellipse cx="${f(x)}" cy="${f(y - 9)}" rx="${f(H * 0.006)}" ry="${f(H * 0.014)}" fill="#fff8dc"/>`);
+      }
+      parts.push(`<rect x="0" y="${f(horizon)}" width="${f(W)}" height="${f(H * 0.06)}" fill="#cfe0ff" opacity=".07"/>`);
+    },
+  },
+  arenaDesert: {
+    stoneLight: "#f0d29a",
+    stoneMid: "#c99a5a",
+    stoneDark: "#8a6236",
+    stoneInk: "#3f2a16",
+    sand: "#f2d79c",
+    sandDark: "#cfae6e",
+    bannerA: "#d68a32",
+    bannerB: "#3f8fb8",
+    gold: "#ffe08a",
+    flameOuter: "#ffb347",
+    flameInner: "#fff0b8",
+    before: (c, parts) => {
+      const { W, H, horizon } = c;
+      // Distant dunes and tall obelisks behind the arena wall.
+      parts.push(`<path d="M 0 ${f(horizon - H * 0.16)} Q ${f(W * 0.22)} ${f(horizon - H * 0.27)} ${f(W * 0.46)} ${f(horizon - H * 0.16)} T ${f(W)} ${f(horizon - H * 0.2)} L ${f(W)} ${f(horizon)} L 0 ${f(horizon)} Z" fill="${shade("#d9ad6a", 0.92)}"/>`);
+      for (const fx of [0.16, 0.84]) {
+        const x = W * fx;
+        const top = horizon - H * 0.5;
+        const w = W * 0.03;
+        parts.push(`<polygon points="${f(x)},${f(top)} ${f(x + w)},${f(top + H * 0.05)} ${f(x + w * 0.8)},${f(horizon - H * 0.14)} ${f(x - w * 0.8)},${f(horizon - H * 0.14)} ${f(x - w)},${f(top + H * 0.05)}" fill="#b8864a" stroke="#3f2a16" stroke-width="4" stroke-linejoin="round"/>`);
+        parts.push(`<line x1="${f(x - w * 0.4)}" y1="${f(top + H * 0.1)}" x2="${f(x - w * 0.4)}" y2="${f(horizon - H * 0.18)}" stroke="#fff0c4" stroke-width="3" opacity=".6"/>`);
+      }
+    },
+    after: (c, parts) => {
+      const { W, H, horizon } = c;
+      // Sand drifts across the corners and warm dust in the air.
+      parts.push(`<path d="M 0 ${f(H)} L 0 ${f(horizon + H * 0.22)} Q ${f(W * 0.16)} ${f(horizon + H * 0.16)} ${f(W * 0.3)} ${f(H)} Z" fill="${shade("#f2d79c", 0.88)}" opacity=".85"/>`);
+      parts.push(`<path d="M ${f(W)} ${f(H)} L ${f(W)} ${f(horizon + H * 0.24)} Q ${f(W * 0.84)} ${f(horizon + H * 0.18)} ${f(W * 0.7)} ${f(H)} Z" fill="${shade("#f2d79c", 0.88)}" opacity=".85"/>`);
+      for (let i = 0; i < 18; i += 1) {
+        const x = c.rng() * W;
+        const y = horizon + c.rng() * H * 0.3;
+        parts.push(`<ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(10 + c.rng() * 14)}" ry="${f(4 + c.rng() * 4)}" fill="${shade("#d9b87a", 0.95)}" opacity=".4"/>`);
       }
     },
   },
@@ -1286,6 +1409,90 @@ function paintBridge(c: Ctx): string {
   return parts.join("");
 }
 
+function paintBambooGrove(c: Ctx): string {
+  const { W, H, horizon, p } = c;
+  const parts: string[] = [];
+  parts.push(sunOrMoon(c, W * 0.24, horizon * 0.24, W * 0.05, false));
+  parts.push(ridge(c, horizon + 8, horizon * 0.2, mix(p.skyMid, p.skyBottom, 0.7), 3));
+  parts.push(ground(c, mix(p.skyBottom, "#7fbf6a", 0.45), shade(p.shadow, 0.95)));
+  // Soft grass floor and a stone path.
+  parts.push(`<path d="M 0 ${f(horizon + H * 0.1)} Q ${f(W * 0.3)} ${f(horizon + H * 0.03)} ${f(W * 0.65)} ${f(horizon + H * 0.12)} T ${f(W)} ${f(horizon + H * 0.08)} L ${f(W)} ${f(H)} L 0 ${f(H)} Z" fill="${shade("#5fae52", 0.86)}"/>`);
+  parts.push(`<path d="M ${f(W * 0.52)} ${f(horizon + H * 0.12)} C ${f(W * 0.4)} ${f(H * 0.6)} ${f(W * 0.62)} ${f(H * 0.72)} ${f(W * 0.46)} ${f(H)} L ${f(W * 0.62)} ${f(H)} C ${f(W * 0.78)} ${f(H * 0.7)} ${f(W * 0.56)} ${f(H * 0.58)} ${f(W * 0.56)} ${f(horizon + H * 0.12)} Z" fill="${shade(p.highlight, 0.78)}" fill-opacity=".75"/>`);
+  // Rows of tall bamboo stalks with leaf clusters along both sides.
+  for (let i = 0; i < 13; i += 1) {
+    const left = i % 2 === 0;
+    const fx = i < 7 ? 0.03 + i * 0.055 : 0.98 - (i - 7) * 0.06;
+    const x = W * fx;
+    const base = horizon + H * (0.12 + (i % 3) * 0.06);
+    const h = horizon * (0.8 + ((i * 5) % 4) * 0.07);
+    const lean = (left ? 1 : -1) * H * 0.025;
+    const stalk = `M ${f(x)} ${f(base)} Q ${f(x + lean * 0.4)} ${f(base - h * 0.5)} ${f(x + lean)} ${f(base - h)}`;
+    parts.push(`<path d="${stalk}" fill="none" stroke="${shade("#2f6a3a", 0.9)}" stroke-width="${f(H * 0.016)}" stroke-linecap="round"/>`);
+    parts.push(`<path d="${stalk}" fill="none" stroke="${shade("#6fbf5a", 1.05)}" stroke-width="${f(H * 0.009)}" stroke-linecap="round"/>`);
+    for (let j = 1; j <= 4; j += 1) {
+      const u = j / 5;
+      const ly = base - h * u;
+      const lx = x + lean * u;
+      parts.push(`<line x1="${f(lx - H * 0.014)}" y1="${f(ly)}" x2="${f(lx + H * 0.014)}" y2="${f(ly)}" stroke="${shade("#2f6a3a", 1.2)}" stroke-width="${f(H * 0.005)}"/>`);
+      const dir = j % 2 === 0 ? 1 : -1;
+      parts.push(`<path d="M ${f(lx)} ${f(ly)} Q ${f(lx + dir * W * 0.035)} ${f(ly - H * 0.03)} ${f(lx + dir * W * 0.06)} ${f(ly - H * 0.012)} Q ${f(lx + dir * W * 0.03)} ${f(ly - H * 0.005)} ${f(lx)} ${f(ly)} Z" fill="${j % 2 === 0 ? "#4fae4a" : "#78cf62"}" stroke="${shade("#2f6a3a", 1.1)}" stroke-width="2"/>`);
+      parts.push(`<path d="M ${f(lx)} ${f(ly)} Q ${f(lx + dir * W * 0.02)} ${f(ly - H * 0.05)} ${f(lx + dir * W * 0.045)} ${f(ly - H * 0.062)} Q ${f(lx + dir * W * 0.04)} ${f(ly - H * 0.03)} ${f(lx)} ${f(ly)} Z" fill="${j % 2 === 0 ? "#5fbf52" : "#8fdf70"}" stroke="${shade("#2f6a3a", 1.1)}" stroke-width="2"/>`);
+    }
+  }
+  // Stone lantern and falling leaves.
+  const lx = W * 0.8;
+  const ly = H * 0.8;
+  parts.push(`<rect x="${f(lx - 14)}" y="${f(ly - 70)}" width="28" height="${f(70)}" fill="#9a9a8a" stroke="#3a3a2e" stroke-width="4"/><rect x="${f(lx - 34)}" y="${f(ly - 96)}" width="68" height="34" rx="6" fill="#b4b4a2" stroke="#3a3a2e" stroke-width="4"/><polygon points="${f(lx - 44)},${f(ly - 96)} ${f(lx)},${f(ly - 132)} ${f(lx + 44)},${f(ly - 96)}" fill="#8a8a78" stroke="#3a3a2e" stroke-width="4"/><circle cx="${f(lx)}" cy="${f(ly - 79)}" r="${f(14)}" fill="${p.glow}" opacity=".85"/>`);
+  for (let i = 0; i < 26; i += 1) {
+    const x = c.rng() * W;
+    const y = H * (0.2 + c.rng() * 0.72);
+    parts.push(`<ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(5 + c.rng() * 4)}" ry="${f(2 + c.rng() * 1.6)}" fill="${i % 3 === 0 ? "#9fe07a" : "#6fc45a"}" fill-opacity=".75" transform="rotate(${f(c.rng() * 360)} ${f(x)} ${f(y)})"/>`);
+  }
+  return parts.join("");
+}
+
+function paintStarlitLake(c: Ctx): string {
+  const { W, H, horizon, p } = c;
+  const parts: string[] = [];
+  parts.push(sunOrMoon(c, W * 0.74, horizon * 0.24, W * 0.06, true));
+  parts.push(stars(c, horizon * 0.8, 170));
+  parts.push(ridge(c, horizon + 6, horizon * 0.42, mix(p.skyMid, p.shadow, 0.45), 5));
+  parts.push(mountains(c, horizon + 4, horizon * 0.3, mix(p.skyMid, p.skyBottom, 0.35), p.highlight, 6));
+  // Still lake water with moon reflection and ripples.
+  parts.push(`<rect x="0" y="${f(horizon)}" width="${f(W)}" height="${f(H - horizon)}" fill="${shade(p.skyMid, 0.62)}"/>`);
+  parts.push(`<rect x="0" y="${f(horizon)}" width="${f(W)}" height="${f(H - horizon)}" fill="url(#halo)" opacity=".3"/>`);
+  const moonX = W * 0.74;
+  for (let i = 0; i < 16; i += 1) {
+    const u = (i + 1) / 16;
+    const y = horizon + (H - horizon) * u * 0.92;
+    const w = W * (0.03 + u * 0.08);
+    parts.push(`<ellipse cx="${f(moonX + Math.sin(i * 1.7) * W * 0.02)}" cy="${f(y)}" rx="${f(w)}" ry="${f(2 + u * 4)}" fill="${p.highlight}" opacity="${f(0.42 - u * 0.24)}"/>`);
+  }
+  for (let i = 0; i < 18; i += 1) {
+    const x = c.rng() * W;
+    const y = horizon + c.rng() * (H - horizon);
+    parts.push(`<line x1="${f(x)}" y1="${f(y)}" x2="${f(x + W * 0.04)}" y2="${f(y)}" stroke="${p.highlight}" stroke-opacity=".16" stroke-width="2.5" stroke-linecap="round"/>`);
+  }
+  // Wooden dock on the left with posts and a lantern.
+  const dockY = H * 0.74;
+  parts.push(`<polygon points="${f(-10)},${f(dockY)} ${f(W * 0.3)},${f(dockY - H * 0.07)} ${f(W * 0.34)},${f(dockY + H * 0.02)} ${f(-10)},${f(dockY + H * 0.1)}" fill="#8a5a32" stroke="#2e1c10" stroke-width="4"/>`);
+  for (let i = 0; i < 4; i += 1) {
+    const x = W * (0.02 + i * 0.075);
+    const y = dockY + H * (0.02 - i * 0.012);
+    parts.push(`<rect x="${f(x)}" y="${f(y)}" width="${f(W * 0.014)}" height="${f(H * 0.1)}" fill="#5f3d22" stroke="#2e1c10" stroke-width="3"/><circle cx="${f(x + W * 0.007)}" cy="${f(y - 6)}" r="${f(H * 0.022)}" fill="${p.glow}" opacity=".4"/>`);
+  }
+  parts.push(lamp(c, W * 0.29, dockY - H * 0.06, H * 0.16, "#3a3a4a", p.glow));
+  // Grass and reeds along the near shore.
+  parts.push(`<path d="M 0 ${f(H)} L 0 ${f(H * 0.9)} Q ${f(W * 0.14)} ${f(H * 0.86)} ${f(W * 0.28)} ${f(H)} Z" fill="${shade(p.shadow, 0.9)}"/>`);
+  parts.push(`<path d="M ${f(W)} ${f(H)} L ${f(W)} ${f(H * 0.9)} Q ${f(W * 0.86)} ${f(H * 0.85)} ${f(W * 0.72)} ${f(H)} Z" fill="${shade(p.shadow, 0.9)}"/>`);
+  for (let i = 0; i < 14; i += 1) {
+    const x = i < 7 ? W * (0.02 + i * 0.045) : W * (0.94 - (i - 7) * 0.045);
+    const h = H * (0.05 + ((i * 3) % 4) * 0.018);
+    parts.push(`<path d="M ${f(x)} ${f(H)} Q ${f(x + (i % 2 === 0 ? 8 : -8))} ${f(H - h * 0.6)} ${f(x + (i % 2 === 0 ? 14 : -14))} ${f(H - h)}" fill="none" stroke="${shade("#2f5f4a", 1.2)}" stroke-width="4" stroke-linecap="round"/>`);
+  }
+  return parts.join("");
+}
+
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
@@ -1311,6 +1518,11 @@ const ENVIRONMENTS: Record<EnvironmentKey, (c: Ctx) => string> = {
   arenaStorm: (c) => paintArenaTheme(c, "arenaStorm"),
   arenaSky: (c) => paintArenaTheme(c, "arenaSky"),
   arenaJungle: (c) => paintArenaTheme(c, "arenaJungle"),
+  arenaCrystal: (c) => paintArenaTheme(c, "arenaCrystal"),
+  arenaMoon: (c) => paintArenaTheme(c, "arenaMoon"),
+  arenaDesert: (c) => paintArenaTheme(c, "arenaDesert"),
+  bambooGrove: paintBambooGrove,
+  starlitLake: paintStarlitLake,
 };
 
 /* ---------- weather, light and finishing layers ---------- */
@@ -1495,6 +1707,11 @@ const ENV_ART: Record<EnvironmentKey, string> = {
   arenaStorm: "storm battle arena with purple stone stands, purple banners and forked lightning in a violet night sky",
   arenaSky: "floating white marble battle arena above the clouds with clouds floating around and a golden floor",
   arenaJungle: "jungle temple battle arena with mossy green stone stands, hanging vines with leaves and a mossy stone floor",
+  arenaCrystal: "crystal cave battle arena with glowing purple and blue gem pillars, sparkling crystals and a bright floor",
+  arenaMoon: "moonlit night battle arena with silver stone stands, torches and a big pale full moon",
+  arenaDesert: "desert battle arena with sandstone stands, tall obelisks, golden sand dunes and warm sunlight",
+  bambooGrove: "quiet green bamboo grove with tall stalks, leaf clusters, a stone path and a small stone lantern",
+  starlitLake: "calm mountain lake at night with a full moon, starry sky, wooden dock, lantern and moon reflection on the water",
 };
 
 /** Bright, simple scenery for the flat kids-cartoon and stick-fighter fight looks. */
@@ -1519,6 +1736,11 @@ const ENV_KIDS_ART: Record<EnvironmentKey, string> = {
   arenaStorm: "bright cartoon storm battle arena with dark purple stone stands, purple banners and forked lightning bolts in a violet night sky",
   arenaSky: "bright cartoon sky battle arena with white marble stands, fluffy clouds floating behind and around it and a golden white fighting floor under a bright blue sky",
   arenaJungle: "bright cartoon jungle temple battle arena with mossy green stone stands, hanging vines with leaves, moss patches and a sandy stone fighting floor",
+  arenaCrystal: "bright cartoon crystal cave battle arena with glowing purple and blue gem pillars, sparkling crystals and a bright stone fighting floor",
+  arenaMoon: "bright cartoon moonlit battle arena with silver stone stands, burning torches and a big pale full moon in a starry sky",
+  arenaDesert: "bright cartoon desert battle arena with sandstone stands, tall obelisks, golden sand dunes and a wide sandy floor under a sunny sky",
+  bambooGrove: "bright cartoon bamboo grove with tall green stalks, big leaves, a stone path and a small glowing stone lantern",
+  starlitLake: "bright cartoon mountain lake at night with a full moon, stars, a wooden dock, a lantern and shining water reflections",
 };
 
 /** Builds a fresh, scene-specific background prompt. No text and no characters. */
@@ -1624,11 +1846,24 @@ const ARENA_PALETTES: Record<string, Palette> = {
   arenaStorm: { ...ARENA_PALETTE, name: "Storm Arena", skyTop: "#241750", skyMid: "#5a3fa0", skyBottom: "#b89cff", glow: "#e8e0ff", accent: "#ffe066", cloud: "#8f7ad6", shadow: "#2a1e55" },
   arenaSky: { ...ARENA_PALETTE, name: "Sky Arena", skyTop: "#3a97e3", skyMid: "#9fd6fa", skyBottom: "#fff3d6", glow: "#fff6cf", accent: "#ffd34d", cloud: "#ffffff", shadow: "#7a6a4a" },
   arenaJungle: { ...ARENA_PALETTE, name: "Jungle Arena", skyTop: "#3f9c5a", skyMid: "#9fd67a", skyBottom: "#eaf7c9", glow: "#fff7cf", accent: "#ffd34d", cloud: "#ffffff", shadow: "#3f5e2a" },
+  arenaCrystal: { ...ARENA_PALETTE, name: "Crystal Arena", skyTop: "#241a5a", skyMid: "#5a46a8", skyBottom: "#c9b4ff", glow: "#e9e0ff", accent: "#7fe0ff", cloud: "#9a86e0", shadow: "#2a1e55" },
+  arenaMoon: { ...ARENA_PALETTE, name: "Moon Arena", skyTop: "#10142e", skyMid: "#2c3766", skyBottom: "#8fa2d8", glow: "#e8eeff", accent: "#ffe9a8", cloud: "#5a6690", shadow: "#161c38" },
+  arenaDesert: { ...ARENA_PALETTE, name: "Desert Arena", skyTop: "#3f97d6", skyMid: "#f0c27a", skyBottom: "#ffe7b8", glow: "#fff6cf", accent: "#ffb347", cloud: "#fff3dc", shadow: "#7a5228" },
 };
 
 /** True for the hand-painted battle arena places, which never use an AI background. */
 export function isArenaPlace(env: string): boolean {
-  return env === "arena" || env === "arenaIce" || env === "arenaFire" || env === "arenaStorm" || env === "arenaSky" || env === "arenaJungle";
+  return (
+    env === "arena" ||
+    env === "arenaIce" ||
+    env === "arenaFire" ||
+    env === "arenaStorm" ||
+    env === "arenaSky" ||
+    env === "arenaJungle" ||
+    env === "arenaCrystal" ||
+    env === "arenaMoon" ||
+    env === "arenaDesert"
+  );
 }
 
 /** Sunny flat-cartoon palette for the bright fight and kids styles, painted as a daytime scene. */
@@ -1665,6 +1900,11 @@ const ENV_PROMPT: Record<string, string> = {
   bridge: "stone bridge over a river in a valley",
   sunnyPark: "sunny green park with trees, a path and a bench under blue sky",
   arena: "stone battle arena with stands, banners, braziers and a sand floor",
+  arenaCrystal: "crystal cave arena with gem pillars and sparkling crystals",
+  arenaMoon: "moonlit arena with torches under a big full moon",
+  arenaDesert: "desert arena with sandstone stands and tall obelisks",
+  bambooGrove: "quiet bamboo grove with tall green stalks and a stone path",
+  starlitLake: "calm mountain lake at night with a full moon and a wooden dock",
 };
 
 async function paintKeyframeUncached(

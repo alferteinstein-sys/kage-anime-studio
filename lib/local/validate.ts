@@ -128,6 +128,11 @@ export const ENVIRONMENTS: EnvironmentKey[] = [
   "arenaStorm",
   "arenaSky",
   "arenaJungle",
+  "arenaCrystal",
+  "arenaMoon",
+  "arenaDesert",
+  "bambooGrove",
+  "starlitLake",
 ];
 
 export const ROLES: Array<CharacterSpec["role"]> = ["hero", "ally", "rival", "friend", "mentor"];
@@ -190,7 +195,7 @@ function parseActors(raw: unknown): SceneActor[] {
 function parseLines(raw: unknown, duration: number): DialogueLine[] {
   if (!Array.isArray(raw)) return [];
   const lines: DialogueLine[] = [];
-  for (const item of raw.slice(0, 8)) {
+  for (const item of raw.slice(0, 16)) {
     if (!item || typeof item !== "object") continue;
     const line = item as Record<string, unknown>;
     const char = typeof line.char === "number" && Number.isInteger(line.char) ? line.char : 0;
@@ -395,7 +400,10 @@ function parseOneCharacter(raw: unknown, index: number): CharacterSpec {
   const element = (ELEMENT_KEYS as unknown[]).includes(c.element) ? (c.element as ElementKey) : undefined;
   const gear = weapon && element ? { weapon, element } : {};
   const monster = c.monster === "dragon" ? { monster: "dragon" as const } : {};
-  const mount = c.mount === "horse" || c.mount === "polarBear" ? { mount: c.mount as "horse" | "polarBear" } : {};
+  const mountKeys = ["horse", "polarBear", "armoredWolf", "armoredStag"] as const;
+  const mount = (mountKeys as readonly unknown[]).includes(c.mount)
+    ? { mount: c.mount as (typeof mountKeys)[number] }
+    : {};
   return {
     name: text(c.name, 24) || base.name,
     role,

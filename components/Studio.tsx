@@ -1479,7 +1479,7 @@ export default function Studio() {
                   onClick={() => fileInputRef.current?.click()}
                 >
                   <span className="reference-thumb">
-                    <img src={reference.url} alt="" />
+                    <img src={reference.url} alt="" loading="lazy" decoding="async" />
                   </span>
                   <span className="reference-text">
                     <strong>{reference.name}</strong>
@@ -1957,7 +1957,7 @@ export default function Studio() {
                           }
                         >
                           {scene.keyframeUrl ? (
-                            <img src={scene.keyframeUrl} alt={`${scene.title} keyframe`} />
+                            <img src={scene.keyframeUrl} alt={`${scene.title} keyframe`} loading="lazy" decoding="async" />
                           ) : (
                             <span className="thumb-placeholder">
                               <span className="placeholder-number" aria-hidden="true">
@@ -2388,6 +2388,8 @@ export default function Studio() {
                 className="lightbox-media"
                 src={focusedScene.keyframeUrl}
                 alt={`${focusedScene.title} keyframe`}
+                loading="lazy"
+                decoding="async"
               />
             )}
             <div className="lightbox-meta">
