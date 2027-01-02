@@ -1,0 +1,25 @@
+name: kage-assemble
+on:
+  workflow_dispatch:
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply patch
+        run: |
+          cat .kage-upN/c-* | xz -d > /tmp/k.patch
+          patch -p1 --no-backup-if-mismatch < /tmp/k.patch
+          test "$(git hash-object lib/local/fight.ts)" = "abbe74f973f20be4a1f9e318d7597ef8c9088243"
+          test "$(git hash-object lib/local/camera.ts)" = "809f1609b0482286850deb25318917decde0360d"
+          test "$(git hash-object lib/local/rig.ts)" = "ef864f9e851b13dfe25a6ad984e90be9aa9b9834"
+          rm -rf .kage-upN .github/workflows/kage-assemble.yml
+          git config user.name "kage-bot"
+          git config user.email "kage-bot@users.noreply.github.com"
+          git add -A
+          git commit -m "Upgrade fight reactions, weapon swing arcs, camera cuts and creature motion"
+          git push origin HEAD:main
