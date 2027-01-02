@@ -236,6 +236,89 @@ export const FIGHT_POSES: Record<string, Pose> = {
     expr: "surprised",
     drift: -0.16,
   }),
+  // Hit snap: the instant of impact. Head whips back, back arches, the weapon arm flies out.
+  hitSnap: makePose({
+    lean: -0.6,
+    head: -0.52,
+    hipShift: 0.06,
+    bob: 0.03,
+    thighA: 0.42,
+    kneeA: 0.6,
+    thighB: -0.36,
+    kneeB: 0.3,
+    armA: [2.25, 0.25],
+    armB: [-1.8, 0.5],
+    expr: "surprised",
+    dust: 0.5,
+    drift: -0.08,
+  }),
+  // Stagger: the fighter drops back a step, knees bent, arms wide to keep balance.
+  stagger: makePose({
+    lean: -0.3,
+    head: -0.2,
+    hipShift: -0.06,
+    bob: 0.06,
+    thighA: 0.64,
+    kneeA: 0.72,
+    thighB: -0.62,
+    kneeB: 0.55,
+    armA: [1.7, 0.55],
+    armB: [-1.25, 0.85],
+    expr: "surprised",
+    dust: 0.9,
+    drift: -0.34,
+  }),
+  // Recoil: the attacker bounces off a block or a parry and pulls the weapon arm back.
+  recoil: makePose({
+    lean: -0.22,
+    head: 0.04,
+    hipShift: -0.04,
+    bob: 0.04,
+    thighA: 0.44,
+    kneeA: 0.56,
+    thighB: -0.44,
+    kneeB: 0.5,
+    armA: [0.45, 1.55],
+    armB: [-0.55, 1.4],
+    expr: "surprised",
+    dust: 0.45,
+    drift: -0.16,
+  }),
+  // Block push: braced behind the shield while the whole body slides back from the blow.
+  blockPush: makePose({
+    lean: -0.16,
+    head: -0.06,
+    hipShift: -0.03,
+    bob: 0.08,
+    thighA: 0.7,
+    kneeA: 0.95,
+    thighB: -0.5,
+    kneeB: 0.75,
+    armA: [0.62, 1.3],
+    armB: [0.34, 2.05],
+    expr: "determined",
+    blockGlow: 1,
+    dust: 0.85,
+    drift: -0.2,
+  }),
+  // Rising uppercut: deep coil, then the lead arm hooks up through the target.
+  uppercut: makePose({
+    lean: 0.18,
+    head: -0.1,
+    hipShift: 0.05,
+    bob: 0.02,
+    lift: 0.07,
+    thighA: 0.5,
+    kneeA: 0.62,
+    thighB: -0.4,
+    kneeB: 0.24,
+    armA: [2.65, 0.08],
+    armB: [0.3, 1.9],
+    expr: "angry",
+    slash: 0.85,
+    aura: 0.2,
+    drift: 0.24,
+  }),
   fall: makePose({
     lean: 0,
     head: -0.2,
@@ -705,7 +788,10 @@ function buildScript(rawDuration: number, seed = 0, finale = true): FightScript 
               : "hit";
 
     const windPos = kind === "kick" ? "kickWind" : kind === "big" ? "bigWindup" : kind === "leap" ? "crouch" : kind === "flipKick" ? "flipCrouch" : "windup";
-    const hitPos = kind === "kick" ? "kick" : kind === "leap" ? "leapStrike" : kind === "lunge" ? "lunge" : "punch";
+    const upPick = kind === "punch" && rng() < 0.45;
+    const hitPos = kind === "kick" ? "kick" : kind === "leap" ? "leapStrike" : kind === "lunge" ? "lunge" : upPick ? "uppercut" : "punch";
+    // A blocked or parried blow makes the attacker bounce back, so the turn gives to the other fighter.
+    const reactHold = reaction === "block" ? 0.42 : reaction === "clash" ? 0.36 : recover;
     addKey(side, cursor + wind, FIGHT_POSES[windPos], "inout");
     if (kind === "flipKick") {
       // Crouch, then launch backwards into a full backflip with the kicking leg out, and land in a crouch.
@@ -723,7 +809,10 @@ function buildScript(rawDuration: number, seed = 0, finale = true): FightScript 
     if (kind === "leap") {
       addKey(side, cursor + wind + strikeT + 0.1, FIGHT_POSES.land, "out");
     }
-    const backAt = addKey(side, cursor + wind + strikeT + recover, FIGHT_POSES.guard, "inout");
+    if (reaction === "block" || reaction === "clash") {
+      addKey(side, impact + 0.05, FIGHT_POSES.recoil, "out");
+    }
+    const backAt = addKey(side, cursor + wind + strikeT + reactHold, FIGHT_POSES.guard, "inout");
     freeAt[side] = backAt;
 
     const strike: Strike = { start: cursor + wind, end: cursor + wind + strikeT, impact, reaction, leg: kind === "kick" || kind === "flipKick" };
@@ -732,9 +821,11 @@ function buildScript(rawDuration: number, seed = 0, finale = true): FightScript 
     moveCount += 1;
 
     if (reaction === "block") {
+      // Shield brace, then both fighters slide back a little from the push of the blow.
       addKey(other, impact - 0.09, FIGHT_POSES.shieldBrace, "out");
-      addKey(other, impact + 0.18, FIGHT_POSES.shieldBrace, "linear");
-      const doneAt = addKey(other, impact + 0.38, FIGHT_POSES.guard, "inout");
+      addKey(other, impact + 0.03, FIGHT_POSES.blockPush, "out");
+      addKey(other, impact + 0.24, FIGHT_POSES.blockPush, "linear");
+      const doneAt = addKey(other, impact + 0.46, FIGHT_POSES.guard, "inout");
       freeAt[other] = Math.max(freeAt[other], doneAt);
     } else if (reaction === "clash") {
       // Weapon clash: both blades meet at the centre, push hard, then spring apart.
@@ -764,16 +855,18 @@ function buildScript(rawDuration: number, seed = 0, finale = true): FightScript 
         freeAt[other] = Math.max(freeAt[other], doneAt);
       }
     } else if (reaction === "knockdown") {
-      addKey(other, impact + 0.04, FIGHT_POSES.hit, "out");
+      addKey(other, impact + 0.02, FIGHT_POSES.hitSnap, "out");
       addKey(other, impact + 0.2, FIGHT_POSES.fall, "in");
       addKey(other, impact + 0.7, FIGHT_POSES.fall, "linear");
       winner = side;
       break;
     } else {
       landed[side] += 1;
-      addKey(other, impact + 0.04, FIGHT_POSES.hit, "out");
-      addKey(other, impact + 0.2, FIGHT_POSES.hit, "linear");
-      const doneAt = addKey(other, impact + 0.36, FIGHT_POSES.guard, "inout");
+      // Full hit reaction: sharp snap at the contact, then a stagger step back and a recovery.
+      addKey(other, impact + 0.02, FIGHT_POSES.hitSnap, "out");
+      addKey(other, impact + 0.13, FIGHT_POSES.stagger, "out");
+      addKey(other, impact + 0.32, FIGHT_POSES.stagger, "linear");
+      const doneAt = addKey(other, impact + 0.52, FIGHT_POSES.guard, "inout");
       freeAt[other] = Math.max(freeAt[other], doneAt);
     }
     if (closing) break;
@@ -863,6 +956,11 @@ export function fightPose(
     if (strike.reaction === "knockdown" && age >= -0.02 && age <= 0.6) {
       pose.shock = clamp(1 - Math.max(0, age) / 0.6, 0, 1);
     }
+    // Weapon swings sweep through a visible arc on every non-kick strike.
+    if (!strike.leg && t >= strike.impact - 0.17 && t <= strike.impact + 0.07) {
+      const sweep = clamp((t - (strike.impact - 0.17)) / 0.24, 0, 1);
+      pose.slash = Math.max(pose.slash, Math.sin(sweep * Math.PI));
+    }
   }
   // A clash also sparks on the fighter who took it, in its own element.
   for (const strike of isHero ? script.defenderStrikes : script.strikes) {
@@ -942,9 +1040,10 @@ function buildSingle(action: string, rawDuration: number, phase: number): Single
       keys.push({ t: start + 0.5, pose: FIGHT_POSES.dodge, ease: "linear" });
       keys.push({ t: start + 0.95, pose: FIGHT_POSES.guard, ease: "inout" });
     } else if (action === "hit") {
-      keys.push({ t: start + 0.08, pose: FIGHT_POSES.hit, ease: "out" });
-      keys.push({ t: start + 0.34, pose: FIGHT_POSES.hit, ease: "linear" });
-      keys.push({ t: start + 0.8, pose: FIGHT_POSES.guard, ease: "inout" });
+      keys.push({ t: start + 0.06, pose: FIGHT_POSES.hitSnap, ease: "out" });
+      keys.push({ t: start + 0.18, pose: FIGHT_POSES.stagger, ease: "out" });
+      keys.push({ t: start + 0.42, pose: FIGHT_POSES.stagger, ease: "linear" });
+      keys.push({ t: start + 0.9, pose: FIGHT_POSES.guard, ease: "inout" });
     } else {
       break;
     }

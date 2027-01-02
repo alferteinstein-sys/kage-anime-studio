@@ -795,8 +795,11 @@ function drawDragonActor(o: ActorFrame, spec: CharacterSpec, poseIn: Pose, _pale
   const bellyCol = spec.bottom;
   const accent = spec.accent;
   const t = o.t;
-  const flap = Math.sin(t * 11.5 + o.phase) * 1.4;
-  const spread = 1.02 - 0.06 * (0.5 + 0.5 * Math.sin(t * 11.5 + o.phase + 1.2));
+  // Wingbeats get faster and wider on an attack, so the dragon visibly drives each blow with its wings.
+  const dragonAttack = clamp(pose.fast, 0, 1);
+  const flapSpeed = 11.5 + 5 * dragonAttack;
+  const flap = Math.sin(t * flapSpeed + o.phase) * (1.4 + 0.4 * dragonAttack);
+  const spread = 1.02 - 0.06 * (0.5 + 0.5 * Math.sin(t * flapSpeed + o.phase + 1.2));
   const sway = Math.sin(t * 2.2 + o.phase);
   const breathe = Math.sin(t * 2.6 + o.phase) * 0.008;
   const attack = clamp(pose.fast, 0, 1);
@@ -1989,8 +1992,10 @@ function drawMountActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette
   for (let i = 0; i < 6; i += 1) {
     const fx = sx - 0.13 + i * 0.048;
     const fy = sy + 0.19 + Math.sin((i / 5) * Math.PI) * 0.055;
-    front.push(`<line x1="${n(fx)}" y1="${n(fy)}" x2="${n(fx - 0.008)}" y2="${n(fy + 0.045)}" stroke="${spec.accent}" stroke-width=".011" stroke-linecap="round"/>`);
-    front.push(`<circle cx="${n(fx - 0.008)}" cy="${n(fy + 0.048)}" r="0.011" fill="${spec.accent}" stroke="${ink}" stroke-width=".008"/>`);
+    // Tassels trail behind the gallop, so the saddle cloth moves with the bear.
+    const trail = sway * 0.016 * (i % 2 === 0 ? 1 : 0.6) + stride * 0.012;
+    front.push(`<line x1="${n(fx)}" y1="${n(fy)}" x2="${n(fx - 0.008 - trail)}" y2="${n(fy + 0.045)}" stroke="${spec.accent}" stroke-width=".011" stroke-linecap="round"/>`);
+    front.push(`<circle cx="${n(fx - 0.008 - trail)}" cy="${n(fy + 0.048)}" r="0.011" fill="${spec.accent}" stroke="${ink}" stroke-width=".008"/>`);
   }
   front.push(`<path d="M ${sx - 0.13} ${sy - 0.01} Q ${sx} ${sy + 0.03} ${sx + 0.13} ${sy - 0.01} L ${sx + 0.12} ${sy + 0.05} L ${sx - 0.12} ${sy + 0.05} Z" fill="#4b3220" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`);
   front.push(`<path d="M ${sx - 0.12} ${sy - 0.005} Q ${sx} ${sy + 0.035} ${sx + 0.12} ${sy - 0.005} L ${sx + 0.12} ${sy + 0.012} Q ${sx} ${sy + 0.052} ${sx - 0.12} ${sy + 0.012} Z" fill="${shade(spec.accent, 1.2)}" opacity=".8"/>`);
@@ -3021,6 +3026,10 @@ function drawActor(o: ActorFrame): string {
     const origin: Pt = defenderHit ? chest : style === "fight" && weaponTip ? weaponTip : onFoot ? legA.toe : armA.h;
     const pulse = 0.78 + 0.42 * pose.spark;
     const mine = style === "fight" && elemPal ? elemPal : null;
+    // A quick contact shock ring and a white flash sell the force of every landed hit or clash.
+    const ringR = 0.1 + (1 - pose.spark) * 0.26;
+    fx.push(`<circle cx="${n(origin[0])}" cy="${n(origin[1])}" r="${n(ringR)}" fill="none" stroke="${palette.highlight}" stroke-width=".022" opacity="${n(0.55 * pose.spark)}"/>`);
+    fx.push(`<circle cx="${n(origin[0])}" cy="${n(origin[1])}" r="${n(ringR * 0.68)}" fill="none" stroke="${mine ? mine.bright : palette.accent}" stroke-width=".014" opacity="${n(0.75 * pose.spark)}"/>`);
     if (mine) {
       const other = clashPal && clashPal !== mine ? clashPal : null;
       const pts = (q: Pt[]): string => q.map((v) => `${n(v[0])},${n(v[1])}`).join(" ");
@@ -3124,7 +3133,7 @@ function drawActor(o: ActorFrame): string {
       );
     }
   }
-  if (pose.slash > 0.01) {
+  if (pose.slash > 0.01 && spec.weapon) {
     const pivot: Pt = [shoulder[0], shoulder[1] - 0.02];
     const R = 0.44;
     const a0 = -2.25;
