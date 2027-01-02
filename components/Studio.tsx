@@ -410,6 +410,18 @@ export default function Studio() {
   }, [refreshStatus, refreshHistory]);
 
   useEffect(() => {
+    // Coming back to the app: show whatever the server did while the page was asleep.
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      void refreshStatus();
+      void refreshHistory();
+      void resumeJob();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [refreshStatus, refreshHistory]);
+
+  useEffect(() => {
     if (focusedSceneId === null && historyOpen === null) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -771,71 +783,33 @@ export default function Studio() {
     setCurrentTime(0);
     setPhase("generating");
 
-    let activePlan = plan;
     const promptChanged =
       planPromptRef.current !== prompt.trim() ||
       planDurationRef.current !== duration ||
       planStyleRef.current !== styleChoice;
-    // Regenerate, or an edited prompt/duration, always asks the director brain for a brand new story first.
-    if (regenerate || promptChanged) {
-      if (regenerate) variationRef.current += 1;
-      try {
-        const planResponse = await fetch("/api/plan", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            prompt: prompt.trim(),
-            duration,
-            variation: variationRef.current + Date.now(),
-            ...(styleChoice === "auto" ? {} : { style: styleChoice }),
-          }),
-          cache: "no-store",
-          signal: runAbortRef.current?.signal,
-        });
-        if (!planResponse.ok) throw new Error(await readError(planResponse));
-        const planData = (await planResponse.json().catch(() => null)) as PlanResponse | null;
-        if (!planData || !planData.plan || !Array.isArray(planData.plan.scenes) || planData.plan.scenes.length === 0) {
-          throw new Error("The director brain sent an empty plan. Press the button to try again.");
-        }
-        activePlan = planData.plan;
-        planPromptRef.current = prompt.trim();
-        planDurationRef.current = duration;
-        planStyleRef.current = styleChoice;
-        const freshScenes: SceneState[] = planData.plan.scenes.map((scene) => ({ ...scene, status: "idle" }));
-        scenesRef.current = freshScenes;
-        setScenes(freshScenes);
-        setPlan(planData.plan);
-        setFinalVideo(null);
-      } catch (caught) {
-        if (runIdRef.current !== runId || runAbortRef.current?.signal.aborted) return;
-        setActionError(errorMessage(caught));
-        setPhase("planned");
-        return;
-      }
-      if (runIdRef.current !== runId) return;
+    // Regenerate, or an edited prompt/duration, asks the server for a brand new story.
+    const needNewPlan = regenerate || promptChanged;
+    if (regenerate) variationRef.current += 1;
+
+    // Send the whole request right now, with no waiting in between. If the phone
+    // freezes this page a moment later, the server already has the film and renders it.
+    const form = new FormData();
+    form.append("aspect", aspect);
+    form.append("quality", quality);
+    if (reference.file) form.append("reference", reference.file, reference.file.name);
+    else form.append("sampleReference", "1");
+    if (talk) form.append("talk", "1");
+    if (needNewPlan) {
+      form.append("prompt", prompt.trim());
+      form.append("duration", String(duration));
+      form.append("variation", String(variationRef.current + Date.now()));
+      if (styleChoice !== "auto") form.append("style", styleChoice);
+    } else {
+      form.append("plan", JSON.stringify(plan));
     }
 
-    let refFile: File;
-    try {
-      refFile = await getReferenceFile();
-    } catch (caught) {
-      if (runIdRef.current === runId) {
-        setActionError(errorMessage(caught));
-        setPhase("planned");
-      }
-      return;
-    }
-    if (runIdRef.current !== runId) return;
-
-    // Silent mode: drop every spoken line so no voices are made and mouths stay shut.
-    const jobPlan = talk
-      ? activePlan
-      : {
-          ...activePlan,
-          scenes: activePlan.scenes.map((scene) => ({ ...scene, dialogue: "", lines: [] })),
-        };
     // Show the storyboard right away; the first poll replaces it with the server's real state.
-    const queuedView: SceneState[] = jobPlan.scenes.map((scene) => ({
+    const queuedView: SceneState[] = plan.scenes.map((scene) => ({
       ...scene,
       status: "idle",
       progress: 0,
@@ -847,12 +821,6 @@ export default function Studio() {
     scenesRef.current = queuedView;
     setScenes(queuedView);
 
-    const form = new FormData();
-    form.append("plan", JSON.stringify(jobPlan));
-    form.append("aspect", aspect);
-    form.append("quality", quality);
-    form.append("reference", refFile, refFile.name);
-
     try {
       const response = await fetch("/api/jobs", {
         method: "POST",
@@ -863,6 +831,9 @@ export default function Studio() {
       const data = (await response.json()) as { job?: JobView };
       if (!data.job) throw new Error("The local studio did not answer with a job. Press the button to try again.");
       if (runIdRef.current !== runId) return;
+      planPromptRef.current = prompt.trim();
+      planDurationRef.current = duration;
+      planStyleRef.current = styleChoice;
       jobIdRef.current = data.job.id;
       applyJob(data.job);
       void pollJob(data.job.id, runId);
