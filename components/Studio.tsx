@@ -155,7 +155,9 @@ const MAX_REFERENCE_BYTES = 10 * 1024 * 1024;
 /** How often the page asks the server for the job state. */
 const JOB_POLL_MS = 600;
 /** Give up polling after this many failed requests in a row (the server keeps rendering). */
-const JOB_POLL_MAX_FAILURES = 6;
+const JOB_POLL_MAX_FAILURES = 40;
+/** After a failed poll, wait this long before trying again, so a restart or wake-up does not stop the follow-up. */
+const JOB_POLL_RETRY_MS = 4000;
 /** How long the page waits for the director brain before it shows a real error with Retry. */
 const PLAN_TIMEOUT_MS = 25_000;
 
@@ -449,6 +451,22 @@ export default function Studio() {
             }, 0) / scenes.length,
           );
   const progressPct = Math.round(progress * 100);
+  // Rough render time for this film on the free server, shown before and during the render.
+  const fightFilm = styleChoice === "fight" || plan?.style === "fight";
+  const estimateMinutes = useMemo(() => {
+    const speed = quality === "cinematic" ? 2.2 : 1;
+    let seconds = 0;
+    for (const d of durations) {
+      seconds += (22 + d * 9) * speed;
+      if (talk) {
+        const linesInShot = fightFilm ? (d >= 8 ? 1 : 0) : d >= 12 ? 4 : d >= 8 ? 3 : 1;
+        seconds += linesInShot * 82;
+      }
+    }
+    seconds += 45 + duration * 0.6;
+    return Math.max(1, Math.round(seconds / 60));
+  }, [durations, quality, talk, fightFilm, duration]);
+  const timeLeftMin = phase === "stitching" ? 1 : Math.max(1, Math.ceil(estimateMinutes * (1 - progress)));
   const activeScenes = scenes.filter(
     (scene) => scene.status === "filming" || scene.status === "keyframe",
   );
@@ -707,6 +725,11 @@ export default function Studio() {
           setPhase("planned");
           return;
         }
+        try {
+          await sleep(JOB_POLL_RETRY_MS, signal);
+        } catch {
+          return;
+        }
         continue;
       }
       if (runIdRef.current !== runId || jobIdRef.current !== jobId) return;
@@ -715,6 +738,11 @@ export default function Studio() {
         if (failures >= JOB_POLL_MAX_FAILURES) {
           setActionError(await readError(response));
           setPhase("planned");
+          return;
+        }
+        try {
+          await sleep(JOB_POLL_RETRY_MS, signal);
+        } catch {
           return;
         }
         continue;
@@ -1245,7 +1273,9 @@ export default function Studio() {
                       ? `${activeScenes.length} shots in parallel`
                       : "Runs on this machine, even if you close the tab"}
                   </span>
-                  <span>{progressPct}%</span>
+                  <span>
+                    {progressPct}% · about {timeLeftMin} min left
+                  </span>
                 </div>
                 <div className="bar">
                   <span style={{ width: `${Math.max(3, progressPct)}%` }} />
@@ -1712,7 +1742,8 @@ export default function Studio() {
 
             <p className="cta-note">
               Everything runs on this machine. No API keys, no accounts and no uploads to a
-              cloud. A 120-second film can take a few minutes to render.
+              cloud. Estimated render time: about {estimateMinutes} min for this {duration}-second film
+              {talk ? "" : " (silent is faster)"}.
             </p>
           </aside>
 

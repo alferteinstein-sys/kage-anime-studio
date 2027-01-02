@@ -276,6 +276,7 @@ export function parseScene(raw: unknown): FilmScene {
     // Old plans used slide, wipe, zoom and circle; films now use a hard cut (or a fade for a time change).
     transition: scene.transition === "fade" ? "fade" : "cut",
     seed,
+    finale: scene.finale === undefined ? true : Boolean(scene.finale),
   };
 }
 

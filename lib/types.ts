@@ -197,6 +197,8 @@ export interface PlannedScene {
   actors: SceneActor[];
   transition: TransitionKey;
   seed: number;
+  /** Fight films: true on the last shot, where the big closing blow and victory happen. */
+  finale?: boolean;
 }
 
 export interface FilmScene extends PlannedScene {

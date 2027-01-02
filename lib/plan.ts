@@ -642,8 +642,14 @@ const FIGHT_BEATS: Array<{ title: string; role: string; sound: string }> = [
   { title: "First Clash", role: "The two stick fighters rush in and trade their first big blows.", sound: "Fast drums, weapon whoosh, sharp cartoon impact" },
   { title: "Blade Against Blade", role: "The fighters clash weapon on weapon and sparks of both elements fly.", sound: "Metal clang, element burst, driving drums" },
   { title: "No Give", role: "Blow after blow lands as each fighter dodges, blocks and strikes back.", sound: "Snapping punches, quick footsteps, rising strings" },
-  { title: "Power Surge", role: "Both fighters charge their element and swing with everything they have.", sound: "Elemental roar, big impact, cymbal crash" },
-  { title: "Final Strike", role: "One last exchange of weapon swings decides the friendly duel.", sound: "Huge cartoon impact, bright chord, held drum" },
+  { title: "Leap of Fury", role: "The fighters leap high through the air and slam down with thunderous strikes.", sound: "Whoosh, rising drum roll, heavy landing boom" },
+  { title: "Backflip Blitz", role: "Lightning-fast backflips, spins and counters as both fighters attack at once.", sound: "Whirling wind, quick slashes, rapid drums" },
+  { title: "Element Surge", role: "Both fighters charge their element and swing with everything they have.", sound: "Elemental roar, big impact, cymbal crash" },
+  { title: "Storm of Steel", role: "A relentless rush of weapon combos, blocks and kicks sends sparks across the arena.", sound: "Fast clangs, snare rolls, roaring crowd" },
+  { title: "Wall Breaker", role: "A huge blow sends a shockwave across the arena floor and the crowd jumps up.", sound: "Deep boom, cracking stone, huge cheer" },
+  { title: "Double Strike", role: "Quick double hits and counters trade back and forth, faster and faster.", sound: "Double impact, quick footsteps, stabbing brass" },
+  { title: "Sky Drop", role: "Both fighters jump and collide in mid-air above the arena.", sound: "Air rush, bright clash, crashing cymbal" },
+  { title: "Final Strike", role: "One last exchange of weapon swings decides the duel in a huge finishing blow.", sound: "Huge cartoon impact, bright chord, held drum" },
 ];
 
 /** Short cartoon duel lines for fight scenes: one for the hero, one for the rival. No gore. */
@@ -1413,6 +1419,7 @@ function buildLines(
   usedLines: Set<string>,
   rng: () => number,
   fight = false,
+  fightLong = false,
 ): DialogueLine[] {
   const inShot = actors.map((a) => a.char);
   const usedSpeakers: number[] = [];
@@ -1423,7 +1430,8 @@ function buildLines(
     const rivalIdx = cast.findIndex((c) => c.role === "rival");
     const hIdx = heroIdx >= 0 ? heroIdx : inShot[0] ?? 0;
     const rIdx = rivalIdx >= 0 ? rivalIdx : inShot.find((c) => c !== hIdx) ?? hIdx;
-    const count = duration >= 8 ? 2 : 1;
+    // Long fight films keep the action moving: one short duel line per shot instead of two.
+    const count = fightLong ? 1 : duration >= 8 ? 2 : 1;
     const speakers = count === 2 ? [hIdx, rIdx] : [sceneIndex % 2 === 0 ? hIdx : rIdx];
     const slot = (duration - 0.9) / count;
     for (let i = 0; i < count; i += 1) {
@@ -1575,10 +1583,11 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
   const cast = buildCast(idea, facts, style, totalSeconds, genre, rng, explicitNames);
   const beats = beatSequence(durations.length, genre, rng);
   // Fight plans use fight beats in every shot: the first shot always opens with the clash.
-  const fightBeatBag = fightPlan ? shuffle(rng, FIGHT_BEATS.slice(1)) : [];
+  const fightBeatBag = fightPlan ? shuffle(rng, FIGHT_BEATS.slice(1, -1)) : [];
   const fightBeatAt = (index: number): { title: string; role: string; sound: string } | null => {
     if (!fightPlan) return null;
     if (index === 0) return FIGHT_BEATS[0];
+    if (index === durations.length - 1) return FIGHT_BEATS[FIGHT_BEATS.length - 1];
     return fightBeatBag[(index - 1) % fightBeatBag.length] ?? FIGHT_BEATS[1];
   };
 
@@ -1635,7 +1644,7 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
     const transition: TransitionKey = index === 0 || paletteKey === primaryPalette ? "cut" : "fade";
     const { actors, heroAction } = composeActors(beat, cast, genre, index, durations.length, entrance, previousHeroAction, rng, style);
     previousHeroAction = heroAction;
-    const lines = buildLines(beat, cast, actors, facts, duration, index, usedLines, rng, fightPlan);
+    const lines = buildLines(beat, cast, actors, facts, duration, index, usedLines, rng, fightPlan, fightPlan && totalSeconds >= 40);
     const dialogue = lines.map((line) => `${cast[line.char]?.name ?? "Lead"}: ${line.text}`).join(" ");
 
     let title = fillTitle(pick(rng, fightBeat ? [fightBeat.title] : beat.title), facts, cast);
@@ -1685,6 +1694,7 @@ function buildPlan(idea: string, durations: SceneDuration[], variation: number, 
       actors,
       transition,
       seed,
+      finale: fightPlan ? index === durations.length - 1 : false,
     };
   });
 

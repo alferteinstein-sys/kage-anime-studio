@@ -80,8 +80,11 @@ const JOB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const UNFINISHED: JobStatus[] = ["queued", "running", "stitching", "error", "cancelled"];
 /** How long a single shot may run before the queue stops it, so one stuck shot never blocks the rest. */
 function shotTimeoutMs(scene: FilmScene, quality: Quality): number {
-  const factor = quality === "cinematic" ? 16 : 9;
-  return Math.max(150_000, Math.round((scene.duration + 1.5) * factor * 1000 + 90_000));
+  // A full 12 second shot with the whole cast, effects and sound can take about 6 minutes on the
+  // free server, so a long film never fails a shot for being slow.
+  const perSecond = quality === "cinematic" ? 34 : 20;
+  const base = quality === "cinematic" ? 200_000 : 130_000;
+  return Math.max(180_000, Math.round((scene.duration + 2) * perSecond * 1000 + base));
 }
 
 /** How often and how long a shot waits for free memory before it gives up. */

@@ -142,9 +142,11 @@ function computePose(
   talking = false,
   role = "hero",
   facing: 1 | -1 = 1,
+  fightSeed = 0,
+  fightFinale = true,
 ): Pose {
   if (action === "fight") {
-    return fightPose(role === "rival" ? "defender" : "attacker", t, duration, phase, facing);
+    return fightPose(role === "rival" ? "defender" : "attacker", t, duration, phase, facing, fightSeed, fightFinale);
   }
   if (
     action === "punch" ||
@@ -1659,7 +1661,17 @@ function drawActor(o: ActorFrame): string {
   const clipDuration = o.scene.duration > 0 ? o.scene.duration : o.duration;
   const actionEff: AnimAction =
     o.flowDir !== 0 ? "walk" : actor.action === "door" ? (o.atDoor ? "door" : "idle") : actor.action;
-  const pose = computePose(actionEff, o.t, clipDuration, o.phase, speaking, spec.role, facing === 1 ? 1 : -1);
+  const pose = computePose(
+    actionEff,
+    o.t,
+    clipDuration,
+    o.phase,
+    speaking,
+    spec.role,
+    facing === 1 ? 1 : -1,
+    o.scene.seed ?? 0,
+    o.scene.finale !== false,
+  );
   // Dragons and other monsters replace the rival stick fighter with a real beast.
   if (spec.monster === "dragon") {
     return drawDragonActor(o, spec, pose, palette, facing === 1 ? 1 : -1);

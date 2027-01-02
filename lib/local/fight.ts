@@ -546,11 +546,17 @@ const MOVE_EASE: Record<string, Ease> = {
   victory: "out",
 };
 
-const scriptCache = new Map<number, FightScript>();
+const scriptCache = new Map<string, FightScript>();
 
-function buildScript(rawDuration: number): FightScript {
+/**
+ * Builds the choreography for one fight clip. seed picks a different exchange of blows for each
+ * shot of a film, and finale adds the closing knockdown and victory; other shots cut off mid-duel
+ * so a long film is not the same 12 second fight repeated.
+ */
+function buildScript(rawDuration: number, seed = 0, finale = true): FightScript {
   const duration = Math.round(rawDuration);
-  const cached = scriptCache.get(duration);
+  const cacheKey = `${duration}|${Math.abs(Math.floor(seed)) % 100003}|${finale ? 1 : 0}`;
+  const cached = scriptCache.get(cacheKey);
   if (cached) return cached;
 
   // Both fighters attack, fast and mixing it up. The next strike is picked at
@@ -558,7 +564,7 @@ function buildScript(rawDuration: number): FightScript {
   // row: one fighter can land a quick double, the other answers right after,
   // and blocks and hits come in any order. The last blow is a big knockdown,
   // thrown by the fighter who landed more hits, then the winner cheers.
-  const rng = makeRng(7301 + duration * 97);
+  const rng = makeRng(7301 + duration * 97 + (Math.abs(Math.floor(seed)) % 100003) * 7919 + (finale ? 0 : 131));
   const victoryAt = Math.max(1.0, Math.min(duration - 0.35, duration - 1.0));
   // Each fighter has a favourite fighting stance and switches it up now and then.
   const STANCES: Pose[] = [FIGHT_POSES.guard, FIGHT_POSES.stanceLow, FIGHT_POSES.stanceHigh, FIGHT_POSES.stanceWide];
@@ -638,9 +644,10 @@ function buildScript(rawDuration: number): FightScript {
       (kind === "kick" ? 0.25 : kind === "leap" ? 0.23 : kind === "lunge" ? 0.16 : kind === "flipKick" ? 0.26 : 0.19) +
       (rng() - 0.5) * 0.06;
     let strikeT = kind === "kick" ? 0.15 : kind === "leap" ? 0.3 : kind === "lunge" ? 0.14 : kind === "flipKick" ? 0.4 : 0.11;
-    // The closing blow: a big windup and a knockdown.
-    const final = cursor + wind + strikeT + 0.9 >= victoryAt;
-    if (final) {
+    // The closing blow: a big windup. Only the last shot of the film adds the knockdown and victory.
+    const closing = cursor + wind + strikeT + 0.9 >= victoryAt;
+    const final = closing && finale;
+    if (closing) {
       kind = "big";
       wind = 0.4;
       strikeT = 0.2;
@@ -649,7 +656,7 @@ function buildScript(rawDuration: number): FightScript {
     // A backflip kick lands its blow halfway through the spin, in mid air.
     const impact = kind === "flipKick" ? cursor + wind + strikeT * 0.52 : cursor + wind + strikeT * 0.85;
     const avoid = rng();
-    const reaction: Reaction = final ? "knockdown" : avoid < 0.3 ? "block" : avoid < 0.5 ? "dodge" : "hit";
+    const reaction: Reaction = final ? "knockdown" : closing ? "hit" : avoid < 0.3 ? "block" : avoid < 0.5 ? "dodge" : "hit";
 
     const windPos = kind === "kick" ? "kickWind" : kind === "big" ? "bigWindup" : kind === "leap" ? "crouch" : kind === "flipKick" ? "flipCrouch" : "windup";
     const hitPos = kind === "kick" ? "kick" : kind === "leap" ? "leapStrike" : kind === "lunge" ? "lunge" : "punch";
@@ -716,27 +723,37 @@ function buildScript(rawDuration: number): FightScript {
       const doneAt = addKey(other, impact + 0.36, FIGHT_POSES.guard, "inout");
       freeAt[other] = Math.max(freeAt[other], doneAt);
     }
+    if (closing) break;
     // Next strike follows quickly, so the fight keeps moving.
     cursor += 0.5 + rng() * 0.2;
   }
 
-  // If the loop ran out before a knockdown was placed, the fight still ends
-  // with the score leader cheering.
-  if (lastT[0] < victoryAt && lastT[1] < victoryAt) {
-    winner = landed[0] === landed[1] ? (rng() < 0.5 ? 0 : 1) : landed[0] > landed[1] ? 0 : 1;
+  if (finale) {
+    // If the loop ran out before a knockdown was placed, the fight still ends
+    // with the score leader cheering.
+    if (lastT[0] < victoryAt && lastT[1] < victoryAt) {
+      winner = landed[0] === landed[1] ? (rng() < 0.5 ? 0 : 1) : landed[0] > landed[1] ? 0 : 1;
+    }
+
+    // The winner raises both fists once the loser is down; the loser stays down.
+    const winnerKeys = winner === 0 ? attacker : defender;
+    const winAt = Math.min(duration - 0.05, lastT[winner] + 0.4);
+    addKey(winner, winAt, FIGHT_POSES.victory, "out");
+    if (winAt < duration) winnerKeys.push({ t: duration, pose: FIGHT_POSES.victory, ease: "linear" });
+    const loser = (1 - winner) as 0 | 1;
+    const loserKeys = loser === 0 ? attacker : defender;
+    loserKeys.push({ t: duration, pose: loserKeys[loserKeys.length - 1].pose, ease: "linear" });
+  } else {
+    // No knockdown here: both fighters hold their last pose until the camera cuts to the next shot.
+    for (const keys of [attacker, defender]) {
+      if (keys[keys.length - 1].t < duration) {
+        keys.push({ t: duration, pose: keys[keys.length - 1].pose, ease: "linear" });
+      }
+    }
   }
 
-  // The winner raises both fists once the loser is down; the loser stays down.
-  const winnerKeys = winner === 0 ? attacker : defender;
-  const winAt = Math.min(duration - 0.05, lastT[winner] + 0.4);
-  addKey(winner, winAt, FIGHT_POSES.victory, "out");
-  if (winAt < duration) winnerKeys.push({ t: duration, pose: FIGHT_POSES.victory, ease: "linear" });
-  const loser = (1 - winner) as 0 | 1;
-  const loserKeys = loser === 0 ? attacker : defender;
-  loserKeys.push({ t: duration, pose: loserKeys[loserKeys.length - 1].pose, ease: "linear" });
-
   const script: FightScript = { duration, attacker, defender, strikes, defenderStrikes };
-  scriptCache.set(duration, script);
+  scriptCache.set(cacheKey, script);
   return script;
 }
 
@@ -767,8 +784,10 @@ export function fightPose(
   duration: number,
   phase: number,
   facing: 1 | -1,
+  seed = 0,
+  finale = true,
 ): Pose {
-  const script = buildScript(duration);
+  const script = buildScript(duration, seed, finale);
   const isHero = role === "attacker";
   const keys = isHero ? script.attacker : script.defender;
   const ownStrikes = isHero ? script.strikes : script.defenderStrikes;
@@ -802,8 +821,8 @@ export function fightPose(
 }
 
 /** Impact times (seconds) of one fight clip, used for the screen shake and flash. */
-export function fightImpactTimes(duration: number): Array<{ t: number; reaction: Reaction }> {
-  const script = buildScript(duration);
+export function fightImpactTimes(duration: number, seed = 0, finale = true): Array<{ t: number; reaction: Reaction }> {
+  const script = buildScript(duration, seed, finale);
   return [...script.strikes, ...script.defenderStrikes]
     .map((s) => ({ t: s.impact, reaction: s.reaction }))
     .sort((a, b) => a.t - b.t);
