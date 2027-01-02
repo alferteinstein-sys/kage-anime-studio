@@ -3106,6 +3106,52 @@ function drawActor(o: ActorFrame): string {
       );
     }
   }
+  // Cartoon red impact splash: sharp streaks and droplets flung out from the blow, fading fast.
+  // No puddles: every drop flies out and vanishes within about 0.3 seconds.
+  if (pose.splash > 0.01 && pose.splashSize > 0.01) {
+    const onFoot = pose.sparkLeg > 0.5;
+    const chest: Pt = [shoulder[0] + up[0] * 0.1, shoulder[1] + up[1] * 0.1];
+    const defenderHit = style === "fight" && actor.action === "fight" && spec.role === "rival";
+    const origin: Pt = defenderHit ? chest : style === "fight" && weaponTip ? weaponTip : onFoot ? legA.toe : armA.h;
+    const fade = pose.splash;
+    const grow = 1 - fade;
+    const scale = 0.55 + 0.65 * pose.splashSize;
+    const redDeep = "#6d0b18";
+    const redMain = "#d92136";
+    const redLight = "#ff6b6b";
+    // Red streaks thrown outward; they move out and shorten as the splash fades.
+    const dirs = [-2.74, -2.12, -1.56, -0.98, -0.4, 0.2, 2.94];
+    for (let i = 0; i < dirs.length; i += 1) {
+      const a = dirs[i] + (i % 2 === 0 ? -0.06 : 0.07);
+      const cs = Math.cos(a);
+      const sn = Math.sin(a);
+      const r0 = (0.045 + 0.16 * grow) * scale;
+      const alive = 1 - 0.55 * grow;
+      const len = (0.15 + 0.11 * pose.splashSize) * (i % 2 === 0 ? 1 : 0.72) * alive * scale;
+      const w = (0.016 + 0.016 * pose.splashSize) * alive * scale;
+      const bx = origin[0] + cs * r0;
+      const by = origin[1] + sn * r0;
+      const tip: Pt = [bx + cs * len, by + sn * len];
+      const p1: Pt = [bx - sn * w, by + cs * w];
+      const p2: Pt = [bx + sn * w, by - cs * w];
+      fx.push(
+        `<polygon points="${n(p1[0])},${n(p1[1])} ${n(tip[0])},${n(tip[1])} ${n(p2[0])},${n(p2[1])}" fill="${i % 3 === 0 ? redLight : redMain}" stroke="${redDeep}" stroke-width="${n(0.014 * scale)}" stroke-linejoin="round" opacity="${n(fade)}"/>`,
+      );
+    }
+    // Small round red droplets trailing the streaks.
+    for (let i = 0; i < 6; i += 1) {
+      const a = -2.5 + i * 0.56 + (i % 2 === 0 ? 0.05 : -0.05);
+      const d = (0.17 + 0.2 * grow + 0.05 * (i % 3)) * scale;
+      const dx = origin[0] + Math.cos(a) * d;
+      const dy = origin[1] + Math.sin(a) * d;
+      const rr = (0.011 + 0.012 * pose.splashSize) * (0.4 + 0.6 * fade) * scale;
+      fx.push(
+        `<circle cx="${n(dx)}" cy="${n(dy)}" r="${n(rr)}" fill="${i % 2 === 0 ? redMain : redLight}" stroke="${redDeep}" stroke-width="${n(rr * 0.5)}" opacity="${n(fade)}"/>`,
+      );
+    }
+    // A short red flash right on the contact point for the first instant.
+    fx.push(`<circle cx="${n(origin[0])}" cy="${n(origin[1])}" r="${n(0.05 * scale * (0.5 + 0.5 * fade))}" fill="${redMain}" opacity="${n(0.55 * fade)}"/>`);
+  }
   // Speed lines trailing the fast striking limb.
   const streak = Math.max(0, (pose.fast - 0.35) / 0.65);
   if (streak > 0.02) {

@@ -34,6 +34,10 @@ export interface Pose {
   fastLeg: number;
   /** Shockwave strength 0..1 of a big final knockout hit. */
   shock: number;
+  /** Red impact splash fade 0..1, drawn at the contact point on landed hits and clashes. */
+  splash: number;
+  /** Red splash size: 0 none, small for clashes, bigger for hits and largest for a knockout. */
+  splashSize: number;
 }
 
 export function emptyPose(): Pose {
@@ -61,6 +65,8 @@ export function emptyPose(): Pose {
     fast: 0,
     fastLeg: 0,
     shock: 0,
+    splash: 0,
+    splashSize: 0,
   };
 }
 
@@ -584,6 +590,8 @@ function mixPose(a: Pose, b: Pose, k: number): Pose {
     sparkLeg: 0,
     fast: 0,
     fastLeg: 0,
+    splash: 0,
+    splashSize: 0,
   };
 }
 
@@ -952,6 +960,14 @@ export function fightPose(
       pose.spark = clamp(1 - Math.max(0, age) / sparkWindow, 0, 1);
       pose.sparkLeg = strike.leg ? 1 : 0;
     }
+    // Quick red impact splash: small on a clash, bigger on a hit, biggest on the knockout.
+    // A blocked blow cuts nobody, so it gets no red splash.
+    const splashPower = strike.reaction === "knockdown" ? 1.35 : strike.reaction === "clash" ? 0.34 : strike.reaction === "hit" ? 0.78 : 0;
+    const splashWindow = strike.reaction === "knockdown" ? 0.32 : strike.reaction === "clash" ? 0.22 : 0.26;
+    if (splashPower > 0 && age >= -0.02 && age <= splashWindow) {
+      pose.splash = Math.max(pose.splash, clamp(1 - Math.max(0, age) / splashWindow, 0, 1));
+      pose.splashSize = Math.max(pose.splashSize, splashPower);
+    }
     // The closing blow sends out a big shockwave ring.
     if (strike.reaction === "knockdown" && age >= -0.02 && age <= 0.6) {
       pose.shock = clamp(1 - Math.max(0, age) / 0.6, 0, 1);
@@ -972,6 +988,13 @@ export function fightPose(
     }
     if (strike.reaction === "knockdown" && age >= -0.02 && age <= 0.6) {
       pose.shock = Math.max(pose.shock, clamp(1 - Math.max(0, age) / 0.6, 0, 1));
+    }
+    // The fighter who takes the blow also shows the red splash at the contact point.
+    const splashPower = strike.reaction === "knockdown" ? 1.35 : strike.reaction === "clash" ? 0.34 : strike.reaction === "hit" ? 0.78 : 0;
+    const splashWindow = strike.reaction === "knockdown" ? 0.32 : strike.reaction === "clash" ? 0.22 : 0.26;
+    if (splashPower > 0 && age >= -0.02 && age <= splashWindow) {
+      pose.splash = Math.max(pose.splash, clamp(1 - Math.max(0, age) / splashWindow, 0, 1));
+      pose.splashSize = Math.max(pose.splashSize, splashPower);
     }
   }
   // The shield glow of a block follows the block key window.
