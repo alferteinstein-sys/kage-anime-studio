@@ -63,6 +63,7 @@ export function emptyPose(): Pose {
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+const TAU = Math.PI * 2;
 
 /* ---------- pose library (joint angles for the stick fighter) ---------- */
 
@@ -338,6 +339,88 @@ export const FIGHT_POSES: Record<string, Pose> = {
     expr: "surprised",
     drift: -0.34,
   }),
+  // Fighting stances: low bladed crouch, high boxer guard and a wide challenger pose.
+  stanceLow: makePose({
+    lean: 0.2,
+    head: -0.04,
+    hipShift: 0.04,
+    bob: 0.075,
+    thighA: 0.8,
+    kneeA: 1.05,
+    thighB: -0.54,
+    kneeB: 0.95,
+    armA: [1.05, 0.75],
+    armB: [-0.75, 1.45],
+    expr: "determined",
+  }),
+  stanceHigh: makePose({
+    lean: 0.04,
+    head: 0.02,
+    hipShift: 0,
+    bob: 0.016,
+    thighA: 0.3,
+    kneeA: 0.34,
+    thighB: -0.32,
+    kneeB: 0.4,
+    armA: [1.3, 1.85],
+    armB: [0.78, 2.05],
+    expr: "angry",
+  }),
+  stanceWide: makePose({
+    lean: -0.05,
+    head: 0,
+    hipShift: 0,
+    bob: 0.045,
+    thighA: 0.46,
+    kneeA: 0.5,
+    thighB: -0.44,
+    kneeB: 0.46,
+    armA: [1.95, 0.9],
+    armB: [-1.6, 1.0],
+    expr: "determined",
+  }),
+  // Backflip parts: crouch, tucked spin in the air and a crouched landing.
+  flipCrouch: makePose({
+    lean: 0.3,
+    head: -0.08,
+    hipShift: 0,
+    bob: 0.1,
+    thighA: 0.95,
+    kneeA: 1.45,
+    thighB: 0.3,
+    kneeB: 1.2,
+    armA: [-1.2, 0.8],
+    armB: [-1.4, 0.9],
+    expr: "determined",
+  }),
+  flipAir: makePose({
+    lean: 0.12,
+    head: 0.06,
+    hipShift: 0,
+    bob: 0,
+    lift: 0.5,
+    thighA: 1.15,
+    kneeA: 1.85,
+    thighB: 1.0,
+    kneeB: 1.7,
+    armA: [1.35, 1.75],
+    armB: [0.95, 1.9],
+    expr: "determined",
+  }),
+  flipLand: makePose({
+    lean: 0.26,
+    head: 0.02,
+    hipShift: 0,
+    bob: 0.085,
+    thighA: 0.85,
+    kneeA: 1.2,
+    thighB: -0.4,
+    kneeB: 0.85,
+    armA: [0.9, 0.85],
+    armB: [-0.5, 1.35],
+    expr: "determined",
+    dust: 1,
+  }),
 };
 
 /* ---------- easing between poses ---------- */
@@ -374,7 +457,8 @@ function mixPose(a: Pose, b: Pose, k: number): Pose {
     aura: lerp(a.aura, b.aura, k),
     slash: lerp(a.slash, b.slash, k),
     blockGlow: lerp(a.blockGlow, b.blockGlow, k),
-    rootTilt: lerp(a.rootTilt, b.rootTilt, k),
+    // Spins take the short way around, so a finished 360 degree flip settles back to zero without unwinding.
+    rootTilt: a.rootTilt + (b.rootTilt - a.rootTilt - TAU * Math.round((b.rootTilt - a.rootTilt) / TAU)) * k,
     drift: lerp(a.drift, b.drift, k),
     dust: lerp(a.dust, b.dust, k),
     spark: 0,
@@ -476,15 +560,27 @@ function buildScript(rawDuration: number): FightScript {
   // thrown by the fighter who landed more hits, then the winner cheers.
   const rng = makeRng(7301 + duration * 97);
   const victoryAt = Math.max(1.0, Math.min(duration - 0.35, duration - 1.0));
-  const attacker: Key[] = [{ t: 0, pose: FIGHT_POSES.guard, ease: "linear" }];
-  const defender: Key[] = [{ t: 0, pose: FIGHT_POSES.guard, ease: "linear" }];
+  // Each fighter has a favourite fighting stance and switches it up now and then.
+  const STANCES: Pose[] = [FIGHT_POSES.guard, FIGHT_POSES.stanceLow, FIGHT_POSES.stanceHigh, FIGHT_POSES.stanceWide];
+  const stanceOf: [Pose, Pose] = [
+    STANCES[Math.floor(rng() * STANCES.length)],
+    STANCES[Math.floor(rng() * STANCES.length)],
+  ];
+  const attacker: Key[] = [{ t: 0, pose: stanceOf[0], ease: "linear" }];
+  const defender: Key[] = [{ t: 0, pose: stanceOf[1], ease: "linear" }];
   const strikes: Strike[] = [];
   const defenderStrikes: Strike[] = [];
   const lastT: [number, number] = [0, 0];
   const addKey = (side: 0 | 1, t: number, pose: Pose, ease: Ease) => {
     const keys = side === 0 ? attacker : defender;
     const at = Math.min(duration, Math.max(t, lastT[side] + 0.02));
-    keys.push({ t: at, pose, ease });
+    // Returning to guard means settling into the fighter's current stance, which changes now and then.
+    let p = pose;
+    if (pose === FIGHT_POSES.guard) {
+      if (rng() < 0.3) stanceOf[side] = STANCES[Math.floor(rng() * STANCES.length)];
+      p = stanceOf[side];
+    }
+    keys.push({ t: at, pose: p, ease });
     lastT[side] = at;
     return at;
   };
@@ -531,28 +627,45 @@ function buildScript(rawDuration: number): FightScript {
     const roll = rng();
     // Short films always get one big leaping air strike so the duel feels real.
     const mustLeap = moveCount === 1 && cursor + 0.9 < victoryAt;
-    const isKick = !mustLeap && roll < 0.24;
-    const isLeap = mustLeap || (!isKick && roll < 0.46);
-    const isLunge = !isKick && !isLeap && roll < 0.68;
-    let kind: "punch" | "kick" | "leap" | "lunge" | "big" = isKick ? "kick" : isLeap ? "leap" : isLunge ? "lunge" : "punch";
-    let wind = (isKick ? 0.25 : isLeap ? 0.23 : isLunge ? 0.16 : 0.19) + (rng() - 0.5) * 0.06;
-    let strikeT = isKick ? 0.15 : isLeap ? 0.3 : isLunge ? 0.14 : 0.11;
+    let kind: "punch" | "kick" | "leap" | "lunge" | "flipKick" | "big";
+    if (mustLeap) kind = "leap";
+    else if (roll < 0.2) kind = "kick";
+    else if (roll < 0.4) kind = "leap";
+    else if (roll < 0.58) kind = "lunge";
+    else if (roll < 0.78) kind = "flipKick";
+    else kind = "punch";
+    let wind =
+      (kind === "kick" ? 0.25 : kind === "leap" ? 0.23 : kind === "lunge" ? 0.16 : kind === "flipKick" ? 0.26 : 0.19) +
+      (rng() - 0.5) * 0.06;
+    let strikeT = kind === "kick" ? 0.15 : kind === "leap" ? 0.3 : kind === "lunge" ? 0.14 : kind === "flipKick" ? 0.4 : 0.11;
     // The closing blow: a big windup and a knockdown.
-    const final = cursor + wind + strikeT + 0.95 >= victoryAt;
+    const final = cursor + wind + strikeT + 0.9 >= victoryAt;
     if (final) {
       kind = "big";
       wind = 0.4;
       strikeT = 0.2;
     }
-    const recover = kind === "leap" ? 0.24 : 0.15;
-    const impact = cursor + wind + strikeT * 0.85;
+    const recover = kind === "leap" ? 0.24 : kind === "flipKick" ? 0.2 : 0.15;
+    // A backflip kick lands its blow halfway through the spin, in mid air.
+    const impact = kind === "flipKick" ? cursor + wind + strikeT * 0.52 : cursor + wind + strikeT * 0.85;
     const avoid = rng();
     const reaction: Reaction = final ? "knockdown" : avoid < 0.3 ? "block" : avoid < 0.5 ? "dodge" : "hit";
 
-    const windPos = kind === "kick" ? "kickWind" : kind === "big" ? "bigWindup" : kind === "leap" ? "crouch" : "windup";
+    const windPos = kind === "kick" ? "kickWind" : kind === "big" ? "bigWindup" : kind === "leap" ? "crouch" : kind === "flipKick" ? "flipCrouch" : "windup";
     const hitPos = kind === "kick" ? "kick" : kind === "leap" ? "leapStrike" : kind === "lunge" ? "lunge" : "punch";
     addKey(side, cursor + wind, FIGHT_POSES[windPos], "inout");
-    addKey(side, cursor + wind + strikeT, FIGHT_POSES[hitPos], kind === "leap" ? "out" : "back");
+    if (kind === "flipKick") {
+      // Crouch, then launch backwards into a full backflip with the kicking leg out, and land in a crouch.
+      const spinA: Pose = { ...FIGHT_POSES.kick, lean: -0.1, rootTilt: Math.PI * 0.62, lift: 0.44, drift: -0.16 };
+      const spinB: Pose = { ...FIGHT_POSES.kick, lean: -0.1, rootTilt: Math.PI * 1.3, lift: 0.52, drift: -0.36 };
+      const spinC: Pose = { ...FIGHT_POSES.kick, lean: 0.06, rootTilt: Math.PI * 1.8, lift: 0.26, drift: -0.44 };
+      addKey(side, cursor + wind + strikeT * 0.34, spinA, "out");
+      addKey(side, cursor + wind + strikeT * 0.62, spinB, "linear");
+      addKey(side, cursor + wind + strikeT * 0.86, spinC, "linear");
+      addKey(side, cursor + wind + strikeT, { ...FIGHT_POSES.flipLand, rootTilt: TAU, drift: -0.46 }, "in");
+    } else {
+      addKey(side, cursor + wind + strikeT, FIGHT_POSES[hitPos], kind === "leap" ? "out" : "back");
+    }
     // A leaping fighter lands with a puff of dust before returning to guard.
     if (kind === "leap") {
       addKey(side, cursor + wind + strikeT + 0.1, FIGHT_POSES.land, "out");
@@ -560,7 +673,7 @@ function buildScript(rawDuration: number): FightScript {
     const backAt = addKey(side, cursor + wind + strikeT + recover, FIGHT_POSES.guard, "inout");
     freeAt[side] = backAt;
 
-    const strike: Strike = { start: cursor + wind, end: cursor + wind + strikeT, impact, reaction, leg: kind === "kick" };
+    const strike: Strike = { start: cursor + wind, end: cursor + wind + strikeT, impact, reaction, leg: kind === "kick" || kind === "flipKick" };
     if (side === 0) strikes.push(strike);
     else defenderStrikes.push(strike);
     moveCount += 1;
@@ -571,11 +684,25 @@ function buildScript(rawDuration: number): FightScript {
       const doneAt = addKey(other, impact + 0.36, FIGHT_POSES.guard, "inout");
       freeAt[other] = Math.max(freeAt[other], doneAt);
     } else if (reaction === "dodge") {
-      // The defender springs back out of reach, so the strike cuts air.
-      addKey(other, impact - 0.14, FIGHT_POSES.leapBack, "out");
-      addKey(other, impact + 0.04, FIGHT_POSES.leapBack, "linear");
-      const doneAt = addKey(other, impact + 0.26, FIGHT_POSES.guard, "inout");
-      freeAt[other] = Math.max(freeAt[other], doneAt);
+      if (rng() < 0.55) {
+        // Full backflip dodge: crouch, spin backwards through the air and land in a crouch.
+        const flipA: Pose = { ...FIGHT_POSES.flipAir, rootTilt: 0.55, lift: 0.36, drift: -0.2 };
+        const flipB: Pose = { ...FIGHT_POSES.flipAir, rootTilt: Math.PI * 1.12, lift: 0.58, drift: -0.44 };
+        const flipC: Pose = { ...FIGHT_POSES.flipAir, rootTilt: Math.PI * 1.86, lift: 0.3, drift: -0.52 };
+        addKey(other, impact - 0.18, FIGHT_POSES.flipCrouch, "out");
+        addKey(other, impact - 0.03, flipA, "out");
+        addKey(other, impact + 0.13, flipB, "linear");
+        addKey(other, impact + 0.29, flipC, "linear");
+        addKey(other, impact + 0.42, { ...FIGHT_POSES.flipLand, rootTilt: TAU, drift: -0.5 }, "in");
+        const doneAt = addKey(other, impact + 0.68, FIGHT_POSES.guard, "inout");
+        freeAt[other] = Math.max(freeAt[other], doneAt);
+      } else {
+        // The defender springs back out of reach, so the strike cuts air.
+        addKey(other, impact - 0.14, FIGHT_POSES.leapBack, "out");
+        addKey(other, impact + 0.04, FIGHT_POSES.leapBack, "linear");
+        const doneAt = addKey(other, impact + 0.26, FIGHT_POSES.guard, "inout");
+        freeAt[other] = Math.max(freeAt[other], doneAt);
+      }
     } else if (reaction === "knockdown") {
       addKey(other, impact + 0.04, FIGHT_POSES.hit, "out");
       addKey(other, impact + 0.2, FIGHT_POSES.fall, "in");

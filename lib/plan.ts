@@ -809,11 +809,28 @@ function buildCast(
     if (monsterWord) {
       const kind = monsterWord[1].toLowerCase();
       const isDragon = /dragon|wyvern|drake|serpent/.test(kind);
-      // The monster's element comes from the prompt, with fire as its default.
-      const mElement: ElementKey = gear[0].element;
-      // The hero brings the element that best counters the monster.
+      // The monster's element is the element word closest to the monster word ("ice dragon", "fire dragon"),
+      // with fire as the default.
+      const mIdx = monsterWord.index ?? 0;
+      let nearEl: ElementKey | null = null;
+      let nearDist = 999;
+      for (const cue of ELEMENT_CUES) {
+        const re = new RegExp(cue.re.source, "gi");
+        let hit: RegExpExecArray | null = re.exec(idea);
+        while (hit) {
+          const dist = Math.abs(hit.index - mIdx);
+          if (dist < nearDist) {
+            nearDist = dist;
+            nearEl = cue.key;
+          }
+          hit = re.exec(idea);
+        }
+      }
+      const mElement: ElementKey = nearEl ?? "fire";
+      // The hero brings the element that best counters the monster, or the other element named in the prompt.
       const counter: Record<ElementKey, ElementKey> = { fire: "ice", ice: "lightning", lightning: "earth", earth: "wind", wind: "fire" };
-      const hElement: ElementKey = gear[0].element !== mElement ? gear[0].element : counter[mElement];
+      const otherGear = gear.find((g) => g.element !== mElement);
+      const hElement: ElementKey = otherGear ? otherGear.element : counter[mElement];
       const monsterColors: Record<ElementKey, { top: string; bottom: string; accent: string }> = {
         fire: { top: "#b83b2b", bottom: "#f2b134", accent: "#ff7a1f" },
         ice: { top: "#3d7fc1", bottom: "#bfe6ff", accent: "#7fe0ff" },

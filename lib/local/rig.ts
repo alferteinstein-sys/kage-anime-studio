@@ -866,28 +866,26 @@ function drawDragonActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palett
   // ---------- far legs (darker, behind the body) ----------
   const farCol = shade(bodyCol, 0.5);
   const farLite = shade(bodyCol, 0.72);
-  back.push(
-    legChain(
-      [[-0.08, -0.34], [-0.18, -0.21], [-0.1, -0.09], [-0.09, -0.012]],
-      [0.15, 0.11, 0.08, 0.085],
-      farCol,
-      farLite,
-      [0.0, -0.02],
-      [0.36, 0.1, -0.16],
-      0.135,
-    ),
-  );
-  back.push(
-    legChain(
-      [[0.28, -0.4], [0.36, -0.26], [0.31, -0.1], [0.32, -0.012]],
-      [0.12, 0.095, 0.075, 0.08],
-      farCol,
-      farLite,
-      [0.39, -0.02],
-      [0.36, 0.1, -0.16],
-      0.13,
-    ),
-  );
+  // Each leg steps on its own rhythm: diagonal pairs lift together while the dragon shifts its weight,
+  // it stomps harder when it lunges or attacks, and all four legs tuck up in the air.
+  const stride = clamp(Math.abs(pose.drift) * 2 + attack * 1.1 + Math.max(0, pose.lift) * 2.2, 0, 1.4);
+  const airTuck = clamp(pose.lift * 3.5, 0, 1);
+  const stepped = (base: Pt[], ph: number, tuckBack: number): { pts: Pt[]; hoof: Pt; liftOne: number } => {
+    const wave = Math.sin(t * (2.6 + 5.2 * stride) + o.phase + ph);
+    const up = Math.max(0, wave) * (0.03 + 0.085 * stride) + airTuck * 0.055;
+    const fwd = wave * (0.02 + 0.07 * stride) + airTuck * tuckBack;
+    const pts = base.map((q, i) => {
+      const f = i / (base.length - 1);
+      return [q[0] + fwd * f, q[1] - up * f] as Pt;
+    });
+    const last = pts[pts.length - 1];
+    const hoof: Pt = [last[0] + 0.085, last[1] - 0.004 - up * 0.1];
+    return { pts, hoof, liftOne: up };
+  };
+  const fh = stepped([[-0.08, -0.34], [-0.18, -0.21], [-0.1, -0.09], [-0.09, -0.012]], 2.1, -0.02);
+  back.push(legChain(fh.pts, [0.15, 0.11, 0.08, 0.085], farCol, farLite, fh.hoof, [0.36, 0.1, -0.16], 0.135));
+  const ff = stepped([[0.28, -0.4], [0.36, -0.26], [0.31, -0.1], [0.32, -0.012]], 1.1, 0.02);
+  back.push(legChain(ff.pts, [0.12, 0.095, 0.075, 0.08], farCol, farLite, ff.hoof, [0.36, 0.1, -0.16], 0.13));
 
   // ---------- torso silhouette ----------
   const bodyPath =
@@ -940,36 +938,21 @@ function drawDragonActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palett
 
   // ---------- near legs ----------
   // near hind leg: heavy haunch, bent knee, hock and three talons plus a rear spur
-  front.push(
-    legChain(
-      [[-0.24, -0.37], [-0.31, -0.21], [-0.21, -0.09], [-0.215, -0.022]],
-      [0.2, 0.135, 0.088, 0.07],
-      bodyCol,
-      bodyLite,
-      [-0.105, -0.026],
-      [0.3, 0.04, -0.22],
-      0.175,
-    ),
-  );
-  front.push(talon([-0.255, -0.03], Math.PI - 0.15, 0.07, 0.017, clawCol));
-  // knee scale patch
-  front.push(`<path d="M ${P(-0.36, -0.24)} Q ${P(-0.3, -0.28)} ${P(-0.26, -0.24)}" fill="none" stroke="${bodyDark}" stroke-width=".013" stroke-linecap="round" opacity=".8"/>`);
-  front.push(`<path d="M ${P(-0.345, -0.2)} Q ${P(-0.295, -0.235)} ${P(-0.26, -0.2)}" fill="none" stroke="${bodyDark}" stroke-width=".012" stroke-linecap="round" opacity=".7"/>`);
+  const nh = stepped([[-0.24, -0.37], [-0.31, -0.21], [-0.21, -0.09], [-0.215, -0.022]], 0, -0.03);
+  front.push(legChain(nh.pts, [0.2, 0.135, 0.088, 0.07], bodyCol, bodyLite, nh.hoof, [0.3, 0.04, -0.22], 0.175));
+  front.push(talon([nh.pts[3][0] - 0.04, nh.pts[3][1] - 0.008], Math.PI - 0.15, 0.07, 0.017, clawCol));
+  // knee scale patch follows the moving knee
+  {
+    const kn: Pt = nh.pts[1];
+    front.push(`<path d="M ${P(kn[0] - 0.05, kn[1] - 0.03)} Q ${P(kn[0] + 0.01, kn[1] - 0.07)} ${P(kn[0] + 0.05, kn[1] - 0.03)}" fill="none" stroke="${bodyDark}" stroke-width=".013" stroke-linecap="round" opacity=".8"/>`);
+    front.push(`<path d="M ${P(kn[0] - 0.035, kn[1] + 0.01)} Q ${P(kn[0] + 0.015, kn[1] - 0.025)} ${P(kn[0] + 0.05, kn[1] + 0.01)}" fill="none" stroke="${bodyDark}" stroke-width=".012" stroke-linecap="round" opacity=".7"/>`);
+  }
 
   // near fore leg: shoulder, elbow with a spur, forearm and talons
-  front.push(
-    legChain(
-      [[0.25, -0.44], [0.195, -0.28], [0.29, -0.11], [0.27, -0.022]],
-      [0.145, 0.108, 0.078, 0.064],
-      bodyCol,
-      bodyLite,
-      [0.35, -0.026],
-      [0.3, 0.04, -0.22],
-      0.17,
-    ),
-  );
-  front.push(spine(0.185, -0.27, 0.085, 0.02, accent, accentDark));
-  front.push(talon([0.235, -0.03], Math.PI - 0.2, 0.06, 0.018, clawCol));
+  const nf = stepped([[0.25, -0.44], [0.195, -0.28], [0.29, -0.11], [0.27, -0.022]], 3.1, 0.03);
+  front.push(legChain(nf.pts, [0.145, 0.108, 0.078, 0.064], bodyCol, bodyLite, nf.hoof, [0.3, 0.04, -0.22], 0.17));
+  front.push(spine(nf.pts[1][0] - 0.01, nf.pts[1][1] + 0.01, 0.085, 0.02, accent, accentDark));
+  front.push(talon([nf.pts[3][0] - 0.035, nf.pts[3][1] - 0.008], Math.PI - 0.2, 0.06, 0.018, clawCol));
 
   // ---------- near wing (in front of the shoulder) ----------
   front.push(wing(bodyCol, accentLite, 0, 1, `${gid}w`));
@@ -1070,60 +1053,178 @@ function drawDragonActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palett
   // ear fin below the horn
   head.push(`<path d="M ${P(0.045, -0.16)} Q ${P(-0.04, -0.18)} ${P(-0.075, -0.11)} Q ${P(-0.02, -0.115)} ${P(0.03, -0.09)} Z" fill="${accent}" stroke="${ink}" stroke-width="${n(ow * 2.1)}" stroke-linejoin="round"/>`);
 
-  // Fire breath from the open mouth during attacks, drawn in the head frame so it follows the jaw.
+  // Element breath from the open mouth during attacks, drawn in the head frame so it follows the jaw.
   if (attack > 0.05) {
-    const fl = 0.26 + 0.66 * attack;
+    const el: ElementKey = spec.element ?? "fire";
+    const fl = 0.24 + 0.68 * attack;
     const flick = 0.06 * Math.sin(t * 24 + o.phase);
     const fx0 = 0.355;
     const fy0 = -0.03;
-    const halo: Pt = [fx0 + fl * 0.45, fy0];
-    head.push(`<ellipse cx="${n(halo[0])}" cy="${n(halo[1])}" rx="${n(fl * 0.62)}" ry="${n(0.2 + 0.1 * attack)}" fill="${elem.main}" opacity="${n(0.22 * attack)}"/>`);
-    // outer ragged flame with pointed tongues streaming forward
-    const T1: Pt = [fx0 + fl * 0.46, fy0 - 0.21 - 0.03 * Math.sin(t * 20 + o.phase)];
-    const V1: Pt = [fx0 + fl * 0.4, fy0 - 0.105];
-    const T2: Pt = [fx0 + fl * 0.74, fy0 - 0.15 + 0.035 * Math.sin(t * 23 + 1 + o.phase)];
-    const V2: Pt = [fx0 + fl * 0.62, fy0 - 0.065];
-    const TIP: Pt = [fx0 + fl, fy0 + flick];
-    const V3: Pt = [fx0 + fl * 0.62, fy0 + 0.055];
-    const T3: Pt = [fx0 + fl * 0.7, fy0 + 0.14 + 0.035 * Math.sin(t * 21 + 2 + o.phase)];
-    const V4: Pt = [fx0 + fl * 0.38, fy0 + 0.085];
-    const T4: Pt = [fx0 + fl * 0.34, fy0 + 0.155 + 0.025 * Math.sin(t * 18 + 3 + o.phase)];
-    const outerD =
-      `M ${P(fx0 + 0.01, fy0 - 0.08)} ` +
-      `Q ${P(fx0 + fl * 0.18, fy0 - 0.17)} ${P(T1[0], T1[1])} ` +
-      `Q ${P(fx0 + fl * 0.42, fy0 - 0.13)} ${P(V1[0], V1[1])} ` +
-      `Q ${P(fx0 + fl * 0.52, fy0 - 0.15)} ${P(T2[0], T2[1])} ` +
-      `Q ${P(fx0 + fl * 0.68, fy0 - 0.09)} ${P(V2[0], V2[1])} ` +
-      `L ${P(TIP[0], TIP[1])} ` +
-      `Q ${P(fx0 + fl * 0.7, fy0 + 0.04)} ${P(V3[0], V3[1])} ` +
-      `Q ${P(fx0 + fl * 0.6, fy0 + 0.11)} ${P(T3[0], T3[1])} ` +
-      `Q ${P(fx0 + fl * 0.46, fy0 + 0.08)} ${P(V4[0], V4[1])} ` +
-      `Q ${P(fx0 + fl * 0.32, fy0 + 0.13)} ${P(T4[0], T4[1])} ` +
-      `Q ${P(fx0 + fl * 0.13, fy0 + 0.11)} ${P(fx0 + 0.01, fy0 + 0.085)} Z`;
-    head.push(`<path d="${outerD}" fill="${elem.main}" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`);
-    // bright middle flame with its own pointed tongue
-    const MC1: Pt = [fx0 + fl * 0.5, fy0 - 0.12 - 0.02 * Math.sin(t * 22 + o.phase)];
-    const MV1: Pt = [fx0 + fl * 0.4, fy0 - 0.035];
-    const midD =
-      `M ${P(fx0 + 0.012, fy0 - 0.05)} ` +
-      `Q ${P(fx0 + fl * 0.22, fy0 - 0.11)} ${P(MC1[0], MC1[1])} ` +
-      `Q ${P(fx0 + fl * 0.5, fy0 - 0.06)} ${P(fx0 + fl * 0.82, fy0 + 0.015 + flick * 0.7)} ` +
-      `Q ${P(fx0 + fl * 0.48, fy0 + 0.09)} ${P(MV1[0], MV1[1])} ` +
-      `Q ${P(fx0 + fl * 0.46, fy0 + 0.1)} ${P(fx0 + fl * 0.36, fy0 + 0.12 + 0.02 * Math.sin(t * 19 + o.phase))} ` +
-      `Q ${P(fx0 + fl * 0.2, fy0 + 0.08)} ${P(fx0 + 0.012, fy0 + 0.06)} Z`;
-    head.push(`<path d="${midD}" fill="${elem.bright}"/>`);
-    // white-hot core
-    const coreD = `M ${P(fx0 + 0.01, fy0 - 0.028)} Q ${P(fx0 + fl * 0.26, fy0 - 0.05)} ${P(fx0 + fl * 0.5, fy0 + 0.01 + flick * 0.3)} Q ${P(fx0 + fl * 0.26, fy0 + 0.05)} ${P(fx0 + 0.01, fy0 + 0.032)} Z`;
-    head.push(`<path d="${coreD}" fill="${elem.glow}"/>`);
-    // glowing sparks and drifting embers
-    for (let i = 0; i < 9; i += 1) {
-      const k = (i + 0.5) / 9;
-      const px = fx0 + fl * (0.3 + 0.85 * k);
-      const py = fy0 + Math.sin(t * 17 + i * 1.7 + o.phase) * 0.1 * k + (i % 2 === 0 ? -0.02 : 0.03);
-      head.push(`<circle cx="${n(px)}" cy="${n(py)}" r="${n(0.024 - k * 0.013)}" fill="${i % 3 === 0 ? elem.glow : i % 3 === 1 ? elem.bright : elem.main}"/>`);
-    }
-    // glow at the mouth
+    // soft glow around the blast and a hot glow at the lips
+    head.push(`<ellipse cx="${n(fx0 + fl * 0.45)}" cy="${n(fy0)}" rx="${n(fl * 0.64)}" ry="${n(0.2 + 0.1 * attack)}" fill="${elem.main}" opacity="${n(0.22 * attack)}"/>`);
     head.push(`<circle cx="${n(fx0 + 0.02)}" cy="${n(fy0)}" r="${n(0.085 + 0.03 * attack)}" fill="${elem.glow}" opacity="${n(0.55 * attack)}"/>`);
+    if (el === "ice") {
+      // Frost blast: sharp ice crystals fan out of the mouth with icy mist and twinkling snow stars.
+      for (let i = 0; i < 3; i += 1) {
+        const mx = fx0 + fl * (0.2 + i * 0.22);
+        head.push(`<ellipse cx="${n(mx)}" cy="${n(fy0 + Math.sin(t * 5 + i * 1.7) * 0.05)}" rx="${n(0.09 + i * 0.02)}" ry="${n(0.07 + i * 0.015)}" fill="${elem.bright}" opacity=".22"/>`);
+      }
+      for (let i = 0; i < 7; i += 1) {
+        const ia = -0.52 + i * 0.175 + 0.03 * Math.sin(t * 8 + i + o.phase);
+        const L = fl * (0.62 + 0.38 * Math.sin(i * 1.9 + t * 4 + o.phase));
+        const bx = fx0 + 0.005;
+        const by = fy0 + ia * 0.055;
+        const tip: Pt = [bx + Math.cos(ia) * L, by + Math.sin(ia) * L + flick * 0.25];
+        const nx = -Math.sin(ia);
+        const ny = Math.cos(ia);
+        const w = 0.036;
+        const b1: Pt = [bx + nx * w, by + ny * w];
+        const b2: Pt = [bx - nx * w, by - ny * w];
+        head.push(`<polygon points="${P(b1[0], b1[1])} ${P(tip[0], tip[1])} ${P(b2[0], b2[1])}" fill="${i % 2 ? elem.bright : elem.main}" stroke="${ink}" stroke-width="${n(ow * 1.5)}" stroke-linejoin="round"/>`);
+        head.push(`<polygon points="${P(bx + nx * w * 0.28, by + ny * w * 0.28)} ${P(tip[0], tip[1])} ${P(bx, by)}" fill="${elem.glow}" opacity=".85"/>`);
+      }
+      for (let i = 0; i < 8; i += 1) {
+        const k = (i + 0.6) / 8;
+        const px = fx0 + fl * (0.35 + 0.8 * k);
+        const py = fy0 + Math.sin(t * 6 + i * 2.3 + o.phase) * 0.14 * k;
+        const sz = (0.022 - k * 0.01) * (0.8 + 0.4 * Math.abs(Math.sin(t * 9 + i)));
+        head.push(`<polygon points="${P(px, py - sz)} ${P(px + sz * 0.7, py)} ${P(px, py + sz)} ${P(px - sz * 0.7, py)}" fill="${i % 2 ? elem.glow : "#ffffff"}" opacity=".9"/>`);
+      }
+    } else if (el === "lightning") {
+      // Forked lightning: a crackling zigzag bolt with two branches and flying sparks.
+      const bolt = (len: number, seed: number, amp: number): Pt[] => {
+        const pts: Pt[] = [[fx0 + 0.005, fy0]];
+        const segs = 6;
+        for (let i = 1; i <= segs; i += 1) {
+          const k = i / segs;
+          const jitter = i === segs ? flick * 0.6 : Math.sin(t * 27 + i * 2.3 + seed + o.phase) * amp * (1 - k * 0.35);
+          pts.push([fx0 + len * k, fy0 + jitter]);
+        }
+        return pts;
+      };
+      const drawBolt = (pts: Pt[], wMain: number, wMid: number, wCore: number) => {
+        const d = `M ${pts.map((q) => P(q[0], q[1])).join(" L ")}`;
+        head.push(`<path d="${d}" fill="none" stroke="${elem.main}" stroke-width="${n(wMain)}" stroke-linejoin="round" stroke-linecap="round" opacity=".85"/>`);
+        head.push(`<path d="${d}" fill="none" stroke="${elem.bright}" stroke-width="${n(wMid)}" stroke-linejoin="round" stroke-linecap="round"/>`);
+        head.push(`<path d="${d}" fill="none" stroke="${elem.glow}" stroke-width="${n(wCore)}" stroke-linejoin="round" stroke-linecap="round"/>`);
+      };
+      const bolts = bolt(fl, 0, 0.1);
+      for (let bi = 0; bi < 2; bi += 1) {
+        const st = bolts[2 + bi];
+        const dir = bi === 0 ? -1 : 1;
+        const br: Pt[] = [
+          st,
+          [st[0] + fl * 0.14, st[1] + dir * 0.09],
+          [st[0] + fl * 0.26, st[1] + dir * 0.1 + 0.04 * Math.sin(t * 31 + bi + o.phase)],
+        ];
+        const d2 = `M ${br.map((q) => P(q[0], q[1])).join(" L ")}`;
+        head.push(`<path d="${d2}" fill="none" stroke="${elem.bright}" stroke-width=".024" stroke-linejoin="round" stroke-linecap="round"/>`);
+        head.push(`<path d="${d2}" fill="none" stroke="${elem.glow}" stroke-width=".01" stroke-linejoin="round" stroke-linecap="round"/>`);
+      }
+      drawBolt(bolts, 0.075, 0.042, 0.018);
+      for (let i = 0; i < 10; i += 1) {
+        const k = (i + 0.4) / 10;
+        const px = fx0 + fl * (0.25 + 0.9 * k);
+        const py = fy0 + Math.sin(t * 23 + i * 2.1 + o.phase) * 0.16 * k;
+        const tw = 0.6 + 0.4 * Math.sin(t * 40 + i * 3);
+        head.push(`<circle cx="${n(px)}" cy="${n(py)}" r="${n((0.024 - k * 0.012) * tw)}" fill="${i % 2 ? elem.glow : elem.bright}"/>`);
+      }
+    } else if (el === "earth") {
+      // Boulders: tumbling rocks and rolling dust pour out of the mouth.
+      for (let i = 0; i < 4; i += 1) {
+        const k = (i + 0.5) / 4;
+        head.push(`<ellipse cx="${n(fx0 + fl * (0.2 + 0.65 * k))}" cy="${n(fy0 + Math.sin(t * 7 + i * 1.4) * 0.05)}" rx="${n(0.1 - k * 0.03)}" ry="${n(0.08 - k * 0.025)}" fill="${elem.main}" opacity=".28"/>`);
+      }
+      for (let i = 0; i < 7; i += 1) {
+        const k = (i + 0.5) / 7;
+        const sz = 0.085 - k * 0.045;
+        const cx = fx0 + fl * (0.12 + 0.82 * k);
+        const cy = fy0 + Math.sin(t * 8 + i * 2.1 + o.phase) * 0.11 * k + (i % 2 === 0 ? -0.02 : 0.03);
+        const ang = i * 1.3 + t * (5 + i);
+        const rock = (rad: number, rot: number): string => {
+          const pts: Pt[] = [];
+          for (let j = 0; j < 5; j += 1) {
+            const aa = rot + (j * TAU) / 5;
+            const rr = rad * (0.78 + 0.3 * ((i + j) % 2));
+            pts.push([cx + Math.cos(aa) * rr, cy + Math.sin(aa) * rr]);
+          }
+          return pts.map((q) => P(q[0], q[1])).join(" ");
+        };
+        head.push(`<polygon points="${rock(sz, ang)}" fill="${i % 2 ? elem.main : elem.bright}" stroke="${ink}" stroke-width="${n(ow * 1.6)}" stroke-linejoin="round"/>`);
+        head.push(`<polygon points="${rock(sz * 0.5, ang + 0.5)}" fill="${elem.glow}" opacity=".45"/>`);
+      }
+    } else if (el === "wind") {
+      // Cutting gusts: layered swirling ribbons with curled tips and flying wisps.
+      for (let i = 0; i < 5; i += 1) {
+        const y = fy0 + (i - 2) * 0.052;
+        const len = fl * (0.55 + 0.4 * Math.abs(Math.sin(i * 1.3 + t * 5 + o.phase)));
+        const wob = 0.045 * Math.sin(t * 10 + i + o.phase);
+        const x0 = fx0 + 0.02;
+        const x1 = fx0 + len;
+        head.push(`<path d="M ${P(x0, y)} Q ${P((x0 + x1) / 2, y - 0.075 + wob)} ${P(x1, y + wob * 0.6)} Q ${P((x0 + x1) / 2, y + 0.03 + wob)} ${P(x0, y + 0.022)} Z" fill="${i % 2 ? elem.bright : elem.main}" opacity=".85"/>`);
+        head.push(`<path d="M ${P(x1, y + wob * 0.6)} Q ${P(x1 + 0.07, y - 0.05)} ${P(x1 + 0.02, y - 0.085)} Q ${P(x1 - 0.015, y - 0.06)} ${P(x1 + 0.02, y - 0.035)}" fill="none" stroke="${elem.glow}" stroke-width=".022" stroke-linecap="round"/>`);
+      }
+      for (let i = 0; i < 6; i += 1) {
+        const k = (i + 0.5) / 6;
+        const px = fx0 + fl * (0.4 + 0.75 * k);
+        const py = fy0 + Math.sin(t * 12 + i * 1.9 + o.phase) * 0.13 * k;
+        head.push(`<circle cx="${n(px)}" cy="${n(py)}" r="${n(0.02 - k * 0.01)}" fill="${elem.glow}" opacity=".8"/>`);
+      }
+    } else {
+      // Fire: ragged outer tongues, a bright inner flame, a white-hot core and drifting embers.
+      // outer ragged flame with pointed tongues streaming forward
+      const T1: Pt = [fx0 + fl * 0.46, fy0 - 0.21 - 0.03 * Math.sin(t * 20 + o.phase)];
+      const V1: Pt = [fx0 + fl * 0.4, fy0 - 0.105];
+      const T2: Pt = [fx0 + fl * 0.74, fy0 - 0.15 + 0.035 * Math.sin(t * 23 + 1 + o.phase)];
+      const V2: Pt = [fx0 + fl * 0.62, fy0 - 0.065];
+      const TIP: Pt = [fx0 + fl, fy0 + flick];
+      const V3: Pt = [fx0 + fl * 0.62, fy0 + 0.055];
+      const T3: Pt = [fx0 + fl * 0.7, fy0 + 0.14 + 0.035 * Math.sin(t * 21 + 2 + o.phase)];
+      const V4: Pt = [fx0 + fl * 0.38, fy0 + 0.085];
+      const T4: Pt = [fx0 + fl * 0.34, fy0 + 0.155 + 0.025 * Math.sin(t * 18 + 3 + o.phase)];
+      const outerD =
+        `M ${P(fx0 + 0.01, fy0 - 0.08)} ` +
+        `Q ${P(fx0 + fl * 0.18, fy0 - 0.17)} ${P(T1[0], T1[1])} ` +
+        `Q ${P(fx0 + fl * 0.42, fy0 - 0.13)} ${P(V1[0], V1[1])} ` +
+        `Q ${P(fx0 + fl * 0.52, fy0 - 0.15)} ${P(T2[0], T2[1])} ` +
+        `Q ${P(fx0 + fl * 0.68, fy0 - 0.09)} ${P(V2[0], V2[1])} ` +
+        `L ${P(TIP[0], TIP[1])} ` +
+        `Q ${P(fx0 + fl * 0.7, fy0 + 0.04)} ${P(V3[0], V3[1])} ` +
+        `Q ${P(fx0 + fl * 0.6, fy0 + 0.11)} ${P(T3[0], T3[1])} ` +
+        `Q ${P(fx0 + fl * 0.46, fy0 + 0.08)} ${P(V4[0], V4[1])} ` +
+        `Q ${P(fx0 + fl * 0.32, fy0 + 0.13)} ${P(T4[0], T4[1])} ` +
+        `Q ${P(fx0 + fl * 0.13, fy0 + 0.11)} ${P(fx0 + 0.01, fy0 + 0.085)} Z`;
+      head.push(`<path d="${outerD}" fill="${elem.main}" stroke="${ink}" stroke-width="${n(ow * 1.9)}" stroke-linejoin="round"/>`);
+      // bright middle flame with its own pointed tongue
+      const MC1: Pt = [fx0 + fl * 0.5, fy0 - 0.12 - 0.02 * Math.sin(t * 22 + o.phase)];
+      const MV1: Pt = [fx0 + fl * 0.4, fy0 - 0.035];
+      const midD =
+        `M ${P(fx0 + 0.012, fy0 - 0.05)} ` +
+        `Q ${P(fx0 + fl * 0.22, fy0 - 0.11)} ${P(MC1[0], MC1[1])} ` +
+        `Q ${P(fx0 + fl * 0.5, fy0 - 0.06)} ${P(fx0 + fl * 0.82, fy0 + 0.015 + flick * 0.7)} ` +
+        `Q ${P(fx0 + fl * 0.48, fy0 + 0.09)} ${P(MV1[0], MV1[1])} ` +
+        `Q ${P(fx0 + fl * 0.46, fy0 + 0.1)} ${P(fx0 + fl * 0.36, fy0 + 0.12 + 0.02 * Math.sin(t * 19 + o.phase))} ` +
+        `Q ${P(fx0 + fl * 0.2, fy0 + 0.08)} ${P(fx0 + 0.012, fy0 + 0.06)} Z`;
+      head.push(`<path d="${midD}" fill="${elem.bright}"/>`);
+      // white-hot core
+      const coreD = `M ${P(fx0 + 0.01, fy0 - 0.028)} Q ${P(fx0 + fl * 0.26, fy0 - 0.05)} ${P(fx0 + fl * 0.5, fy0 + 0.01 + flick * 0.3)} Q ${P(fx0 + fl * 0.26, fy0 + 0.05)} ${P(fx0 + 0.01, fy0 + 0.032)} Z`;
+      head.push(`<path d="${coreD}" fill="${elem.glow}"/>`);
+      // glowing sparks and drifting embers
+      for (let i = 0; i < 9; i += 1) {
+        const k = (i + 0.5) / 9;
+        const px = fx0 + fl * (0.3 + 0.85 * k);
+        const py = fy0 + Math.sin(t * 17 + i * 1.7 + o.phase) * 0.1 * k + (i % 2 === 0 ? -0.02 : 0.03);
+        head.push(`<circle cx="${n(px)}" cy="${n(py)}" r="${n(0.024 - k * 0.013)}" fill="${i % 3 === 0 ? elem.glow : i % 3 === 1 ? elem.bright : elem.main}"/>`);
+      }
+      // loose flame wisps drifting off the main blast
+      for (let i = 0; i < 3; i += 1) {
+        const k = 0.5 + i * 0.17;
+        const cx = fx0 + fl * k + 0.03 * Math.sin(t * 13 + i + o.phase);
+        const cy = fy0 + Math.sin(t * 15 + i * 2.1 + o.phase) * 0.12 * (i % 2 === 0 ? 1 : -1);
+        const ws = 0.052 - i * 0.009;
+        head.push(`<path d="M ${P(cx - ws, cy)} Q ${P(cx, cy - ws * 1.35)} ${P(cx + ws * 1.7, cy - ws * 0.25)} Q ${P(cx, cy + ws * 1.1)} ${P(cx - ws, cy)} Z" fill="${i % 2 ? elem.bright : elem.main}" stroke="${ink}" stroke-width="${n(ow * 1.4)}" stroke-linejoin="round"/>`);
+      }
+    }
   }
 
   front.push(`<g transform="translate(${n(headX)} ${n(headY)}) rotate(${n(headTilt)})">${head.join("")}</g>`);
@@ -1139,7 +1240,8 @@ function drawDragonActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palett
     bodyCx = lo <= hi ? clamp(bodyCx, lo, hi) : o.width / 2;
   }
   const lift = Math.max(0, pose.lift) * o.size * 1.5;
-  const rot = -(pose.lean * 45) - pose.rootTilt * (180 / Math.PI);
+  const rotTilt = Math.atan2(Math.sin(pose.rootTilt), Math.cos(pose.rootTilt));
+  const rot = -(pose.lean * 45) - rotTilt * (180 / Math.PI);
   const shadowScale = clamp(1 - Math.max(0, pose.lift) * 1.4, 0.45, 1);
   const outer = defs + [
     `<ellipse cx="${n(bodyCx)}" cy="${n(o.groundY)}" rx="${n(o.size * 0.46 * shadowScale)}" ry="${n(o.size * 0.075 * shadowScale)}" fill="#000000" opacity="${n(0.4 * shadowScale)}"/>`,
@@ -2024,7 +2126,8 @@ function drawActor(o: ActorFrame): string {
     bodyCx = lo <= hi ? clamp(bodyCx, lo, hi) : o.width / 2;
   }
   // A fallen body lies to one side, so the floor shadow follows its middle and widens to match.
-  const tilted = Math.abs(pose.rootTilt) > 0.15;
+  const tiltNorm = Math.atan2(Math.sin(pose.rootTilt), Math.cos(pose.rootTilt));
+  const tilted = Math.abs(tiltNorm) > 0.15;
   let shadowCx = bodyCx + hipX * o.size;
   if (tilted) {
     const midPts: Pt[] = [[0, 0], headC, legA.a, legB.a, armA.h];
@@ -2033,7 +2136,7 @@ function drawActor(o: ActorFrame): string {
     meanX /= midPts.length;
     shadowCx = bodyCx + facing * o.size * (hipX + meanX);
   }
-  const shadowWide = 1 + Math.abs(pose.rootTilt) * 0.55;
+  const shadowWide = 1 + Math.abs(tiltNorm) * 0.55;
   const outer: string[] = [];
   outer.push(`<ellipse cx="${n(shadowCx)}" cy="${n(o.groundY)}" rx="${n(o.size * 0.21 * shadowScale * shadowWide)}" ry="${n(o.size * 0.036 * shadowScale)}" fill="#000000" opacity="${n(0.42 * shadowScale)}"/>`);
   outer.push(`<ellipse cx="${n(shadowCx)}" cy="${n(o.groundY)}" rx="${n(o.size * 0.34 * shadowScale * shadowWide)}" ry="${n(o.size * 0.06 * shadowScale)}" fill="#000000" opacity="${n(0.16 * shadowScale)}"/>`);
