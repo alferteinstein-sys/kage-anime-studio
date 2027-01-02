@@ -693,7 +693,19 @@ function spriteActor(o: ActorFrame, cutout: string): string {
 
 
 /** A big cartoon dragon for fight scenes: bat wings, horns, spiked back, claws and fiery breath. */
-function drawDragonActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palette: Palette, facing: 1 | -1): string {
+function drawDragonActor(o: ActorFrame, spec: CharacterSpec, poseIn: Pose, _palette: Palette, facing: 1 | -1): string {
+  // Dragons fly: they hover above the arena, rise and dip on a slow wingbeat, and swoop
+  // higher on every attack. Their body never flips like a fighter; they stay upright in the air
+  // with the legs tucked up under them.
+  const flightAttack = clamp(poseIn.fast, 0, 1);
+  const swoop = 0.5 + 0.5 * Math.sin(o.t * 1.15 + o.phase * 1.7);
+  const flightLift = 0.16 + 0.08 * swoop + 0.07 * flightAttack + 0.024 * Math.abs(Math.sin(o.t * 7.5 + o.phase));
+  const pose: Pose = {
+    ...poseIn,
+    lift: flightLift,
+    rootTilt: 0,
+    lean: clamp(poseIn.lean, -0.32, 0.32) - 0.05 * (swoop - 0.5),
+  };
   const elem = spec.element ? ELEMENT_COLORS[spec.element] : ELEMENT_COLORS.fire;
   const ink = INK;
   const ow = 0.016;
@@ -701,8 +713,8 @@ function drawDragonActor(o: ActorFrame, spec: CharacterSpec, pose: Pose, _palett
   const bellyCol = spec.bottom;
   const accent = spec.accent;
   const t = o.t;
-  const flap = Math.sin(t * (pose.lift > 0.08 ? 11 : 4.2) + o.phase);
-  const spread = pose.lift > 0.08 ? 1 : 0.82 + 0.05 * flap;
+  const flap = Math.sin(t * 11.5 + o.phase) * 1.4;
+  const spread = 1.02 - 0.06 * (0.5 + 0.5 * Math.sin(t * 11.5 + o.phase + 1.2));
   const sway = Math.sin(t * 2.2 + o.phase);
   const breathe = Math.sin(t * 2.6 + o.phase) * 0.008;
   const attack = clamp(pose.fast, 0, 1);
@@ -2965,6 +2977,9 @@ export function rigFrameSvg(o: RigFrameOptions): string {
     let slotX = SLOTS[actor.slot] ?? 0.5;
     if (fightMode) {
       slotX = 0.5 + (slotX - 0.5) * fightPull;
+      // A flying dragon spreads its wings wide, so it stands a little closer to the middle.
+      const flowSpec = cast[actor.char] ?? cast[0];
+      if (flowSpec?.monster === "dragon") slotX = 0.5 + (slotX - 0.5) * 0.86;
     } else if (view === "closeup") {
       slotX = 0.5 + (slotX - 0.5) * 0.8;
     } else if (view === "medium") {
@@ -2990,7 +3005,10 @@ export function rigFrameSvg(o: RigFrameOptions): string {
   scene.actors.forEach((actor, index) => {
     const spec = cast[actor.char] ?? cast[0];
     if (!spec) return;
-    const size = baseSize * (spec.build || 1) * METRICS[o.style].scale;
+    // Dragons fly high on spread wings, so they are drawn a little smaller to keep the whole
+    // beast, wings and horns inside the frame.
+    const dragonScale = spec.monster === "dragon" && fightMode ? 0.72 : 1;
+    const size = baseSize * (spec.build || 1) * METRICS[o.style].scale * dragonScale;
     const flow = flows[index];
     // At the door the actor stands on the doorstep; otherwise it sits on its slot.
     const atDoorX = hasDoor ? doorXf : flow.x;

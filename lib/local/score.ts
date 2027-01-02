@@ -122,7 +122,7 @@ const MOODS: Record<PaletteKey, MoodConfig> = {
 const midiToHz = (note: number) => 440 * Math.pow(2, (note - 69) / 12);
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-type Voice = "strings" | "brass" | "lead" | "bass" | "pluck" | "choir";
+type Voice = "strings" | "brass" | "lead" | "bass" | "pluck" | "choir" | "spiccato" | "bell";
 
 /** Harmonic weights of each instrument voice, from the base tone upwards. */
 const HARMONICS: Record<Voice, number[]> = {
@@ -132,6 +132,8 @@ const HARMONICS: Record<Voice, number[]> = {
   bass: [1, 0.48, 0.22, 0.1],
   pluck: [1, 0.34, 0.16, 0.08],
   choir: [1, 0.42, 0.62, 0.28, 0.24, 0.12, 0.08],
+  spiccato: [1, 0.52, 0.3, 0.14],
+  bell: [1, 0.1, 0.55, 0.08, 0.32, 0.06, 0.18],
 };
 
 /** Adds one note played by a synth voice, from startSample to endSample. */
@@ -181,6 +183,12 @@ function addVoice(
       vibrato = 1 + 0.005 * Math.min(1, t * 2) * Math.sin(TAU * 5.1 * t);
     } else if (voice === "bass") {
       envelope = (1 - Math.exp(-t * 160)) * Math.exp(-t * 3.4) * Math.min(1, left / 0.03);
+    } else if (voice === "spiccato") {
+      // Short bouncing strings: fast bite, quick release, like bows hitting the string together.
+      envelope = (1 - Math.exp(-t * 130)) * Math.exp(-t * 9.5) * Math.min(1, left / 0.02);
+    } else if (voice === "bell") {
+      // Clear chime with a bright ring.
+      envelope = (1 - Math.exp(-t * 300)) * Math.exp(-t * 3.2) * Math.min(1, left / 0.05);
     } else {
       envelope = (1 - Math.exp(-t * 110)) * Math.exp(-t * 4.2) * Math.min(1, left / 0.05);
     }
@@ -190,6 +198,18 @@ function addVoice(
     for (let h = 0; h < harmonics.length; h += 1) {
       const weight = harmonics[h] * Math.pow(brightCut, h);
       wave += weight * Math.sin(base * (h + 1) + h * 0.3);
+    }
+    // Big ensembles are never perfectly in tune: a slightly detuned second player adds
+    // a wide chorus shimmer to strings, brass, lead and choir.
+    if (voice === "strings" || voice === "choir" || voice === "brass" || voice === "lead") {
+      const detune = voice === "strings" || voice === "choir" ? 1.007 : 1.0045;
+      const base2 = base * detune;
+      let wave2 = 0;
+      for (let h = 0; h < harmonics.length; h += 1) {
+        const weight = harmonics[h] * Math.pow(brightCut, h);
+        wave2 += weight * Math.sin(base2 * (h + 1) + h * 0.3 + 0.8);
+      }
+      wave = wave * 0.64 + wave2 * 0.46;
     }
     mix[i] += gain * envelope * wave;
   }
@@ -301,6 +321,39 @@ export function buildScore(durationSeconds: number, mood: PaletteKey): Buffer {
     addVoice(mix, at(start - 0.2), at(start + chordLength + 0.5), midiToHz(chord[3] + 12), 0.06, "choir", cfg.bright);
     // Lower strings double the root an octave down for weight.
     addVoice(mix, at(start - 0.12), at(start + chordLength + 0.35), midiToHz(chord[0] - 12), 0.065, "strings", cfg.bright);
+    // An open fifth higher in the strings widens the chord and makes it soar.
+    addVoice(mix, at(start - 0.12), at(start + chordLength + 0.35), midiToHz(chord[2] + 19), 0.03, "strings", cfg.bright);
+    // Choir sings all four notes of the chord for a full battle hymn.
+    for (const cn of chord) {
+      addVoice(mix, at(start - 0.22), at(start + chordLength + 0.55), midiToHz(cn + 12), 0.042, "choir", cfg.bright);
+    }
+    // Deep timpani boom and a ringing bell mark every chord change.
+    addDrum(mix, at(start), 0.7, 35, 5.2, rng);
+    addCrash(mix, at(start), 0.16, 1.8, rng);
+    addVoice(mix, at(start), at(start + 1.8), midiToHz(chord[0] + 24), 0.06, "bell", cfg.bright);
+    addVoice(mix, at(start), at(start + 1.6), midiToHz(chord[2] + 24), 0.04, "bell", cfg.bright);
+    // Timpani roll rolls into the next chord to lift the whole phrase.
+    if (start + chordLength < seconds + 0.5) {
+      for (let r = 0; r < 10; r += 1) {
+        const k = r / 9;
+        const lift = chordLength - 0.9 + k * 0.9;
+        addDrum(mix, at(start + lift), 0.12 + 0.26 * k, 48 + 12 * k, 9, rng);
+      }
+    }
+  }
+
+  /* ---- fast bouncing string ostinato in sixteenths under everything ---- */
+  const sixCount = Math.floor(seconds / sixteenth);
+  const ostPattern = [0, 1, 2, 3, 2, 1, 2, 3];
+  for (let k = 0; k < sixCount; k += 1) {
+    const t = k * sixteenth;
+    const chord = chordAt(t);
+    const note = chord[ostPattern[k % ostPattern.length]] + 12;
+    const acc = k % 4 === 0;
+    addVoice(mix, at(t), at(t + sixteenth * (acc ? 1.9 : 1.1)), midiToHz(note), acc ? 0.058 : 0.038, "spiccato", cfg.bright);
+    if (k % 8 === 0) {
+      addVoice(mix, at(t), at(t + sixteenth * 2), midiToHz(chord[0]), 0.05, "spiccato", cfg.bright);
+    }
   }
 
   /* ---- driving bass in eighths, root and octave ---- */
@@ -370,10 +423,18 @@ export function buildScore(durationSeconds: number, mood: PaletteKey): Buffer {
     addVoice(mix, at(t), at(t + len), midiToHz(note + 12), accent ? 0.17 : 0.11, "lead", cfg.bright);
     // Brass answers an octave below on the strong notes.
     if (accent) {
-      addVoice(mix, at(t), at(t + len * 1.2), midiToHz(note), 0.13, "brass", cfg.bright);
-      addVoice(mix, at(t), at(t + len * 1.2), midiToHz(note + 24), 0.055, "lead", cfg.bright);
-      addDrum(mix, at(t), 0.4, 40, 6.5, rng);
-      addCrash(mix, at(t), 0.08, 5, rng);
+      addVoice(mix, at(t), at(t + len * 1.2), midiToHz(note), 0.14, "brass", cfg.bright);
+      addVoice(mix, at(t), at(t + len * 1.2), midiToHz(note + 24), 0.06, "lead", cfg.bright);
+      addDrum(mix, at(t), 0.42, 40, 6.5, rng);
+      addCrash(mix, at(t), 0.085, 5, rng);
+      // Heroic harmony a fourth below and a low brass bass note under every strong beat.
+      const harm = chord[(degree + 2) % 4];
+      addVoice(mix, at(t), at(t + len * 1.15), midiToHz(harm + 12), 0.075, "lead", cfg.bright);
+      addVoice(mix, at(t), at(t + len * 1.3), midiToHz(chord[0] + 12), 0.07, "brass", cfg.bright);
+    } else if (posInChord % 8 === 6) {
+      // Long soaring octave note at the top of each two bar phrase.
+      addVoice(mix, at(t), at(t + eighth * 2.2), midiToHz(chord[3] + 24), 0.085, "lead", cfg.bright);
+      addVoice(mix, at(t), at(t + eighth * 2.2), midiToHz(chord[1] + 24), 0.05, "strings", cfg.bright);
     }
     // Sixteenth shimmer arpeggio rises over the chord.
     if (k % 2 === 1) {
